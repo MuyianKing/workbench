@@ -20,6 +20,7 @@ import AppDialog from '@/components/AppDialog.vue'
 import { useSettingsStore } from '@/stores/settings'
 import AboutPane from './settings/AboutPane.vue'
 import AppearancePane from './settings/AppearancePane.vue'
+import AsrPane from './settings/AsrPane.vue'
 import CapturePane from './settings/CapturePane.vue'
 import GeneralPane from './settings/GeneralPane.vue'
 import MenuPane from './settings/MenuPane.vue'
@@ -35,11 +36,12 @@ const visible = computed({
   },
 })
 
-type SettingsTab = 'appearance' | 'menu' | 'general' | 'capture' | 'about'
+type SettingsTab = 'appearance' | 'menu' | 'general' | 'capture' | 'asr' | 'about'
 
 const tabs: Array<{ value: SettingsTab, label: string }> = [
   { value: 'general', label: '通用' },
   { value: 'capture', label: '截图' },
+  { value: 'asr', label: '语音' },
   { value: 'appearance', label: '外观' },
   { value: 'menu', label: '菜单' },
   { value: 'about', label: '关于' },
@@ -99,6 +101,7 @@ watch(
       <div class="settings__body">
         <AppearancePane v-show="activeTab === 'appearance'" :open="visible" :active="activeTab === 'appearance'" />
         <CapturePane v-show="activeTab === 'capture'" />
+        <AsrPane v-show="activeTab === 'asr'" />
         <MenuPane v-show="activeTab === 'menu'" />
         <GeneralPane v-show="activeTab === 'general'" :open="visible" />
         <AboutPane v-show="activeTab === 'about'" :open="visible" :active="activeTab === 'about'" />

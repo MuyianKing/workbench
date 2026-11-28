@@ -151,7 +151,7 @@ pnpm run dist         # 产出 NSIS 安装包
 
 ## 数据与隐私
 
-见 [privacy.md](privacy.md)——十四条联网出口、落盘与不同步的边界，**动联网代码前先读**。
+见 [privacy.md](privacy.md)——十六条联网出口、落盘与不同步的边界，**动联网代码前先读**。
 
 ## 本期不做
 

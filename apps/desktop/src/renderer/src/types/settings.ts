@@ -56,6 +56,13 @@ export interface AppSettings {
    */
   captureHotkey: string
   /**
+   * 腾讯云实时语音识别（全局热键 + 剪贴板，见 docs/modules/asr.md）。
+   * 凭据来自环境变量，不进设置文件；默认关，开了才注册语音热键。
+   */
+  asrEnabled: boolean
+  /** 开始 / 停止语音识别的全局快捷键。 */
+  asrHotkey: string
+  /**
    * 笔记编辑器的自定义快捷键表（动作名 → 组合键串）。
    *
    * **只存用户改过的项**：表里没有的动作走 Vditor 内置键位；显式存空串 = 禁用该动作的
@@ -480,6 +487,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   // 截图（见 docs/modules/screenshot.md）：默认 F1 起截图
   captureEnabled: CAPTURE_ENABLED_DEFAULT,
   captureHotkey: CAPTURE_HOTKEY_DEFAULT,
+  // 语音识别默认关（见 docs/modules/asr.md）：不自己冒出来，去设置里打开
+  asrEnabled: false,
+  asrHotkey: 'Control+Shift+M',
   captureSaveDir: CAPTURE_SAVE_DIR_DEFAULT,
   capturePinOpacity: CAPTURE_PIN_OPACITY_DEFAULT,
   captureMagnifier: CAPTURE_MAGNIFIER_DEFAULT,

@@ -90,6 +90,7 @@ export function hotkeyArgs(settings: AppSettings): Record<string, string | null>
   return {
     main: settings.hotkeyEnabled ? settings.hotkey : null,
     capture: settings.captureEnabled ? settings.captureHotkey : null,
+    asr: settings.asrEnabled ? settings.asrHotkey : null,
   }
 }
 

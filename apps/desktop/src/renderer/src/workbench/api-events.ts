@@ -1,4 +1,4 @@
-import type { BallContext, CaptureContext, NetCounters, OcrLine, PinPatch, PinRecord, WindowState, WorkbenchApi } from '@/types'
+import type { AsrConfigState, AsrIndicatorSnapshot, BallContext, CaptureContext, NetCounters, OcrLine, PinPatch, PinRecord, WindowState, WorkbenchApi } from '@/types'
 import { ok } from '@workbench/core'
 import { hotkeyArgs } from './api-system'
 import { guard, invoke, listen, listenReady } from './bridge'
@@ -130,6 +130,15 @@ export const eventsApi = {
   netCounters: () => guard(invoke<NetCounters>('net_counters'), '取网速失败'),
 
   applyHotkeys: () => guard(invoke<null>('apply_hotkeys', hotkeyArgs(state.settings())), '注册全局快捷键失败'),
+  asrConfigState: () => guard(invoke<AsrConfigState>('asr_config_state'), '读取语音识别配置失败'),
+  asrToggle: () => guard(invoke<null>('asr_toggle'), '触发语音识别失败'),
+  // 指示窗轮询用：invoke 请求-响应必达，不走事件 / eval（真机上两者都不可靠，踩过）
+  asrLevel: () => invoke<number>('asr_level').catch(() => 0),
+  asrIndicatorState: () => invoke<AsrIndicatorSnapshot>('asr_indicator_state').catch(() => ({ level: 0, text: '', mode: 0, copied: false })),
+  onAsrText: (fn: (payload: { voiceId: string, text: string }) => void) => listen<{ voiceId: string, text: string }>('asr:text', fn),
+  onAsrState: (fn: (payload: { recording: boolean }) => void) => listen<{ recording: boolean }>('asr:state', fn),
+  onAsrDone: (fn: (payload: { text: string }) => void) => listen<{ text: string }>('asr:done', fn),
+  onAsrError: (fn: (payload: { message: string }) => void) => listen<{ message: string }>('asr:error', fn),
   // 截图是在工作线程里抓的，失败没法就地报给谁：Rust 推一条事件过来，
   // 主窗口弹提示（那时界面多半藏在托盘里 / 根本没显示）
   onCaptureFailed: (fn: (message: string) => void) => listen<string>('capture:failed', fn),

@@ -42,6 +42,14 @@ walkdir = "2"
 base64 = "0.23"
 sha2 = "0.11"
 flate2 = "1"
+# 腾讯云实时语音识别（asr.rs）：wss://asr.cloud.tencent.com 走 WebSocket 长连接，
+# http.rs 那套 WinHTTP 只发一次性 HTTPS、不支持升级握手。tungstenite 的 client::connect
+# 就是同步阻塞版，开 handshake + native-tls（TLS 交给系统 Schannel，不引入 rustls 栈）；
+# sha1/hmac 算腾讯签名 Base64(HmacSha1(原文, SecretKey))。这三条是本项目**知情同意**新增的
+# 编译单元：相比本地 ASR 方案要带 1.9GB 模型，这里只增加约 1~2MB（见 docs/modules/asr.md）。
+tungstenite = { version = "0.24", default-features = false, features = ["handshake", "native-tls"] }
+sha1 = { version = "0.10", default-features = false }
+hmac = { version = "0.12", default-features = false }
 # 邮箱（mail.rs）：IMAP 收信与 SMTP 发信要的是「TCP 流 + 隐式 TLS」，http.rs 那套
 # WinHTTP 封装是 HTTP 专用，用不上。schannel 是系统自带 TLS 的纯 FFI 封装（无 C 编译、
 # 无 build script），证书校验交给 Windows —— 唯一依赖 windows-sys ^0.61 与上面同一份，
@@ -67,6 +75,9 @@ schannel = "0.1"
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Globalization",
+    # 腾讯云 ASR 的麦克风采集（asr_audio.rs）：waveIn* 系列在 Win32_Media_Audio 下
+    # （winmm.dll）。只给已有的 windows-sys 加 feature，不新增 crate
+    "Win32_Media_Audio",
     "Win32_Graphics_Dwm",
     "Win32_Graphics_Gdi",
     "Win32_NetworkManagement_IpHelper",
@@ -121,6 +132,11 @@ windows = { version = "0.62", features = [
     "Security_Credentials_UI",
     "UI_Notifications",
     "Win32_Foundation",
+    # 语音识别（asr_focus.rs）判断「键盘焦点是不是输入框」：优先用 UI Automation
+    # 的 GetFocusedElement + CurrentControlType（能覆盖 Chromium / WebView2 / 微信这类
+    # 自绘输入框），IUIAutomation 在 windows 0.62 的 Win32_UI_Accessibility 下；
+    # 它依赖的 Win32_System_Com 已在上面。仍只给同一个 crate 加 feature，不新增编译单元。
+    "Win32_UI_Accessibility",
     "Win32_System_Com",
     "Win32_System_Com_StructuredStorage",
     # 微信取字（wechat_ocr.rs）：LoadLibraryW / GetProcAddress 装 mmmojo_64.dll、

@@ -133,6 +133,8 @@ struct EmbeddedConfig {
     gitee: ProviderConfig,
     #[serde(default)]
     zentao: Value,
+    #[serde(default)]
+    asr: Value,
 }
 
 #[derive(Deserialize, Default)]
@@ -160,6 +162,39 @@ impl ZentaoConfig {
 
 pub(crate) fn zentao_config() -> Result<ZentaoConfig, String> {
     ZentaoConfig::parse(embedded().zentao.clone())
+}
+
+/// 腾讯云 ASR 的凭据（asr.rs 用）。与禅道同一套：编译期从 oauth.local.json 内嵌，
+/// 只驻 Rust 内存，不回渲染层、不写数据文件。engine 缺省用 16k_zh。
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub(crate) struct AsrConfig {
+    pub appid: String,
+    pub secret_id: String,
+    pub secret_key: String,
+    pub engine: String,
+}
+
+impl AsrConfig {
+    fn parse(value: Value) -> Result<Self, String> {
+        let mut config: Self = serde_json::from_value(value).map_err(|_| {
+            "未配置有效的语音识别凭据，请填写 oauth.local.json 的 asr 并重新构建".to_string()
+        })?;
+        if config.appid.trim().is_empty()
+            || config.secret_id.trim().is_empty()
+            || config.secret_key.trim().is_empty()
+        {
+            return Err("未配置完整的语音识别凭据，请填写 oauth.local.json 的 asr 并重新构建".into());
+        }
+        if config.engine.trim().is_empty() {
+            config.engine = "16k_zh".to_string();
+        }
+        Ok(config)
+    }
+}
+
+pub(crate) fn asr_config() -> Result<AsrConfig, String> {
+    AsrConfig::parse(embedded().asr.clone())
 }
 
 fn embedded() -> &'static EmbeddedConfig {

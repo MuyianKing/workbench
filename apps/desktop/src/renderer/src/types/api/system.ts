@@ -4,11 +4,23 @@
  */
 
 import type { Result } from '@workbench/core'
+import type { AsrConfigState } from '../contract.generated'
 import type {
   QuitChoice,
   QuitConfirmPayload,
   WindowState,
 } from '../index'
+
+export interface AsrIndicatorSnapshot {
+  /** 麦克风响度，RMS 0.1 精度（0~1000） */
+  level: number
+  /** 当前累积识别文本 */
+  text: string
+  /** 会话模式：0 = 焦点在输入框（打字），1 = 焦点不在输入框（显示文字） */
+  mode: number
+  /** 写完剪贴板后的短暂提示标志 */
+  copied: boolean
+}
 
 export interface SystemChannel {
   /**
@@ -122,8 +134,30 @@ export interface SystemChannel {
   getAppVersion: () => Promise<string>
 
   /**
-   * 按当前设置重新装一遍全部全局快捷键（唤起窗口 / 截图）。
+   * 按当前设置重新装一遍全部全局快捷键（唤起窗口 / 截图 / 语音识别）。
    * 三条一起装是插件的硬要求（见 main.rs 的 register_hotkeys），所以只能在改动之后整批重来。
    */
   applyHotkeys: () => Promise<Result<null>>
+
+  /** 语音识别的凭据是否齐全（读 oauth.local.json 内嵌配置；设置页显示状态用） */
+  asrConfigState: () => Promise<Result<AsrConfigState>>
+  /** 手动触发一次语音识别的录音开始 / 停止（设置页「语音测试」用，与全局热键同一路径） */
+  asrToggle: () => Promise<Result<null>>
+  /** 语音识别的当前麦克风响度（RMS 0.1 精度，0~1000；除以 10 = 真 rms）；指示窗轮询它驱动声波动画 */
+  asrLevel: () => Promise<number>
+  /**
+   * 指示窗一次轮询拿全量状态：响度 / 累积识别文字 / 会话模式 / 复制成功提示。
+   * mode: 0 = 焦点在输入框（实时打字，Enter 结束）；1 = 焦点不在输入框（不打字，
+   * 胶囊上方显示实时文字，悬停变「完成」可点结束）。copied 为写完剪贴板后的短暂提示。
+   */
+  asrIndicatorState: () => Promise<AsrIndicatorSnapshot>
+
+  /** 实时增量识别文本（边说边出字） */
+  onAsrText: (fn: (payload: { voiceId: string, text: string }) => void) => () => void
+  /** 录音状态切换（recording=true 开始、false 停止或会话结束） */
+  onAsrState: (fn: (payload: { recording: boolean }) => void) => () => void
+  /** 语音识别完成（text 已写入剪贴板）。热键触发时界面可能在后台，故用事件而非直接回调 */
+  onAsrDone: (fn: (payload: { text: string }) => void) => () => void
+  /** 语音识别出错（凭据缺失 / 连接失败 / 写剪贴板失败） */
+  onAsrError: (fn: (payload: { message: string }) => void) => () => void
 }

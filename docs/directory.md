@@ -38,6 +38,10 @@ apps/desktop/            桌面应用（自包含：渲染层 + Rust + 随包资
   src/screen.rs          Win32 抓屏（BitBlt）与光标位置 —— 注解见 modules/screenshot.md
   src/capture.rs         截图会话与遮罩窗口 —— 注解见 modules/screenshot.md
   src/clipboard.rs       往系统剪贴板放图（CF_DIBV5 / CF_DIB / PNG）—— 注解见 modules/screenshot.md
+  src/asr.rs             腾讯云实时语音识别：签名 / WSS 会话 / 热键切换 / 事件回传 —— 注解见 modules/asr.md
+  src/asr_audio.rs       waveIn 麦克风采集（16k/16bit/mono）—— 注解见 modules/asr.md
+  src/asr_typing.rs      增量文本 SendInput 打到当前输入框 —— 注解见 modules/asr.md
+  src/asr_indicator.rs   语音指示窗（预建/居中/显隐）—— 注解见 modules/asr.md
   src/pin.rs             钉图窗口与记账 —— 注解见 modules/screenshot.md
   src/ball.rs            网速球窗口、收起 / 展开与贴边判定 —— 注解见 modules/float-ball.md
   src/net.rs             网卡累计字节与链路速率（GetIfTable2，64 位计数器）—— 注解见 modules/float-ball.md
@@ -61,12 +65,13 @@ apps/desktop/            桌面应用（自包含：渲染层 + Rust + 随包资
   tauri.conf.json        窗口、打包、资源映射
   capabilities/          能力白名单
 
-  src/renderer/           六个 HTML 入口：index.html（主界面）、capture.html（截图遮罩）、
+  src/renderer/           八个 HTML 入口：index.html（主界面）、capture.html（截图遮罩）、
                          pin.html（钉图）、ball.html（网速球）、video.html（独立视频窗口）、
-                         markdown.html（资源管理器「打开方式」的独立 Markdown 编辑窗口）。
-                         后五个是独立窗口、各自的 JS 上下文，只装适配层、不装 store
+                         markdown.html（资源管理器「打开方式」的独立 Markdown 编辑窗口）、
+                         pdf-export.html（PDF 静默导出的空白窗口）、asr.html（语音识别指示窗）。
+                         后七个是独立窗口、各自的 JS 上下文，只装适配层、不装 store
                          （见 modules/screenshot.md、modules/float-ball.md、modules/video.md、
-                         modules/notes.md）
+                         modules/notes.md、modules/asr.md）
   src/renderer/src/       Vue 应用（组件 / Pinia store / 设计令牌）
   workbench/             window.workbench 的适配层（原 preload + 主进程逻辑的替代品）：
                          底座五件（bridge / events / state / session / scanner）的注解见

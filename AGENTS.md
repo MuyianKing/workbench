@@ -30,10 +30,12 @@
   （应用在 `apps/desktop/`，纯逻辑按域拆在 `packages/` 的 19 个 `@workbench/*` 包，见第 2 节），`Cargo.lock` 要提交；
   例外：`apps/desktop/scripts/vendor-pi.mjs` 内部装 Pi 仍走 `npm install`（`apps/desktop/resources/pi/` 要整树打进安装包，
   不能用符号链接布局）。
-- **联网边界：默认不联网、不上报任何数据；出口只有十五条，且都由用户显式开启** —— 清单与每条细则见
+- **联网边界：默认不联网、不上报任何数据；出口只有十六条，且都由用户显式开启** —— 清单与每条细则见
   [privacy.md](docs/privacy.md)，**动联网代码前先读它**。
   **不要新增网络出口、不往任何第三方服务发数据**；笔记里的外链图片、密码保险库（推的是用量同步那个仓库的 `vault/vault.json`，
   推上去的只有密文）都**不算**新出口；构建期内嵌 OAuth client_id/secret 与用户指定的禅道个人凭据是明确例外，后者不得随包分发。
+  第十六条（腾讯云实时语音识别）是知情扩表：默认关闭、按热键才连 `asr.cloud.tencent.com`、密钥从 `oauth.local.json` 构建期内嵌、不随包分发，细则见
+  [asr.md](docs/modules/asr.md)。
 - 引新前端依赖先看它会不会在**运行时**去取外面的资源（Vditor 就是这类：资源按 `options.cdn` 取，默认指 unpkg）—— 这类要么把资源
   随包带一份、要么别引。
 - webview 有**全局 CSP**（`tauri.conf.json` 的 `csp` / `devCsp`）：引新依赖 / 资源之前先确认它不被拦
@@ -45,7 +47,9 @@
   用「打开方式」打开时只显示一扇独立编辑窗口（`markdown.html`），主窗口留在后台；
   **文件路径只由 Rust 会话持有**，编辑窗口的读写命令不接受渲染层传路径 —— 细则见 [notes.md](docs/modules/notes.md)。
 - Rust 依赖的判据是**不新增编译单元**，不是「不新增 crate 名」：先 `cargo tree -e normal -i <crate>` 确认它已经在图里；不要引
-  `reqwest`、`git2`、`sysinfo` 这类会拉进整套栈的 native / 运行时依赖。唯一例外是邮箱的 TLS（`schannel`，理由见 `mail.rs`）。
+  `reqwest`、`git2`、`sysinfo` 这类会拉进整套栈的 native / 运行时依赖。例外有二：邮箱的 TLS（`schannel`，理由见 `mail.rs`）、
+  语音识别的 WebSocket + 签名（`tungstenite` 的 `native-tls` + `sha1`/`hmac`，理由见 [asr.md](docs/modules/asr.md)）——
+  两者都是知情引入的有限依赖，不据此推广到别的模块。
 - 唯一需要用户预装的外部程序是 **git**：同步 / 技能版本提交 / 只读探测 / Git 页只读浏览都靠它。
   直启 `git.exe`（`proc::run_direct`），**不要**经 `cmd /C`；子进程一律带 `GIT_TERMINAL_PROMPT=0`、
   `-c core.quotepath=false` 与 `--no-pager`（理由见 [sync-and-auth.md](docs/modules/sync-and-auth.md)）；
@@ -75,11 +79,12 @@
   store `stores/`、交互骨架 `composables/`、适配层 `workbench/`、设计令牌与全局样式 `styles/`）、随包资源 `resources/`、构建脚本 `scripts/`；
   跨页面复用的类型 / 契约 / 纯逻辑按域拆在 `packages/` 的 19 个 `@workbench/*` 包里（`core` 是平台原语，其余按业务域；
   逐包逐文件分工见 [directory.md](docs/directory.md)）。
-- **渲染层有六个 HTML 入口**（`src/renderer/` 下 `vite.config.ts` 的 `rollupOptions.input`；
+- **渲染层有八个 HTML 入口**（`src/renderer/` 下 `vite.config.ts` 的 `rollupOptions.input`；
   清单见 [directory.md](docs/directory.md)）：
-  除主界面 `index.html` 外，**后五个是独立窗口、各自的 JS 上下文，只装适配层，不装 store、不 initState**
+  除主界面 `index.html` 外，**后七个是独立窗口、各自的 JS 上下文，只装适配层，不装 store、不 initState**
   —— 装了会与主窗口抢着读 / 写同一批数据文件（各窗口细则见 [screenshot.md](docs/modules/screenshot.md)、
-  [float-ball.md](docs/modules/float-ball.md)、[video.md](docs/modules/video.md)、[notes.md](docs/modules/notes.md)）。
+  [float-ball.md](docs/modules/float-ball.md)、[video.md](docs/modules/video.md)、[notes.md](docs/modules/notes.md)、
+  [asr.md](docs/modules/asr.md)）。
 - **禅道不在应用里打开**：顶栏右侧那颗图标（通知点击也走它）把配置部署根下的「我的地盘」（my.html）交给系统默认浏览器；
   应用里不做禅道页签、不嵌 iframe，也不再建独立窗口。浏览器里没有应用的登录态：
   **不做自动登录、不把账号密码拼进地址**，网页登录由用户自己登一次；应用发出的请求仍只读，
@@ -153,6 +158,7 @@ asset 协议、读取权限在 Rust 侧按单个文件授予）、**通道一律
 | 网速球（自由摆放 / 贴边收起 / 网卡计数取样） | [float-ball](docs/modules/float-ball.md) |
 | ETF 资金流（份额 / 净值 / 净申赎 / 五年回填） | [etf](docs/modules/etf.md) |
 | Git 页（只读浏览本地仓库 / 提交历史 / 文件历史 / 两个提交的差异） | [git-client](docs/modules/git-client.md) |
+| 语音识别（全局热键 / waveIn 采集 / 腾讯云 ASR WebSocket / 写剪贴板） | [asr](docs/modules/asr.md) |
 
 没有列入表里的模块（首页、项目、技能、样式、视频、快捷启动）也在 [docs/modules/](docs/modules/) 下各有一份文档，
 动手前先看它的「约束」一节。

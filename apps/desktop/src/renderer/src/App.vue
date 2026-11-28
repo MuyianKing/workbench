@@ -124,6 +124,9 @@ onMounted(() => {
   // 截图失败（抓屏 / 铺遮罩出错）：那是工作线程里跑的动作，没有别的地方能报回来。
   // Rust 会先把窗口唤出来再推这条事件，所以提示条一定冒在一个看得见的窗口上
   window.workbench.onCaptureFailed(message => ElMessage.error(message))
+  // 语音识别（热键触发）：字已实时打进输入框、也在剪贴板里，成功不弹提示（噪音）；
+  // 失败如实报出来，否则用户不知道为什么没出字
+  window.workbench.onAsrError(({ message }) => ElMessage.error(message))
 })
 </script>
 

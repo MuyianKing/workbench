@@ -9,6 +9,11 @@
 
 mod ai;
 mod ai_news;
+mod asr;
+mod asr_audio;
+mod asr_focus;
+mod asr_indicator;
+mod asr_typing;
 mod ball;
 mod capture;
 mod clipboard;
@@ -368,6 +373,7 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
 struct HotkeySet {
     main: Option<Shortcut>,
     capture: Option<Shortcut>,
+    asr: Option<Shortcut>,
 }
 
 /// 当前装着的那组快捷键。按下时按值比对派发（`Shortcut` 的 id 由修饰键与键码算出，同一串解析两次必然相等）。
@@ -381,6 +387,7 @@ struct Hotkeys(Mutex<HotkeySet>);
 fn parse_hotkeys(
     main: Option<String>,
     capture: Option<String>,
+    asr: Option<String>,
 ) -> Result<HotkeySet, String> {
     let parse = |name: &str, raw: Option<String>| -> Result<Option<Shortcut>, String> {
         let Some(text) = raw.map(|value| value.trim().to_string()) else {
@@ -397,6 +404,7 @@ fn parse_hotkeys(
     Ok(HotkeySet {
         main: parse("唤起窗口", main)?,
         capture: parse("截图", capture)?,
+        asr: parse("语音识别", asr)?,
     })
 }
 
@@ -417,6 +425,7 @@ fn register_hotkeys(app: &AppHandle, accelerators: HotkeySet) -> Result<(), Stri
     for (name, shortcut) in [
         ("唤起窗口", accelerators.main),
         ("截图", accelerators.capture),
+        ("语音识别", accelerators.asr),
     ] {
         let Some(shortcut) = shortcut else { continue };
         if manager.register(shortcut).is_err() {
@@ -557,6 +566,12 @@ fn main() {
                         capture::request(app);
                         return;
                     }
+                    if set.asr.as_ref() == Some(shortcut) {
+                        // 语音识别：按一下开始录音，再按一下停止并写入剪贴板。
+                        // toggle 内部起线程，热键回调不阻塞。
+                        asr::toggle(app.clone());
+                        return;
+                    }
                     if set.main.as_ref() == Some(shortcut) {
                         toggle_main_window(app);
                     }
@@ -567,6 +582,7 @@ fn main() {
         .manage(wb_gateway::Gateway::default())
         .manage(qd_gateway::Qoder::default())
         .manage(Hotkeys::default())
+        .manage(asr::AsrState::default())
         .manage(session::Sessions::default())
         .manage(PendingQuit(Mutex::new(None)))
         .manage(mail_watch::MailWatch::default())
@@ -580,6 +596,10 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             commands::data_load,
             commands::data_save,
+            asr::asr_config_state,
+            asr::asr_toggle,
+            asr::asr_level,
+            asr::asr_indicator_state,
             commands::theme_load,
             commands::theme_save,
             commands::token_load,
@@ -907,6 +927,11 @@ fn main() {
             create_main_window(&handle, opened == 0)?;
             create_tray(&handle)?;
             pin::restore(&handle);
+            // 语音指示窗预建隐藏：建 WebView2 比热键整个预算还贵，识别开始时才 show。
+            // 只在这里建一次，之后 show/hide 复用（见 asr_indicator.rs）。
+            if let Err(message) = asr_indicator::create(&handle) {
+                crate::error_log::error("语音识别", format!("预建指示窗失败：{message}"));
+            }
 
             // 全局快捷键不在这里装：两条的值（含默认值）只有渲染层那份收敛过的设置里有，
             // 它在 initState 之后会调 apply_hotkeys 推一次（见 workbench/index.ts 的

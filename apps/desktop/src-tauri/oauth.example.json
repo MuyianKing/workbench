@@ -3,6 +3,7 @@
     "这是模板，不是可用配置（值全是空的）。",
     "要启用账号登录：把本文件复制成 oauth.local.json 并填写 github / gitee 的应用凭据，然后重新构建。",
     "禅道填写 zentao 的 baseUrl、account、password，进入禅道页后自动连接；这些个人凭据也会内嵌到二进制，请勿分发带密码的构建。",
+    "语音识别填写 asr 的 appid、secretId、secretKey（腾讯云 API 密钥），engine 可选、默认 16k_zh；同样内嵌到二进制，请勿分发。",
     "oauth.local.json 已在 .gitignore 里，**不要提交**。改完必须重新构建才生效。",
     "",
     "GitHub（github.com/settings/developers → OAuth Apps → New OAuth App）：",
@@ -28,5 +29,11 @@
     "baseUrl": "",
     "account": "",
     "password": ""
+  },
+  "asr": {
+    "appid": "",
+    "secretId": "",
+    "secretKey": "",
+    "engine": "16k_zh"
   }
 }

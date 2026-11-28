@@ -1256,9 +1256,9 @@ pub fn set_autostart(app: AppHandle, enabled: bool) -> Result<(), String> {
 }
 
 /**
- * 重装一遍全部全局快捷键（唤起窗口 / 截图），值由渲染层给。
+ * 重装一遍全部全局快捷键（唤起窗口 / 截图 / 语音识别），值由渲染层给。
  *
- * **三串一起传是有意的**：三条快捷键必须一次性装好（见 main.rs 的 register_hotkeys ——
+ * **三条一起传是有意的**：快捷键必须一次性装好（见 main.rs 的 register_hotkeys ——
  * 插件注册是「先全清再逐条注册」，分几次调就会互相注销）。空串 / null = 不要那一条。
  *
  * **为什么值不从数据文件里读**：默认值只活在 `@workbench/capture` 里（TS 侧的收敛处），
@@ -1270,8 +1270,9 @@ pub fn apply_hotkeys(
     app: AppHandle,
     main: Option<String>,
     capture: Option<String>,
+    asr: Option<String>,
 ) -> Result<(), String> {
-    let set = crate::parse_hotkeys(main, capture)?;
+    let set = crate::parse_hotkeys(main, capture, asr)?;
     crate::register_hotkeys(&app, set)
 }
 
