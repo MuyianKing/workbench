@@ -9,7 +9,7 @@ import Vditor from 'vditor'
 import contentThemeDarkCss from 'vditor/dist/css/content-theme/dark.css?raw'
 import contentThemeLightCss from 'vditor/dist/css/content-theme/light.css?raw'
 // 自包含 HTML 导出：把随包那几份 CSS 在构建期读成字符串，导出时直接内联进去 ——
-// 运行期不再去 fetch 资源（默认不联网，且导出的文件离开应用后相对路径也解析不了）
+// 运行期不再去 fetch 资源（静态资源一律随包带，且导出的文件离开应用后相对路径也解析不了）
 // 基础结构 CSS（index.css）不能少：表格的 border-collapse / 单元格 padding / 列表缩进都在这里，
 // 只带 content-theme 的话导出文档里表格会裂出白缝（应用内有这份基础 CSS 所以正常）
 import vditorBaseCss from 'vditor/dist/index.css?raw'
@@ -24,7 +24,7 @@ import highlightLightCss from 'vditor/dist/js/highlight.js/styles/github.min.css
  *
  * 四件必须自己管的事：
  *   1. **静态资源不联网**。Vditor 默认从 unpkg 拉图标、语言包、内容主题、表情与代码高亮，
- *      而这个应用默认不联网，所以 `cdn` 指向随包带的那一份（见下面的 VDITOR_CDN）。
+ *      所以 `cdn` 指向随包带的那一份（见下面的 VDITOR_CDN）。
  *   2. **写盘归我们**。关掉 Vditor 自带的 localStorage 缓存，输入防抖后把原文交给上层，
  *      由 store → 适配层 → Rust 写回那个 .md 文件。
  *   3. **链接归我们管**：**按住 Ctrl 点**才打开 —— 外部地址交给系统浏览器（与 MarkdownView

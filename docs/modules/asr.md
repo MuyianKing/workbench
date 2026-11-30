@@ -1,7 +1,7 @@
 # 语音识别（asr）
 
 全局热键驱动的语音转文字：按一下开始录本机麦克风，再按一下停止，整段文本写进系统剪贴板。识别走**腾讯云实时语音识别
-WebSocket V2**（`wss://asr.cloud.tencent.com/asr/v2/<appid>`），是十六条联网出口里唯一用 WebSocket、也是唯一发用户音频的一条。
+WebSocket V2**（`wss://asr.cloud.tencent.com/asr/v2/<appid>`），是唯一用 WebSocket、也是唯一发用户音频的一条出口。
 **默认关闭**，设置 → 语音 里打开并配好热键才注册；关着时这条出口不连网。
 
 原来独立项目 `whisper-service`（本地 Qwen3-ASR / 834MB 模型）已弃用，本模块与它无关，也不碰它的代码。
@@ -25,7 +25,7 @@ WebSocket V2**（`wss://asr.cloud.tencent.com/asr/v2/<appid>`），是十六条�
 
 项目曾评估本地 Whisper / Qwen3-ASR：模型量化后 834MB~1.9GB，进安装包基本 1:1（约 100 倍体积）；且按 AGENTS.md 的依赖
 约束，`whisper-rs` / `candle` / `ort` 都要新拉整套推理栈。云端方案把体积代价压到几百 KB 级，代价是唯一一条发用户音频的
-出口——因此做成默认关 + 配置文件显式配置（构建期内嵌、不进仓库），并在 [privacy.md](../privacy.md) 里列为第十六条。
+出口——因此做成默认关 + 配置文件显式配置（构建期内嵌、不进仓库），并在 [privacy.md](../privacy.md) 里登记。
 
 ## 会话流程
 

@@ -30,12 +30,6 @@
   （应用在 `apps/desktop/`，纯逻辑按域拆在 `packages/` 的 19 个 `@workbench/*` 包，见第 2 节），`Cargo.lock` 要提交；
   例外：`apps/desktop/scripts/vendor-pi.mjs` 内部装 Pi 仍走 `npm install`（`apps/desktop/resources/pi/` 要整树打进安装包，
   不能用符号链接布局）。
-- **联网边界：默认不联网、不上报任何数据；出口只有十六条，且都由用户显式开启** —— 清单与每条细则见
-  [privacy.md](docs/privacy.md)，**动联网代码前先读它**。
-  **不要新增网络出口、不往任何第三方服务发数据**；笔记里的外链图片、密码保险库（推的是用量同步那个仓库的 `vault/vault.json`，
-  推上去的只有密文）都**不算**新出口；构建期内嵌 OAuth client_id/secret 与用户指定的禅道个人凭据是明确例外，后者不得随包分发。
-  第十六条（腾讯云实时语音识别）是知情扩表：默认关闭、按热键才连 `asr.cloud.tencent.com`、密钥从 `oauth.local.json` 构建期内嵌、不随包分发，细则见
-  [asr.md](docs/modules/asr.md)。
 - 引新前端依赖先看它会不会在**运行时**去取外面的资源（Vditor 就是这类：资源按 `options.cdn` 取，默认指 unpkg）—— 这类要么把资源
   随包带一份、要么别引。
 - webview 有**全局 CSP**（`tauri.conf.json` 的 `csp` / `devCsp`）：引新依赖 / 资源之前先确认它不被拦

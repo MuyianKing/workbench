@@ -27,7 +27,7 @@
 - **上游协议是逆向的，随包数据要能整体替换**：`src-tauri/src/qoder/baseprompt.json`（请求体骨架）与 `catalog-cn.json`
   （模型目录兜底）来自 `qoder2api-hub`（MIT）。上游改模板 / 改协议时只换这两份文件与 `qd_upstream` 常量，不要把字段散回各模块。
 - **新出口只有 Qoder 的国内版三个主机**：账号与计费 `openapi.qoder.com.cn`、推理 `gateway.qoder.com.cn`、设备授权页
-  `qoder.com.cn`。默认不联网；点「登录」或「启动」代理才连。
+  `qoder.com.cn`。点「登录」或「启动」代理才连。
 - **请求流水只存本机**（`data/wb-qoder/usage.jsonl`），不并入 `gateway-usage/` 的多机同步 —— 两个上游的账号 uid / 模型名 /
   计价口径不同，混在一起会把两本账算进同一格。领取账本另走 `qoder-earnings/<设备id>/<YYYY>.jsonl`（只推成功领取的脱敏行），
   仍不碰 `gateway-usage/`。

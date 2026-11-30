@@ -3,7 +3,7 @@
  *
  * 为什么需要这一步：Vditor 的编辑器本体是打包进 JS 的，但图标（工具栏那一套 SVG sprite）、
  * 语言包、内容主题、表情图片、代码高亮这几样是**运行时**按 `options.cdn` 拼出地址去取的，
- * 默认指向 `https://unpkg.com/vditor@<版本>`。这个应用默认不联网（见 AGENTS.md 第 1 节的出口约定），
+ * 默认指向 `https://unpkg.com/vditor@<版本>`。静态资源一律随包带、不靠运行时出网，
  * 所以把用得着的那一小部分随包带一份，`cdn` 指向本地（见 NoteEditor.vue 的 VDITOR_CDN）。
  *
  * 带的是**子集**不是整个 dist：整包 20MB，其中 katex / mermaid / echarts / highlight.js 全语言
