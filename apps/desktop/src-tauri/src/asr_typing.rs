@@ -169,7 +169,7 @@ mod tests {
             c.copy_from_slice(&s.to_le_bytes());
         }
         let level = rms_level(&sine);
-        assert!(level >= 300 && level <= 400, "sine rms level = {level}");
+        assert!((300..=400).contains(&level), "sine rms level = {level}");
         // 奇数字节长度：chunks_exact 自动忽略尾巴，静音样本仍是 0、不崩
         assert_eq!(rms_level(&[0, 0, 7]), 0);
     }
