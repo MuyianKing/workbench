@@ -101,6 +101,43 @@ export function soonestExpiry<T extends SoonestExpiryInput>(
   return soonest
 }
 
+/** 近三天到期积分的入参：判档那几样加上包容量（副数字「总额」） */
+export interface SoonExpiryTotalsInput extends SoonestExpiryInput {
+  size: number
+}
+
+/** 近三天到期积分的两个数（统计卡的「剩余 / 总额」） */
+export interface SoonExpiryTotals {
+  /** 还有剩余、且近 3 个自然日内会作废的积分之和 */
+  remain: number
+  /** 这些包的容量之和（卡上副数字「总额」） */
+  size: number
+}
+
+/**
+ * 近三天即将作废的积分：只算还有剩余的包，档位取 `creditExpiry` 的 `today` + `d3`
+ * （UTC+8 自然日，与明细弹层那两档红标签同一口径）。
+ *
+ * 已过期、无期限（含企业周期重置）、到期未知、花光的不算：它们没有「快要作废」可言。
+ * 与 `soonestExpiry` 取最近一个包不同，这里是把所有临期包加总 —— 统计卡要看的是金额。
+ */
+export function soonExpiryTotals<T extends SoonExpiryTotalsInput>(
+  packages: readonly T[],
+  now: number,
+  options: { enterprise?: boolean } = {},
+): SoonExpiryTotals {
+  let remain = 0
+  let size = 0
+  for (const item of packages) {
+    const tier = creditExpiry(item, now, options).tier
+    if ((tier !== 'today' && tier !== 'd3') || item.remain <= 0)
+      continue
+    remain += item.remain
+    size += item.size
+  }
+  return { remain, size }
+}
+
 /** 包上的 Unix 秒 → UTC+8 日期键（`YYYY-MM-DD`），弹层里那列日期用它 */
 export function creditExpiryDate(ts: number): string {
   const date = new Date(ts * 1000 + 8 * HOUR_MS)

@@ -140,25 +140,26 @@ asset 协议、读取权限在 Rust 侧按单个文件授予）、**通道一律
 留在 TS 适配层**、**数据文件与数据目录固定在 `%APPDATA%\Workbench\data`（开发版另用
 `%APPDATA%\Workbench-dev\data`，两边不共用）**。其余模块没有额外的硬约束。
 
-| 要动的模块 | 先看 |
-| --- | --- |
-| 通道契约 / store / 持久化 / 数据目录 / 首屏快照 | [ipc-and-state](docs/modules/ipc-and-state.md) |
-| 终端、子进程会话与日志 | [terminal](docs/modules/terminal.md) |
-| 工作日志 | [work-log](docs/modules/work-log.md) |
-| 笔记（正文 / 图片 / 素材 / 笔记同步） | [notes](docs/modules/notes.md) |
-| 知识库（raw + data 两层仓库 / 清单列表 / 添加即首洗 / 清洗前置上传 / 删除 / 迁移 / 同步与自动拉取） | [kb](docs/modules/kb.md) |
-| AI 助手（会话 / 项目 / 驱动本机 Pi / 模型与密钥 / 提示词与出口） | [ai](docs/modules/ai.md) |
-| TBuddy（网关：CodeBuddy 反代；账号 / 流式对话 / 用量） | [gateway](docs/modules/gateway.md) |
-| Qoder（网关：Qoder 国内版反代；独立端口 / 密钥，可同时跑） | [qoder](docs/modules/qoder.md) |
-| 用量与外观同步、账号登录 | [sync-and-auth](docs/modules/sync-and-auth.md) |
-| 密码保险库（密钥 / 加解密 / 多机共写一份文件） | [vault](docs/modules/vault.md) |
-| 邮箱（IMAP 收信 / SMTP 发信 / 授权码 / 联网出口） | [mail](docs/modules/mail.md) |
-| 禅道（API 登录 / 后台检查与通知 / 浏览器打开站点） | [zentao](docs/modules/zentao.md) |
-| 截图与钉图（抓屏 / 标注 / 剪贴板 / 置顶图窗口） | [screenshot](docs/modules/screenshot.md) |
-| 网速球（自由摆放 / 贴边收起 / 网卡计数取样） | [float-ball](docs/modules/float-ball.md) |
-| ETF 资金流（份额 / 净值 / 净申赎 / 五年回填） | [etf](docs/modules/etf.md) |
-| Git 页（只读浏览本地仓库 / 提交历史 / 文件历史 / 两个提交的差异） | [git-client](docs/modules/git-client.md) |
-| 语音识别（全局热键 / waveIn 采集 / 腾讯云 ASR WebSocket / 写剪贴板） | [asr](docs/modules/asr.md) |
+| 要动的模块                                                                                          | 先看                                           |
+| --------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| 通道契约 / store / 持久化 / 数据目录 / 首屏快照                                                     | [ipc-and-state](docs/modules/ipc-and-state.md) |
+| 终端、子进程会话与日志                                                                              | [terminal](docs/modules/terminal.md)           |
+| 工作日志                                                                                            | [work-log](docs/modules/work-log.md)           |
+| 笔记（正文 / 图片 / 素材 / 笔记同步）                                                               | [notes](docs/modules/notes.md)                 |
+| 知识库（raw + data 两层仓库 / 清单列表 / 添加即首洗 / 清洗前置上传 / 删除 / 迁移 / 同步与自动拉取） | [kb](docs/modules/kb.md)                       |
+| AI 助手（会话 / 项目 / 驱动本机 Pi / 模型与密钥 / 提示词与出口）                                    | [ai](docs/modules/ai.md)                       |
+| TBuddy（网关：CodeBuddy 反代；账号 / 流式对话 / 用量）                                              | [gateway](docs/modules/gateway.md)             |
+| Qoder（网关：Qoder 国内版反代；独立端口 / 密钥，可同时跑）                                          | [qoder](docs/modules/qoder.md)                 |
+| 用量与外观同步、账号登录                                                                            | [sync-and-auth](docs/modules/sync-and-auth.md) |
+| 密码保险库（密钥 / 加解密 / 多机共写一份文件）                                                      | [vault](docs/modules/vault.md)                 |
+| 邮箱（IMAP 收信 / SMTP 发信 / 授权码 / 联网出口）                                                   | [mail](docs/modules/mail.md)                   |
+| 禅道（API 登录 / 后台检查与通知 / 浏览器打开站点）                                                  | [zentao](docs/modules/zentao.md)               |
+| 截图与钉图（抓屏 / 标注 / 剪贴板 / 置顶图窗口）                                                     | [screenshot](docs/modules/screenshot.md)       |
+| 网速球（自由摆放 / 贴边收起 / 网卡计数取样）                                                        | [float-ball](docs/modules/float-ball.md)       |
+| ETF 资金流（份额 / 净值 / 净申赎 / 五年回填）                                                       | [etf](docs/modules/etf.md)                     |
+| Git 页（只读浏览本地仓库 / 提交历史 / 文件历史 / 两个提交的差异）                                   | [git-client](docs/modules/git-client.md)       |
+| 语音识别（全局热键 / waveIn 采集 / 腾讯云 ASR WebSocket / 写剪贴板）                                    | [asr](docs/modules/asr.md)                     |
+
 
 没有列入表里的模块（首页、项目、技能、样式、视频、快捷启动）也在 [docs/modules/](docs/modules/) 下各有一份文档，
 动手前先看它的「约束」一节。

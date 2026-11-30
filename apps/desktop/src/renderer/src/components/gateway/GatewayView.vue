@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import type { AccountCardView } from './AccountCards.vue'
 import type { GatewayAccess, GatewayAccount, GatewayCredits, GatewayStatus, GatewayUsageSummary } from '@/workbench/gateway'
-import { CircleCheck, CircleClose, Clock, Coin, Download, Plus, Upload, User, Warning } from '@element-plus/icons-vue'
-import { gatewayBucketUnit, summarizeGatewayRows } from '@workbench/usage'
+import { AlarmClock, CircleCheck, CircleClose, Coin, Download, Plus, Upload, User, Warning } from '@element-plus/icons-vue'
+import { gatewayBucketUnit, soonExpiryTotals, summarizeGatewayRows } from '@workbench/usage'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { computed, onActivated, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useCreditPool } from '@/composables/use-credit-pool'
@@ -104,12 +104,16 @@ const stats = computed(() => {
   const quota = list.filter(item => quotaActive(item)).length
   const usable = list.filter(item => item.ready && !quotaActive(item)).length
   const disabled = list.filter(item => !item.enabled).length
-  const pending = list.filter(item => item.enabled && !item.ready).length
   const remain = Object.values(credits.value).reduce((sum, item) => sum + item.remain, 0)
   // 总额 = 剩余 + 近 30 天已用（与用量页「近 30 天 · 扣除积分」同一份流水，含同步进来的别的机器）；
   // 不再取包容量之和 —— 包的窗口长短不一、过期包会把总量带走，横向比不了。无流水的号按 0 计。
   const used30 = accounts.value.reduce((sum, account) => sum + (usageOf(account.uid)?.credits ?? 0), 0)
-  return { total: list.length, usable, disabled, pending, quota, remain, size: remain + used30 }
+  // 近三天临期：只加还有剩余、且今日/3 日内作废的包（与账号卡行尾天数、明细弹层红档同一口径）
+  const expiring = soonExpiryTotals(
+    Object.values(credits.value).flatMap(item => item.packages),
+    Math.floor(Date.now() / 1000),
+  )
+  return { total: list.length, usable, disabled, quota, remain, size: remain + used30, expiring }
 })
 
 function usageOf(uid: string) {
@@ -576,15 +580,6 @@ onBeforeUnmount(() => {
             <span class="gw__stat-value truncate">{{ stats.disabled }}</span>
           </div>
         </div>
-        <div class="panel gw__stat-card is-muted">
-          <span class="gw__stat-icon">
-            <el-icon><Clock /></el-icon>
-          </span>
-          <div class="gw__stat-body">
-            <span class="gw__stat-label">待续期</span>
-            <span class="gw__stat-value truncate">{{ stats.pending }}</span>
-          </div>
-        </div>
         <div class="panel gw__stat-card is-warn">
           <span class="gw__stat-icon">
             <el-icon><Warning /></el-icon>
@@ -592,6 +587,15 @@ onBeforeUnmount(() => {
           <div class="gw__stat-body">
             <span class="gw__stat-label">额度用完</span>
             <span class="gw__stat-value truncate">{{ stats.quota }}</span>
+          </div>
+        </div>
+        <div class="panel gw__stat-card is-expiring" :class="{ 'has-expiring': stats.expiring.remain > 0 }">
+          <span class="gw__stat-icon">
+            <el-icon><AlarmClock /></el-icon>
+          </span>
+          <div class="gw__stat-body">
+            <span class="gw__stat-label">近三天到期积分 / 总额</span>
+            <span class="gw__stat-value truncate">{{ number(stats.expiring.remain) }} <span class="gw__stat-dim">/ {{ number(stats.expiring.size) }}</span></span>
           </div>
         </div>
         <div class="panel gw__stat-card is-credit">
@@ -831,9 +835,9 @@ onBeforeUnmount(() => {
   display: grid;
   /*
    * 固定 6 列、不折行：窗口最小 1080，内容区约 980 也放得下。
-   * 末列（积分剩余 / 总额）多分 0.5fr —— 它的数字最长，均分会在 1100 以内被省略号截掉。
+   * 末两列（近三天到期、积分剩余 / 总额）的数字最长，多分一点才不被省略号截掉。
    */
-  grid-template-columns: repeat(5, minmax(0, 1fr)) minmax(0, 1.5fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(0, 1.3fr) minmax(0, 1.5fr);
   gap: var(--sp-3);
   flex: none;
 }
@@ -867,7 +871,7 @@ onBeforeUnmount(() => {
 
 /**
  * 统计卡图标的一档语义色 —— **这是这一页唯一的彩色例外**（用户要求）。
- * 可用 / 待续期 / 额度用完 / 已停用取状态色，总数与积分用固定的蓝与紫，
+ * 可用 / 额度用完 / 已停用 / 近三天到期取状态色，总数与积分用固定的蓝与紫，
  * 好让六张卡一眼分得开；其余地方仍按「灰度 + 状态色」走。
  */
 .gw__stat-card.is-total {
@@ -876,10 +880,6 @@ onBeforeUnmount(() => {
 
 .gw__stat-card.is-ok {
   --stat-color: var(--st-ok);
-}
-
-.gw__stat-card.is-muted {
-  --stat-color: #8a94a6;
 }
 
 .gw__stat-card.is-warn {
@@ -892,6 +892,30 @@ onBeforeUnmount(() => {
 
 .gw__stat-card.is-credit {
   --stat-color: #7c3aed;
+}
+
+/**
+ * 近三天到期：外壳与其余统计卡一致（同一块毛玻璃、同一条描边），只让内容变色 ——
+ * 常态灰（没临期积分不催动作）；有临期时图标与数字转红，跟另外几张的状态色口径一样。
+ */
+.gw__stat-card.is-expiring {
+  --stat-color: #8a94a6;
+}
+
+.gw__stat-card.is-expiring .gw__stat-value {
+  font-size: 17px;
+}
+
+.gw__stat-card.is-expiring.has-expiring {
+  --stat-color: var(--st-fail);
+}
+
+.gw__stat-card.is-expiring.has-expiring .gw__stat-value {
+  color: var(--st-fail);
+}
+
+.gw__stat-card.is-expiring.has-expiring .gw__stat-dim {
+  color: color-mix(in srgb, var(--st-fail) 72%, var(--ink));
 }
 
 .gw__stat-body {

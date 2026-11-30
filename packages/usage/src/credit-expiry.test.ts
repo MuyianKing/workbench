@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { creditExpiry, creditExpiryDate, soonestExpiry } from './credit-expiry'
+import { creditExpiry, creditExpiryDate, soonestExpiry, soonExpiryTotals } from './credit-expiry'
 
 /** `2026-11-03 10:00` 这种 UTC+8 墙钟 → Unix 秒 */
 function utc8(text: string): number {
@@ -82,6 +82,35 @@ describe('soonestExpiry', () => {
     const morning = pack({ expiresAt: utc8('2026-11-05 08:00') })
     const night = pack({ expiresAt: utc8('2026-11-05 23:00') })
     expect(soonestExpiry([night, morning], NOW)).toBe(morning)
+  })
+})
+
+describe('soonExpiryTotals', () => {
+  function pack(over: Partial<{ expiresAt: number | null, noExpiry: boolean, remain: number, size: number }> = {}) {
+    return { expiresAt: utc8('2026-11-06 10:00'), noExpiry: false, remain: 10, size: 100, ...over }
+  }
+
+  it('把今日与三天内的包加总，副数字取这些包的容量之和', () => {
+    const today = pack({ expiresAt: utc8('2026-11-03 23:00'), remain: 4, size: 50 })
+    const d3 = pack({ expiresAt: utc8('2026-11-06 10:00'), remain: 6, size: 80 })
+    expect(soonExpiryTotals([today, d3], NOW)).toEqual({ remain: 10, size: 130 })
+  })
+
+  it('花光 / 无期限 / 未知 / 已过期 / 超过三天的包都不算', () => {
+    const hot = pack({ expiresAt: utc8('2026-11-04 10:00'), remain: 7, size: 20 })
+    const ignored = [
+      pack({ expiresAt: utc8('2026-11-05 10:00'), remain: 0 }),
+      pack({ expiresAt: utc8('2026-11-05 10:00'), noExpiry: true }),
+      pack({ expiresAt: null }),
+      pack({ expiresAt: NOW - 1 }),
+      pack({ expiresAt: utc8('2026-11-07 10:00') }), // 第 4 天
+    ]
+    expect(soonExpiryTotals([...ignored, hot], NOW)).toEqual({ remain: 7, size: 20 })
+  })
+
+  it('企业周期重置不按作废计', () => {
+    const cycle = pack({ expiresAt: utc8('2026-11-04 10:00'), noExpiry: true })
+    expect(soonExpiryTotals([cycle], NOW, { enterprise: true })).toEqual({ remain: 0, size: 0 })
   })
 })
 
