@@ -66,6 +66,13 @@
 - **写作区底色必须透明**：Vditor 默认铺不透明底色，半透明卡片里会嵌一块实心白。
 - **引用块竖线亮色取 `--border-strong`**：自带 `#eaecef` 比半透明卡片还亮，像一道白边（与 MarkdownView 同档）；
   暗色不动，自带 `#d1d5da` 够清楚。
+- **代码块预览底色改成一块毛玻璃**：Vditor 亮色下加载 highlight.js 的 `github` 主题
+  （`.hljs { background:#fff }`），收起态预览那块纯白压在带壁纸的半透明卡片上很跳；在
+  `.vditor-ir__node[data-type='code-block'] pre > code.hljs` 上覆盖成 `--bg-inset` 的 60% 透明混色
+  （`color-mix(in srgb, var(--bg-inset) 60%, transparent)`），并叠全站统一的 `--glass-filter`
+  （blur + 提饱和）—— 模糊把壁纸化开成均匀色块、提饱和透着暖色，半透明层再压暗一档，
+  就是「压在正文上的一块磨砂面」；亮度不透明度跟着 `data-theme` 走。具体度高于动态注入的
+  `.hljs`、不必 `!important`。展开态编辑的是源码层（`.vditor-ir__marker--pre`），没有 hljs 类、底色仍透明，不受影响。
 - **代码块上下空档只在收起态收掉**（`:not(.vditor-ir__node--expand)`）：展开态那两行是围栏本身。
 - **展开态只留源码，预览层收掉**（`--expand[data-type='code-block'] > .vditor-ir__preview` 整层
   `display: none`）：IR 代码块在 DOM 里是源码（`.vditor-ir__marker--pre`）与高亮预览
@@ -402,6 +409,11 @@ notes store 里只在「重读这个文件夹」几处与每次同步后探一�
   `markdown_window_close`（防抖那份由输入路径交出去，见下「关闭是握手」）。
 - **路径只从 Rust 会话取**：`markdown_window_context` / `markdown_window_save` 按窗口 label 查会话，不接受渲染层传
   路径 —— 这扇窗没法读写它被打开的文件以外的任何东西；读写走 `notes::read` / `notes::write`，冲突规则与笔记页一致。
+- **正文里的相对链接在新窗口打开**：Ctrl+点击一篇笔记的链接时，`NoteEditor` 照常解析出相对路径并 `emit('open')`；
+  笔记页那边仍是应用内跳转（`NotesView` 的 `openNoteLink` → `store.select`），**只有独立窗口接成开窗**
+  （`MarkdownWindowApp` 的 `onOpen` → `markdown_window_open_link`）。命令拿调用方会话里的 `dir` 在 Rust 侧拼绝对路径、
+  canonicalize 后落回建窗用的 `open_path`：同一目标已开着只聚焦、不重复开；越出当前文件夹、`..`、不存在的目标或
+  非 `.md` 都会被拒（失败照实提示）。渲染层仍传不了路径，`on_new_window` 的 Deny 也不动 —— 每篇笔记各开一扇。
 - **独立入口只装适配层、不装 store、不 initState**：正文与保存状态由 `markdown-window/` 自己持有；装 store 会与主
   窗口抢写同一批数据文件（与 video / pin / ball 同一条规矩）。`NoteEditor` 为此把图片仓库、root、origin 都改成 props
   （不读 store），笔记页从 store 传，独立窗口从首屏快照的设置取 `noteImageRepo`、`markdown_window_context` 回的 `dir`
@@ -521,9 +533,9 @@ notes store 里只在「重读这个文件夹」几处与每次同步后探一�
 
 ### 编辑器动作（右键菜单 / 表格）
 
-- **编辑器动作全部挪到正文右键菜单**，工具带 CSS 藏起来（元素还在）：菜单三排图标 + 两行带子菜单（段落 / 插入）+ 一行直接动作（导出为 HTML），
-  覆盖工具带的全部动作；光标在表格单元格时再多一排（见下条）。位置贴指针、不越出窗口，右边放不下子
-  菜单整份翻左；点别处 / Esc / 滚轮 / 窗口变化收起。**菜单自己不实现编辑动作**：每项按名字点工具带对应按钮
+- **编辑器动作全部挪到正文右键菜单**，工具带 CSS 藏起来（元素还在）：菜单三排图标 + 两行直接动作
+  （插入表格、导出为 HTML），覆盖工具带的全部动作（标题改走快捷键 Ctrl+1~6，代码块走快捷键）；光标在表格单元格时再多一排（见下条）。
+  位置贴指针、不越出窗口；点别处 / Esc / 滚轮 / 窗口变化收起。**菜单自己不实现编辑动作**：每项按名字点工具带对应按钮
   （动作名必须与 `TOOLBAR` 对得上，点不到只在控制台告警）。菜单 Teleport 到 body，按下时 `preventDefault` 掉
   mousedown —— 否则焦点挪走、**选区没了**。
 - **导出只有 HTML 一种，右键菜单里直接一项，没有二级菜单**：由 `buildExportHtml`（packages/notes，纯函数有单测）把

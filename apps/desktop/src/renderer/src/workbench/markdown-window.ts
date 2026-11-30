@@ -16,6 +16,19 @@ export async function markdownWindowContext(): Promise<Result<MarkdownWindowCont
 }
 
 /**
+ * 正文里 Ctrl+点击的笔记链接：给这一篇再开一扇独立编辑窗口。
+ *
+ * `rel` 是相对当前文件所在文件夹的笔记路径（NoteEditor 的 resolveNoteLink 算好）；
+ * 真正的绝对路径由 Rust 按本窗口会话拼出来 —— 渲染层传不了路径，见 md_window.rs。
+ */
+export async function markdownWindowOpenLink(rel: string): Promise<Result<null>> {
+  return guard(
+    invoke<null>('markdown_window_open_link', { rel }),
+    '打开链接笔记失败',
+  )
+}
+
+/**
  * 保存正文，回来的是写完之后文件的 mtime。
  *
  * `expectedMtimeMs` 必须带：它是「这份正文基于磁盘上哪个版本改的」，
@@ -90,6 +103,7 @@ export function onMarkdownWindowState(handler: (state: { maximized: boolean }) =
 /** 装配根按域 spread 用的一份（方法名与 WorkbenchApi 一一对应） */
 export const markdownWindowApi = {
   markdownWindowContext,
+  markdownWindowOpenLink,
   markdownWindowSave,
   markdownWindowClose,
   markdownWindowCancelClose,

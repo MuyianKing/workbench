@@ -12,7 +12,7 @@ import PanelLoading from '@/components/PanelLoading.vue'
 import { toggleOutlineRow } from '@/composables/use-outline-row-toggle'
 import { startPointerDrag } from '@/composables/use-pointer-drag'
 import { formatTimestamp } from '@/format'
-import { confirmAction, notifyError, notifyInfo } from '@/notify'
+import { confirmAction, notifyError } from '@/notify'
 import { applyThemeWithTransition } from '@/theme-transition'
 
 /**
@@ -459,9 +459,16 @@ function onKeydown(event: KeyboardEvent): void {
   editorRef.value?.flushAll()
 }
 
-/** 正文里的相对链接：这扇窗只编辑当前文件，跳不过去就如实说一句 */
-function onOpen(): void {
-  notifyInfo('这个窗口只编辑一个文件；链接指向的笔记请回笔记页打开')
+/**
+ * 正文里的相对链接：给目标笔记再开一扇独立窗口。
+ *
+ * 笔记页那边仍是应用内跳转；这里没有目录树与 store，走 Rust 按本窗口会话
+ * （当前文件所在文件夹）拼绝对路径，路径不经过渲染层。失败时照实说一句。
+ */
+async function onOpen(rel: string): Promise<void> {
+  const result = await window.workbench.markdownWindowOpenLink(rel)
+  if (!result.ok)
+    notifyError(result.error ?? '打开链接笔记失败')
 }
 
 /**

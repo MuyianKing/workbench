@@ -361,6 +361,35 @@ pub fn markdown_window_context(
     Ok(document)
 }
 
+/// 正文里的相对链接指向的另一篇笔记：给调用它的那扇编辑窗口再开一扇。
+///
+/// 笔记页那一边仍是在应用内跳转（`NotesView` 的 `openNoteLink`），只有独立窗口走这条 ——
+/// 它没有目录树、不装 store，链接跳不过去；每篇笔记各开一扇，正合「一文件一窗」的模型。
+///
+/// **路径只在 Rust 侧拼**：`rel` 是相对当前文件所在文件夹的笔记路径（NoteEditor 用
+/// `resolveNoteLink` 算好，只有 `.md` / `.markdown` 才有值），这里拿调用方会话里的
+/// `dir` 拼出绝对路径、canonicalize 后仍然落回 `open_path` —— 它没有的文件夹、
+/// 越出当前文件夹的 `..`、不存在的目标都会被那边的校验挡下，渲染层碰不到别的文件。
+/// 同一路径已经开着时 `open_path` 只会把那扇唤到前面，不会开第二扇。
+#[tauri::command(async)]
+pub fn markdown_window_open_link(
+    window: WebviewWindow,
+    state: State<'_, MdWindows>,
+    rel: String,
+) -> Result<(), String> {
+    let session = state.session(window.label())?;
+    let rel = rel.trim().replace('\\', "/");
+    if rel.is_empty() || Path::new(&rel).is_absolute() || rel.split('/').any(|p| p == "..") {
+        return Err("这个链接跳不到一篇笔记".into());
+    }
+    let dir = PathBuf::from(&session.dir);
+    let path = dir.join(rel);
+    if !is_markdown_path(&path) {
+        return Err("只有 .md / .markdown 的笔记能用新窗口打开".into());
+    }
+    open_path(window.app_handle(), &path)
+}
+
 /// 保存正文。路径来自会话，渲染层给不了第二个文件；冲突规则与笔记页完全一致。
 #[tauri::command(async)]
 pub fn markdown_window_save(

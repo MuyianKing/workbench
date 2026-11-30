@@ -19,6 +19,14 @@ export interface MarkdownWindowChannel {
   markdownWindowContext: () => Promise<Result<MarkdownWindowContext>>
 
   /**
+   * 正文里 Ctrl+点击的笔记链接：给目标笔记再开一扇独立编辑窗口。
+   *
+   * `rel` 是相对当前文件所在文件夹的笔记路径；绝对路径只由 Rust 会话拼，
+   * 渲染层传不了路径。同一目标已经开着时只把那扇唤到前面。
+   */
+  markdownWindowOpenLink: (rel: string) => Promise<Result<null>>
+
+  /**
    * 保存正文。`expectedMtimeMs` 是读盘 / 上次落盘拿到的基准：
    * 文件在别处被改过或删掉时 Rust 拒绝写入并把原因交回来（与笔记页同一套规则）。
    */

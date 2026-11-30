@@ -1762,6 +1762,24 @@ defineExpose({
 }
 
 /**
+ * 代码块预览的底色改成界面令牌，别用 highlight.js 那块纯白。
+ *
+ * Vditor 亮色下注入 highlight.js 的 github 主题（`.hljs { background:#fff }`，暗色下是
+ * github-dark 的 `#0d1117`）——那块纯白压在带壁纸的半透明卡片上很跳，像贴了一张白纸。
+ * 收起态的代码块走高亮预览（`pre.vditor-ir__preview > code.hljs`，带复制按钮），这里把它
+ * 换成一块毛玻璃：底色用 --bg-inset 的 60% 混透明（比卡片深一档），再叠项目统一的
+ * --glass-filter（blur + 提饱和）—— 模糊把底下的壁纸化开成均匀色块、提饱和让它透着暖色，
+ * 半透明层再压暗一档，正好是「压在正文上的一块磨砂面」，不像贴了张不透明的纸。
+ * 选择器带 `.hljs` + `:deep()` 的类名，具体度高于动态注入的 `.hljs`，不必 !important；
+ * 切主题时 Vditor 换样式表、令牌跟着 <html> 的 data-theme 走，两边同步。
+ * 展开态编辑的是源码层（`.vditor-ir__marker--pre`），没有 hljs 类，底色仍透明，不受影响。
+ */
+.editor :deep(.vditor-ir__node[data-type='code-block'] pre > code.hljs) {
+  background: color-mix(in srgb, var(--bg-inset) 60%, transparent);
+  backdrop-filter: var(--glass-filter);
+}
+
+/**
  * 展开态只留源码，预览那层收掉。
  *
  * IR 的代码块在 DOM 里是两层：可编辑源码（`pre.vditor-ir__marker--pre`）与高亮预览

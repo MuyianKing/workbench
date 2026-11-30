@@ -663,6 +663,7 @@ fn main() {
             video_window::video_window_report,
             video_window::video_window_on_top,
             md_window::markdown_window_context,
+            md_window::markdown_window_open_link,
             md_window::markdown_window_save,
             md_window::markdown_window_close,
             md_window::markdown_window_cancel_close,
