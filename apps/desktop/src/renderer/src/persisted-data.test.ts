@@ -223,7 +223,6 @@ describe('按落点拆一份设置补丁', () => {
       'work',
       'git',
       'gateway',
-      'qoder',
       'mail',
       'projects',
       'ai',
@@ -234,7 +233,7 @@ describe('按落点拆一份设置补丁', () => {
       'styles',
       'etf',
     ])
-    expect(sanitizeAppearanceSettings({ viewOrder: 'notes' }).viewOrder.length).toBe(15)
+    expect(sanitizeAppearanceSettings({ viewOrder: 'notes' }).viewOrder.length).toBe(14)
   })
 
   it('合回来的设置与拆之前一致', () => {

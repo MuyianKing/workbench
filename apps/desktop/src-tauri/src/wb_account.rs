@@ -818,7 +818,7 @@ mod tests {
     #[test]
     fn 导入拒绝错_kind_与版本过高() {
         let mut value = exported_value();
-        value["kind"] = "workbench-qoder-accounts".into();
+        value["kind"] = "some-other-accounts".into();
         let error = parse_import(&value.to_string()).unwrap_err();
         assert!(error.contains("不是 TBuddy 账号"), "{error}");
 

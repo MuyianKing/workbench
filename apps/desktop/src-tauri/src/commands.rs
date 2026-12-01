@@ -782,12 +782,6 @@ pub fn device_claim_import_gateway(repo: String, device: String) -> Result<usize
     crate::sync::claim_import_gateway_rows(&repo, &device)
 }
 
-/// 认领向导：把指定旧设备的 Qoder 领取副本回灌本机 `activity.jsonl`，返回新增行数。
-#[tauri::command(async)]
-pub fn device_claim_import_qoder(repo: String, device: String) -> Result<usize, String> {
-    crate::sync::claim_import_qoder_earnings(&repo, &device)
-}
-
 /// CodeBuddy 扩展日志的文件清单（路径 / 修改时间 / 大小），不含文件内容。
 /// 内容由渲染层按需再读（`fs_read_text`）——日志加起来有近十兆，
 /// 闲着的时候没必要每分钟搬一遍（见适配层里的签名缓存）。
@@ -808,13 +802,6 @@ pub fn token_dsh_sessions() -> Result<Value, String> {
 #[tauri::command(async)]
 pub fn token_workbuddy_sessions() -> Result<Value, String> {
     token::workbuddy_session_files()
-}
-
-/// Qoder 的会话正文清单（路径 / 修改时间 / 大小），不含内容 —— 与 WorkBuddy 同款：
-/// 正文自己读回来解析，只是它解析出来的是额度（credits）而不是 token。
-#[tauri::command(async)]
-pub fn token_qoder_sessions() -> Result<Value, String> {
-    token::qoder_session_files()
 }
 
 /// 把本机的用量快照写进同步仓库并推送（**只推用量**，外观配置走 `token_sync_config`）；
@@ -848,23 +835,6 @@ pub fn gateway_sync_publish(repo: String, device: String) -> Result<Value, Strin
 /// 别的机器推上来的今天拉下来（见 `sync::refresh_clone`）。
 #[tauri::command(async)]
 pub fn gateway_sync_pull(repo: String) -> Result<Value, String> {
-    crate::sync::refresh_clone(&repo)
-}
-
-/// 把本机 Qoder 领取记录推进同步仓库：只推成功领取的脱敏行
-/// （uid / 日期 / 任务 / 积分 / 标题），不含昵称与 token。
-#[tauri::command(async)]
-pub fn qoder_earnings_publish(repo: String, device: String) -> Result<Value, String> {
-    if repo.trim().is_empty() {
-        return Err("没有配置同步仓库".into());
-    }
-    let rows = crate::qd_tasks::earning_rows(0);
-    crate::sync::publish_qoder_earnings(&repo, &device, &rows)
-}
-
-/// 只刷新同步克隆（不写本机、不提交、不推送），读完重读领取记录。
-#[tauri::command(async)]
-pub fn qoder_earnings_pull(repo: String) -> Result<Value, String> {
     crate::sync::refresh_clone(&repo)
 }
 

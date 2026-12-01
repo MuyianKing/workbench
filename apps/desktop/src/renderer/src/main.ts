@@ -6,7 +6,7 @@ import { createApp } from 'vue'
 import App from './App.vue'
 import { applyBootstrapTheme } from './bootstrap'
 import { installErrorReport } from './error-report'
-import { initState, installTauriWorkbench } from './workbench'
+import { cleanupQoderResidue, initState, installTauriWorkbench } from './workbench'
 // Element Plus 按需引入：模板里的 <el-*> 由 vite.config.ts 的 Components 插件在编译期逐个换成
 // 单组件 import（连同该组件的 css），整包的 dist/index.css 不再引。剩下插件管不到的那几样
 // （命令式 API 与 v-loading 的样式）集中在 element-plus-styles.ts。
@@ -39,4 +39,9 @@ void initState().finally(() => {
   app.mount('#app')
   // 残留进程清理不在主进程这边做：它要排在启动时的端口探测之前，
   // 编排跟着项目 store 的 init 走（见 stores/projects.ts），别在这里再起一份。
+  // 旧版本 Qoder 残留的一次性清理：不挡启动，失败只在控制台留一句，不弹提示打扰用户。
+  void cleanupQoderResidue().then((result) => {
+    if (!result.ok)
+      console.warn(result.error)
+  })
 })

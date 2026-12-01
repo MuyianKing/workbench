@@ -136,11 +136,7 @@ fn first_int_opt(usage: &Value, keys: &[&str]) -> Option<i64> {
 
 /// 追加一行。失败**不阻断请求** —— 记账写不进去是账本的问题，不该让对话失败。
 pub fn append(row: &UsageRow) -> Result<(), String> {
-    append_at(&crate::paths::gateway_usage_file(), row)
-}
-
-/// 追加到指定流水文件（Qoder 用自己的文件，不混进 TBuddy 的流水）。
-pub(crate) fn append_at(path: &std::path::Path, row: &UsageRow) -> Result<(), String> {
+    let path = crate::paths::gateway_usage_file();
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|err| format!("建用量目录失败: {err}"))?;
     }

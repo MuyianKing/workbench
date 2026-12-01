@@ -100,8 +100,6 @@ export function collectDshSessionText(
       reasoningTokens: finite(usage.reasoningTokens),
       cacheReadTokens: finite(usage.cacheReadTokens),
       cacheWriteTokens: finite(usage.cacheWriteTokens),
-      // DSH 的 usage 里没有额度这一项
-      credits: 0,
       requests: 1,
     }
 

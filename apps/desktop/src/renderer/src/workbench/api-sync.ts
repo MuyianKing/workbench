@@ -4,13 +4,12 @@ import { guard } from './bridge'
 import * as etf from './etf'
 import { gatewayUsageRecent, gatewayUsageRows, pullGatewayUsage, syncGatewayUsage } from './gateway'
 import * as mailContacts from './mail-contacts'
-import { publishQoderEarnings, pullQoderEarnings, qoderEarnings } from './qoder'
 import * as state from './state'
 import { getTokenUsage, getTokenUsageSnapshot, listSyncDevices, localDevice, syncThemeConfig, syncTokenUsage } from './token'
 import * as workLog from './work-log'
 
 /**
- * 同步门禁这一侧的通道：网关流水 / 领取账本 / token 用量 / 外观 / ETF。
+ * 同步门禁这一侧的通道：网关流水 / token 用量 / 外观 / ETF。
  *
  * 它们共享同一道门 —— `syncRepo()`：**没登录一律当没填**，设置里的地址不动它。
  * 仓库与设备 id 的取法都收在这一个文件里，各域只管自己的分片格式。
@@ -39,7 +38,7 @@ async function gatewayContext(): Promise<{ repo: string, device: string }> {
   return { repo, device: id }
 }
 
-/** 网关流水 / 领取账本 / 用量统计 / ETF 缓存这几组「跟着同步仓库走」的通道 */
+/** 网关流水 / 用量统计 / ETF 缓存这几组「跟着同步仓库走」的通道 */
 export const syncApi = {
   // 网关流水：仓库与设备 id 与 token 同步同一个门禁；空仓库时只读本机
   gatewayUsageRows: async (days: number) => {
@@ -60,24 +59,6 @@ export const syncApi = {
   gatewayUsagePull: async () => {
     const { repo } = await gatewayContext()
     return pullGatewayUsage(repo)
-  },
-  // Qoder 领取账本：与 token 同步同一个仓库门禁；本机 activity.jsonl 是权威，
-  // 读的时候再并入别的设备推上来的分片。
-  qoderEarnings: async (days: number) => {
-    const { repo, device } = await gatewayContext()
-    return qoderEarnings(days, repo, device)
-  },
-  qoderEarningsPublish: async () => {
-    const { repo, device } = await gatewayContext()
-    if (!repo || !device)
-      return ok(null)
-    return publishQoderEarnings(repo, device)
-  },
-  qoderEarningsPull: async () => {
-    const { repo } = await gatewayContext()
-    if (!repo)
-      return ok(null)
-    return pullQoderEarnings(repo)
   },
   gatewaySyncStatus: () =>
     guard((async () => {

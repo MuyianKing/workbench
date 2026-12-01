@@ -29,19 +29,17 @@ import GatewayTable from './GatewayTable.vue'
  * Rust 的 `gatewayUsageRows` 只认「从今天零点往前数 N 天」这一种窗口，区间会换算成等价的
  * `fetchDays`（见 `gatewayRangeBounds`），取回来的行再多按 `[since, until)` 裁一次。
  *
- * 所有数字来自 `usage_rows`（默认走 `window.workbench.gatewayUsageRows` —— 适配层会带上同步仓库与
- * 本机设备 id，别的机器的流水才合得进来；Qoder 页注入自己的命令），这一页只做格式化。
- * 两边流水形状相同、汇总都走 `summarizeGatewayRows`，所以 TBuddy 与 Qoder 共用这一份：
- * 改布局或口径时两个页面一起生效，别再给 Qoder 另抄一份。
+ * 所有数字来自 `usage_rows`（走 `window.workbench.gatewayUsageRows` —— 适配层会带上同步仓库与
+ * 本机设备 id，别的机器的流水才合得进来），这一页只做格式化。
  */
 
-/** 取数窗口：TBuddy 与 Qoder 的 `usage_rows` 同形（`since` + 行） */
+/** 取数窗口：`usage_rows` 的形状（`since` + 行） */
 type UsageWindow = Result<GatewayUsageWindow>
 
 const props = defineProps<{
-  /** 取数入口：默认走 TBuddy 网关；Qoder 页注入自己的命令 */
+  /** 取数入口：默认走网关自己的命令 */
   loadRows?: (days: number) => Promise<UsageWindow>
-  /** uid → 账号名：默认走 TBuddy 账号池；Qoder 页注入自己的账号名 */
+  /** uid → 账号名：默认走网关账号池 */
   loadNames?: () => Promise<Record<string, string>>
 }>()
 

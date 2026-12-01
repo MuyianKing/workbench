@@ -46,23 +46,7 @@ mod pi_skills;
 mod pin;
 mod proc;
 mod project_git;
-mod qd_account;
-mod qd_api_chat;
-mod qd_auth;
-mod qd_body;
-mod qd_credits;
-mod qd_gateway;
-mod qd_models;
-mod qd_pool;
-mod qd_quota;
-mod qd_relay;
-mod qd_router;
-mod qd_sign;
-mod qd_sse;
-mod qd_tasks;
-mod qd_tools;
-mod qd_upstream;
-mod qd_usage;
+mod qoder_cleanup;
 mod relay_core;
 mod repo_git;
 mod screen;
@@ -580,7 +564,6 @@ fn main() {
         )
         .manage(MaximizedFlag(Mutex::new(false)))
         .manage(wb_gateway::Gateway::default())
-        .manage(qd_gateway::Qoder::default())
         .manage(Hotkeys::default())
         .manage(asr::AsrState::default())
         .manage(session::Sessions::default())
@@ -720,21 +703,18 @@ fn main() {
             commands::token_codebuddy_files,
             commands::token_dsh_sessions,
             commands::token_workbuddy_sessions,
-            commands::token_qoder_sessions,
             commands::token_device,
             commands::device_claim_state,
             commands::device_claim_set,
             commands::device_claim_dismiss,
             commands::device_claim_delete_shards,
             commands::device_claim_import_gateway,
-            commands::device_claim_import_qoder,
             commands::token_sync_publish,
             commands::token_sync_config,
             commands::token_sync_shards,
             commands::gateway_sync_publish,
             commands::gateway_sync_pull,
-            commands::qoder_earnings_publish,
-            commands::qoder_earnings_pull,
+            qoder_cleanup::qoder_cleanup,
             commands::etf_sync_publish,
             commands::etf_sync_pull,
             commands::activity_sync_publish,
@@ -851,35 +831,6 @@ fn main() {
             wb_gateway::wb_gateway_perks_auto_config,
             wb_gateway::wb_gateway_perks_auto_set,
             wb_gateway::wb_gateway_perks_auto_run,
-            qd_gateway::wb_qoder_status,
-            qd_gateway::wb_qoder_start,
-            qd_gateway::wb_qoder_stop,
-            qd_gateway::wb_qoder_auto_start_set,
-            qd_gateway::wb_qoder_accounts,
-            qd_gateway::wb_qoder_accounts_export,
-            qd_gateway::wb_qoder_accounts_import,
-            qd_gateway::wb_qoder_reload,
-            qd_gateway::wb_qoder_login_start,
-            qd_gateway::wb_qoder_login_poll,
-            qd_gateway::wb_qoder_account_set,
-            qd_gateway::wb_qoder_account_priority,
-            qd_gateway::wb_qoder_account_delete,
-            qd_gateway::wb_qoder_account_names,
-            qd_gateway::wb_qoder_models,
-            qd_gateway::wb_qoder_models_refresh,
-            qd_gateway::wb_qoder_access,
-            qd_gateway::wb_qoder_rotate_key,
-            qd_gateway::wb_qoder_usage_rows,
-            qd_gateway::wb_qoder_usage_recent,
-            qd_gateway::wb_qoder_credits,
-            qd_gateway::wb_qoder_perks_status,
-            qd_gateway::wb_qoder_checkin,
-            qd_gateway::wb_qoder_claim_campaigns,
-            qd_gateway::wb_qoder_activity_today,
-            qd_gateway::wb_qoder_earnings,
-            qd_gateway::wb_qoder_perks_auto_config,
-            qd_gateway::wb_qoder_perks_auto_set,
-            qd_gateway::wb_qoder_perks_auto_run,
             ball::ball_apply,
             ball::ball_context,
             ball::ball_open,
@@ -891,8 +842,8 @@ fn main() {
             let handle = app.handle().clone();
             // 数据先载入：窗口的初始化脚本要用到设置与布局
             commands::load_all();
-            // 本地代理随程序启动：两个代理各自的开关、各自的端口与密钥，互不相干，
-            // 可以同时跑。哪一边失败都只记一笔，界面仍显示「已停止」，用户可手动重试。
+            // 本地代理随程序启动：开关、端口与密钥各自独立，哪一边失败都只记一笔，
+            // 界面仍显示「已停止」，用户可手动重试。
             let gateway_config = wb_gateway::load_config();
             if gateway_config.auto_start {
                 if let Err(message) = app
@@ -900,12 +851,6 @@ fn main() {
                     .start(gateway_config.port)
                 {
                     crate::error_log::error("网关", format!("随程序启动失败：{message}"));
-                }
-            }
-            let qoder_config = qd_gateway::load_config();
-            if qoder_config.auto_start {
-                if let Err(message) = app.state::<qd_gateway::Qoder>().start(qoder_config.port) {
-                    crate::error_log::error("Qoder 网关", format!("随程序启动失败：{message}"));
                 }
             }
             // 钉图的记账要早于窗口：restore 照着它把上次钉着的图开回来

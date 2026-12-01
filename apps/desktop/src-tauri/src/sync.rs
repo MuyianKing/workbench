@@ -439,7 +439,7 @@ pub struct DeviceShardsDeleted {
 ///
 /// 与图片删除（`sync_images::delete_images_at`）同构：同一个 token-sync 克隆、同一把工作流锁，
 /// 逐条 `git rm` 连工作区一起删并暂存，有删除才提交，再 `push_with_retry`。
-/// 一台机器一份的五个目录删单文件；网关流水与 Qoder 账本是按设备分的子目录，整目录删。
+/// 一台机器一份的五个目录删单文件；网关流水是按设备分的子目录，整目录删。
 /// 不存在的文件跳过 —— 新 id 可能只推了部分分片（还没到同步点就认领了）。
 pub fn delete_device_shards(repo: &str, device: &str) -> Result<DeviceShardsDeleted, String> {
     delete_device_shards_at(&paths::token_sync_dir(), repo, device)
@@ -472,10 +472,9 @@ fn delete_device_shards_at(
         format!("{}/{safe}.json", paths::ACTIVITY_SYNC_DIR),
         format!("{}/{safe}.json", paths::WORK_LOG_SYNC_DIR),
     ];
-    // 按设备分的子目录：网关流水、Qoder 账本
+    // 按设备分的子目录：网关流水
     let dir_shards = [
         format!("{}/{safe}", paths::GATEWAY_USAGE_DIR),
-        format!("{}/{safe}", paths::QODER_EARNINGS_DIR),
     ];
 
     let mut removed: Vec<String> = Vec::new();
@@ -512,6 +511,32 @@ fn delete_device_shards_at(
         log: log.join("\n"),
         paths: removed,
     })
+}
+
+/// Qoder 下线后一次性删掉同步仓库里**所有设备**的 `qoder-earnings/` 分片：
+/// `git rm -r` 整目录、提交并推送。由 `qoder_cleanup` 在启动时调一次（带渲染层门禁给出的仓库地址）。
+/// 目录不存在时是 no-op —— 没同步过 Qoder 账本的机器不该报错。
+pub fn delete_qoder_earnings_all(repo: &str) -> Result<usize, String> {
+    let clean = repo.trim();
+    if clean.is_empty() {
+        return Err("没有配置同步仓库".into());
+    }
+    let _workflow = lock_workflow(&paths::token_sync_dir());
+    set_git_auth();
+    let (root, branch) = ensure_clone(&paths::token_sync_dir(), clean)?;
+    let relative = "qoder-earnings";
+    if !root.join(relative).is_dir() {
+        return Ok(0);
+    }
+    run_git(&["rm", "-r", "--quiet", "--", relative], Some(&root), GIT_TIMEOUT)?;
+    let mut log: Vec<String> = Vec::new();
+    log.push(run_git(
+        &["commit", "-m", "chore: 移除 Qoder 领取账本分片"],
+        Some(&root),
+        GIT_TIMEOUT,
+    )?);
+    push_with_retry(&root, &branch, &mut log)?;
+    Ok(1)
 }
 
 // ---------- 网关请求流水 ----------
@@ -755,206 +780,6 @@ pub fn claim_import_gateway_rows(repo: &str, device: &str) -> Result<usize, Stri
         }
     }
     crate::wb_usage::import_rows(&rows)
-}
-
-// ---------- Qoder 领取账本 ----------
-
-/// 本机 Qoder 领取记录 → `qoder-earnings/<设备id>/<YYYY>.jsonl`。
-///
-/// 与 `gateway-usage/` 分开：Qoder 与 TBuddy 的账号 uid、积分口径不能混进同一本账。
-/// 只写自己的目录、按年分文件，多机同步不会撞同一个文件；`--ignore-removal`
-/// 保证本机删了记录时不会把仓库里的历史一起抹掉。
-pub fn publish_qoder_earnings(
-    repo: &str,
-    device: &str,
-    rows: &[crate::qd_tasks::EarningRow],
-) -> Result<Value, String> {
-    publish_qoder_at(&paths::token_sync_dir(), repo, device, rows)
-}
-
-fn publish_qoder_at(
-    clone_dir: &Path,
-    repo: &str,
-    device: &str,
-    rows: &[crate::qd_tasks::EarningRow],
-) -> Result<Value, String> {
-    let _workflow = lock_workflow(clone_dir);
-    set_git_auth();
-    let (dir, branch) = ensure_clone(clone_dir, repo)?;
-    let safe = safe_name(device);
-    let relative = format!("{}/{safe}", paths::QODER_EARNINGS_DIR);
-    let target = dir.join(&relative);
-
-    let mut by_year: BTreeMap<String, Vec<&crate::qd_tasks::EarningRow>> = BTreeMap::new();
-    for row in rows {
-        let year: String = crate::wb_api_billing::format_wall_clock(row.ts)
-            .chars()
-            .take(4)
-            .collect();
-        by_year.entry(year).or_default().push(row);
-    }
-    let year_count = by_year.len();
-    if !by_year.is_empty() {
-        std::fs::create_dir_all(&target)
-            .map_err(|err| format!("创建 Qoder 领取目录失败: {err}"))?;
-    }
-    for (year, mut list) in by_year {
-        list.sort_by_key(|row| row.ts);
-        let mut text = String::new();
-        for row in list {
-            text.push_str(
-                &serde_json::to_string(row)
-                    .map_err(|err| format!("序列化 Qoder 领取记录失败: {err}"))?,
-            );
-            text.push('\n');
-        }
-        fs_util::write_atomic(&target.join(format!("{year}.jsonl")), text.as_bytes())?;
-    }
-
-    let mut log: Vec<String> = Vec::new();
-    if year_count == 0 && !target.is_dir() {
-        push_with_retry(&dir, &branch, &mut log)?;
-        return Ok(json!({
-            "changed": false,
-            "pushed": true,
-            "rows": 0,
-            "years": 0,
-            "log": log.join("\n"),
-        }));
-    }
-    run_git(
-        &["add", "--ignore-removal", "--", relative.as_str()],
-        Some(&dir),
-        GIT_TIMEOUT,
-    )?;
-    let staged = ["diff", "--cached", "--quiet", "--", relative.as_str()];
-    let changed = !run_git_quiet(&staged, &dir);
-    if changed {
-        let message = format!("qoder-earnings:{safe}");
-        log.push(run_git(
-            &["commit", "-m", message.as_str()],
-            Some(&dir),
-            GIT_TIMEOUT,
-        )?);
-    }
-    push_with_retry(&dir, &branch, &mut log)?;
-    Ok(json!({
-        "changed": changed,
-        "pushed": true,
-        "rows": rows.len(),
-        "years": year_count,
-        "log": log.join("\n"),
-    }))
-}
-
-/// 从同步克隆读**别的机器**的 Qoder 领取记录（不联网、不改克隆）。
-/// `own_device` 的目录跳过：本机 `activity.jsonl` 才是权威，再读一遍会双计。
-pub fn read_qoder_earnings(
-    repo: &str,
-    own_device: &str,
-    since: i64,
-) -> Result<Vec<crate::qd_tasks::EarningRow>, String> {
-    read_qoder_earnings_for(&paths::token_sync_dir(), repo, own_device, since)
-}
-
-fn read_qoder_earnings_for(
-    clone_dir: &Path,
-    repo: &str,
-    own_device: &str,
-    since: i64,
-) -> Result<Vec<crate::qd_tasks::EarningRow>, String> {
-    clear_git_auth();
-    if !clone_dir.join(".git").is_dir() || !clone_matches(clone_dir, repo) {
-        return Ok(Vec::new());
-    }
-    let root = clone_dir.join(paths::QODER_EARNINGS_DIR);
-    let Ok(devices) = std::fs::read_dir(&root) else {
-        return Ok(Vec::new());
-    };
-    let own = safe_name(own_device);
-    let cutoff_year = (since > 0).then(|| {
-        crate::wb_api_billing::format_wall_clock(since)
-            .chars()
-            .take(4)
-            .collect::<String>()
-    });
-
-    let mut rows = Vec::new();
-    for device in devices.flatten() {
-        let device_path = device.path();
-        if !device_path.is_dir() {
-            continue;
-        }
-        if device.file_name().to_string_lossy().as_ref() == own.as_str() {
-            continue;
-        }
-        let Ok(files) = std::fs::read_dir(&device_path) else {
-            continue;
-        };
-        for file in files.flatten() {
-            let path = file.path();
-            if path.extension().and_then(|ext| ext.to_str()) != Some("jsonl") {
-                continue;
-            }
-            let year: String = path
-                .file_stem()
-                .and_then(|stem| stem.to_str())
-                .unwrap_or("")
-                .chars()
-                .take(4)
-                .collect();
-            if let Some(cutoff) = cutoff_year.as_deref() {
-                if !year.is_empty() && year.as_str() < cutoff {
-                    continue;
-                }
-            }
-            let Ok(text) = std::fs::read_to_string(&path) else {
-                continue;
-            };
-            for line in text.lines().filter(|line| !line.trim().is_empty()) {
-                let Ok(row) = serde_json::from_str::<crate::qd_tasks::EarningRow>(line) else {
-                    continue;
-                };
-                if row.ts >= since {
-                    rows.push(row);
-                }
-            }
-        }
-    }
-    rows.sort_by_key(|row| row.ts);
-    Ok(rows)
-}
-
-/// 认领向导：读指定设备 `device` 的 Qoder 领取账本分片，直接回灌本机 `activity.jsonl`。
-/// 只那一个设备，理由同 `claim_import_gateway_rows`。
-pub fn claim_import_qoder_earnings(repo: &str, device: &str) -> Result<usize, String> {
-    clear_git_auth();
-    let clone_dir = paths::token_sync_dir();
-    if !clone_dir.join(".git").is_dir() || !clone_matches(&clone_dir, repo) {
-        return Err("同步仓库还没拉取，无法恢复 Qoder 领取记录".into());
-    }
-    let safe = safe_name(device);
-    let dir = clone_dir.join(paths::QODER_EARNINGS_DIR).join(&safe);
-    let Ok(files) = std::fs::read_dir(&dir) else {
-        return Ok(0);
-    };
-    let mut rows: Vec<crate::qd_tasks::EarningRow> = Vec::new();
-    for file in files.flatten() {
-        let path = file.path();
-        if path.extension().and_then(|ext| ext.to_str()) != Some("jsonl") {
-            continue;
-        }
-        let Ok(text) = std::fs::read_to_string(&path) else {
-            continue;
-        };
-        for line in text.lines().filter(|line| !line.trim().is_empty()) {
-            let Ok(row) = serde_json::from_str::<crate::qd_tasks::EarningRow>(line) else {
-                continue;
-            };
-            rows.push(row);
-        }
-    }
-    crate::qd_tasks::import_earnings(&rows)
 }
 
 /// 读仓库里**别的机器**推上来的 ETF 缓存（原始 JSON，收敛与合并由渲染层负责）。
@@ -2328,94 +2153,6 @@ mod tests {
         let empty = publish_gateway_at(&clone_a, &repo, "dev-c", &[]).unwrap();
         assert_eq!(empty["changed"], json!(false));
         assert_eq!(empty["rows"], json!(0));
-
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
-    /// Qoder 领取账本：一台机器一个目录、每年一个文件；读的时候跳过本机目录。
-    #[test]
-    fn qoder_领取账本按年分文件且只读别的设备() {
-        if proc::probe_version("git").is_none() {
-            eprintln!("跳过：本机没有 git");
-            return;
-        }
-
-        let root = std::env::temp_dir().join(format!("wb-qoder-earn-sync-{}", uuid::Uuid::new_v4()));
-        let remote = root.join("remote.git");
-        let clone_a = root.join("clone-a");
-        let clone_b = root.join("clone-b");
-        std::fs::create_dir_all(&root).unwrap();
-        let init = proc::run_direct(
-            "git",
-            &[
-                "init".to_string(),
-                "--bare".to_string(),
-                remote.to_string_lossy().into_owned(),
-            ],
-            GIT_TIMEOUT,
-            None,
-            &GIT_ENVS,
-        )
-        .unwrap();
-        assert!(init.ok(), "git init --bare 失败: {}", init.stderr);
-        let repo = remote.to_string_lossy().into_owned();
-
-        let row = |uid: &str, ts: i64, date: &str, credits: i64| crate::qd_tasks::EarningRow {
-            ts,
-            date: date.into(),
-            uid: uid.into(),
-            task: "checkin".into(),
-            credits,
-            message: format!("签到成功 +{credits} 积分"),
-        };
-        let first_ts = 1_770_000_000;
-        let same_year_ts = 1_795_000_000;
-        let second_ts = 1_800_000_000;
-        let year = |ts: i64| -> String {
-            crate::wb_api_billing::format_wall_clock(ts)
-                .chars()
-                .take(4)
-                .collect()
-        };
-        assert_eq!(year(first_ts), year(same_year_ts));
-        assert_ne!(year(first_ts), year(second_ts));
-
-        let rows_a = vec![
-            row("u1", first_ts, "2026-02-02", 100),
-            row("u1", same_year_ts, "2026-11-16", 30),
-        ];
-        let first = publish_qoder_at(&clone_a, &repo, "dev-a", &rows_a).unwrap();
-        assert_eq!(first["changed"], json!(true));
-        assert_eq!(first["years"], json!(1));
-        let second = publish_qoder_at(
-            &clone_b,
-            &repo,
-            "dev-b",
-            &[row("u2", second_ts, "2027-01-15", 50)],
-        )
-        .unwrap();
-        assert_eq!(second["changed"], json!(true));
-        assert_eq!(second["years"], json!(1));
-
-        // 本机是 dev-b：只读 dev-a 的两条，不能把自己的再读一遍
-        let read = read_qoder_earnings_for(&clone_b, &repo, "dev-b", 0).unwrap();
-        assert_eq!(read.len(), 2);
-        assert!(read.iter().all(|item| item.uid == "u1"));
-
-        // 换一个设备 id 就看到两边
-        let all = read_qoder_earnings_for(&clone_b, &repo, "dev-c", 0).unwrap();
-        assert_eq!(all.len(), 3);
-
-        // 同一个年份只落一个文件，两条记录都在里面
-        let dir_a = clone_a.join(paths::QODER_EARNINGS_DIR).join("dev-a");
-        let file = dir_a.join(format!("{}.jsonl", year(first_ts)));
-        assert!(file.is_file(), "缺年份文件: {}", file.display());
-        let text = std::fs::read_to_string(&file).unwrap();
-        assert_eq!(text.lines().count(), 2);
-
-        // 内容没变就不该再提交
-        let again = publish_qoder_at(&clone_a, &repo, "dev-a", &rows_a).unwrap();
-        assert_eq!(again["changed"], json!(false));
 
         let _ = std::fs::remove_dir_all(&root);
     }

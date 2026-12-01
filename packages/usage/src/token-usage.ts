@@ -2,10 +2,7 @@
  * 用量统计:从 AI 编程工具本地的数据库/日志里读取模型请求的计数,
  * 按「工具 → 天 → 模型」聚合后落盘快照,首页面板据此画趋势与占比。
  *
- * 计数有两套口径(见 UsageAxis):token 计数,与按额度记账的工具报的 credits
- * (目前只有 Qoder)。两者量纲不同,面板上一次只画一个,切换即换一套数字;
- * 但它们**共用这一份快照与同一套合并规则** —— 分片仍是「一台机器一个文件」,
- * 不必为了多一个口径再开一份数据文件。
+ * 计数口径是 token 计数,按「工具 → 天 → 模型」聚合后落盘快照,首页面板据此画趋势与占比。
  *
  * 原始明细不复制:上游工具(ZCode 等)自己的数据库就是明细账本,Workbench 只保留
  * 一层按天聚合的快照 —— 上游会清理旧会话,没有快照长期趋势就无从谈起。
@@ -47,23 +44,12 @@ export const CODEBUDDY_SOURCE_ID = 'codebuddy'
 /** 接入来源:WorkBuddy(读它会话正文里每次模型调用自带的 usage 记录) */
 export const WORKBUDDY_SOURCE_ID = 'workbuddy'
 
-/**
- * 接入来源:Qoder(读它会话文件里每次请求的 credits)。
- *
- * 它**只有额度、没有 token**:Qoder 的客户端压根不产生 token 计数
- * (会话文件与 CLI 日志里的 input_tokens/output_tokens 恒为 0,它自己的上下文快照里
- * 也写着 `tokenCountsAvailable: false`),本地能读到的只有每条请求的 `credits`。
- * 所以这个来源只落在 credits 这一个字段上,在 tokens 口径下它整个不出现。
- */
-export const QODER_SOURCE_ID = 'qoder'
-
 /** 接入工具的界面名;将来新增工具在这里登记 */
 export const SOURCE_LABELS: Record<string, string> = {
   [ZCODE_SOURCE_ID]: 'ZCode',
   [DSH_SOURCE_ID]: 'DeepSeek Harness',
   [CODEBUDDY_SOURCE_ID]: 'CodeBuddy',
   [WORKBUDDY_SOURCE_ID]: 'WorkBuddy',
-  [QODER_SOURCE_ID]: 'Qoder',
 }
 
 /** 一组计数(某个工具某天某模型的合计) */
@@ -73,13 +59,6 @@ export interface TokenCounters {
   reasoningTokens: number
   cacheReadTokens: number
   cacheWriteTokens: number
-  /**
-   * 额度消耗(Qoder 那种按 credits 记账的工具)。
-   *
-   * 它与上面五类 token 计数**不是一个量纲**,永远不参与 totalTokens ——
-   * 面板上按口径(UsageAxis)二选一展示,谁也加不到谁头上。
-   */
-  credits: number
   /** 产生这些计数的模型请求次数 */
   requests: number
 }
@@ -216,8 +195,8 @@ export const TOKEN_KEEP_DAYS = 53 * 7
  * v4:包一层设备信息(device / name),逐日计数与 v3 完全一致。
  * v5:多带一份外观配置(appearance),逐日计数与 v4 完全一致。
  * v6:外观搬去 config/ 目录,这个文件只剩用量 —— 逐日计数与 v5 完全一致。
- * v7:计数里多一个 credits 字段(额度型工具),token 口径与 v6 完全一致 ——
- *     v6 的文件读进来时 credits 一律是 0,历史照常留住,下一次实读就把额度补上。
+ * v7:计数里多一个 credits 字段(已废弃的额度口径),token 计数与 v6 完全一致 ——
+ *     旧快照里多出来的 credits 字段由 sanitize 丢弃,历史照常留住。
  * v8:每个来源多一份按项目的同形状计数(projects),逐日计数与模型口径与 v7 完全一致 ——
  *     v7 的文件读进来时 projects 是空的,下一次实读按本机日志把项目补上(读不回来的旧天只剩在 days 里)。
  *
@@ -237,7 +216,6 @@ export function emptyCounters(): TokenCounters {
     reasoningTokens: 0,
     cacheReadTokens: 0,
     cacheWriteTokens: 0,
-    credits: 0,
     requests: 0,
   }
 }
@@ -253,20 +231,6 @@ export function totalTokens(counters: TokenCounters): number {
   )
 }
 
-/**
- * 面板上的两个口径:token 计数,或额度。
- *
- * 两者量纲不同,既不能相加、也不能画在同一根轴上 —— 面板一次只画一个口径,
- * 切换口径就是换一套数字(总览、趋势、占比都跟着换),这也正是「工具占比」在
- * 两个口径下会给出不同名单的原因(Qoder 只出现在 credits 里)。
- */
-export type UsageAxis = 'tokens' | 'credits'
-
-/** 一个口径下这组计数的用量;tokens 是五类之和,credits 就是那一项 */
-export function axisTotal(counters: TokenCounters, axis: UsageAxis): number {
-  return axis === 'credits' ? counters.credits : totalTokens(counters)
-}
-
 /** 合计两组计数:跨模型 / 跨天求和用 */
 export function addCounters(a: TokenCounters, b: TokenCounters): TokenCounters {
   return {
@@ -275,7 +239,6 @@ export function addCounters(a: TokenCounters, b: TokenCounters): TokenCounters {
     reasoningTokens: a.reasoningTokens + b.reasoningTokens,
     cacheReadTokens: a.cacheReadTokens + b.cacheReadTokens,
     cacheWriteTokens: a.cacheWriteTokens + b.cacheWriteTokens,
-    credits: a.credits + b.credits,
     requests: a.requests + b.requests,
   }
 }
@@ -288,7 +251,6 @@ export function maxCounters(a: TokenCounters, b: TokenCounters): TokenCounters {
     reasoningTokens: Math.max(a.reasoningTokens, b.reasoningTokens),
     cacheReadTokens: Math.max(a.cacheReadTokens, b.cacheReadTokens),
     cacheWriteTokens: Math.max(a.cacheWriteTokens, b.cacheWriteTokens),
-    credits: Math.max(a.credits, b.credits),
     requests: Math.max(a.requests, b.requests),
   }
 }
@@ -306,8 +268,7 @@ function sanitizeCounters(raw: unknown): TokenCounters {
     const value = input[key]
     if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0)
       continue
-    // credits 是小数记账(一条请求不到 1 个额度是常态),取整会把它抹成 0 —— 唯一不取整的字段
-    out[key] = key === 'credits' ? value : Math.floor(value)
+    out[key] = Math.floor(value)
   }
   return out
 }
@@ -713,7 +674,7 @@ export interface TokenShare {
 /**
  * 项目路径归一到同一种写法:分隔符统一成 `\`、去掉末尾分隔符。
  *
- * 各工具记 cwd 的写法并不一样(WorkBuddy 写成小写盘符 + 反斜杠、Qoder 写成大写盘符),
+ * 各工具记 cwd 的写法并不一样(WorkBuddy 写成小写盘符 + 反斜杠),
  * 不归一的话同一个目录会在项目占比里裂成两行,合计还各算一半。
  * 大小写留给 projectKeyOf 处理:展示要保留原样,比对才忽略大小写(Windows 路径)。
  */
@@ -792,7 +753,7 @@ function matchProject(cwd: string, matchers: readonly ProjectMatcher[]): Project
 }
 
 /**
- * 区间内按项目合计(跨工具),按当前口径从大到小。**只列项目页项目列表里的项目**。
+ * 区间内按项目合计(跨工具),按 token 总量从大到小。**只列项目页项目列表里的项目**。
  *
  * 归属按工作目录判:路径相等或在项目目录之下(子目录算进所属项目,嵌套项目取最具体的那个);
  * 不在任何项目目录下的用量不占一行 —— 但它仍计入总览、趋势与工具 / 模型占比(见
@@ -804,7 +765,6 @@ export function shareByProject(
   data: TokenDataFile,
   fromKey: string,
   toKey: string,
-  axis: UsageAxis,
   projects: readonly TokenProjectRef[],
 ): ProjectShare[] {
   const matchers = prepareProjects(projects)
@@ -832,12 +792,12 @@ export function shareByProject(
     }
   }
   return [...totals.values()]
-    .filter(share => axisTotal(share.counters, axis) > 0)
-    .sort((a, b) => axisTotal(b.counters, axis) - axisTotal(a.counters, axis))
+    .filter(share => totalTokens(share.counters) > 0)
+    .sort((a, b) => totalTokens(b.counters) - totalTokens(a.counters))
 }
 
 /**
- * 一个项目在区间内由哪些工具产生(项目行展开后的明细),按当前口径从大到小。
+ * 一个项目在区间内由哪些工具产生(项目行展开后的明细),按 token 总量从大到小。
  * 归属规则与 shareByProject 同一套:子目录算进来,嵌套项目取最具体的那个。
  */
 export function shareToolsOfProject(
@@ -845,7 +805,6 @@ export function shareToolsOfProject(
   project: string,
   fromKey: string,
   toKey: string,
-  axis: UsageAxis,
   projects: readonly TokenProjectRef[],
 ): TokenShare[] {
   const matchers = prepareProjects(projects)
@@ -863,10 +822,10 @@ export function shareToolsOfProject(
           counters = addCounters(counters, item)
       }
     }
-    if (axisTotal(counters, axis) > 0)
+    if (totalTokens(counters) > 0)
       shares.push({ key: tool, counters })
   }
-  return shares.sort((a, b) => axisTotal(b.counters, axis) - axisTotal(a.counters, axis))
+  return shares.sort((a, b) => totalTokens(b.counters) - totalTokens(a.counters))
 }
 
 /** 区间内按模型合计(跨工具),按总量从大到小 */
@@ -886,22 +845,19 @@ export function shareByModel(days: TokenDays, fromKey: string, toKey: string): T
 }
 
 /**
- * 区间内按工具合计(整个 sources 层),按当前口径从大到小。
+ * 区间内按工具合计(整个 sources 层),按 token 总量从大到小。
  *
- * 只收这个口径下真有数的工具:两个口径互不替代,一边有数不代表另一边也算它一份。
- * (早先还允许「请求次数 > 0 但计数为 0」的工具露一行,现在不行了 ——
- * Qoder 在 tokens 口径下正是这副样子:请求次数一堆、token 全是 0。)
+ * 只收真有 token 计数的工具:请求次数 > 0 但 token 全是 0 的工具不占一行。
  */
 export function shareBySource(
   data: TokenDataFile,
   fromKey: string,
   toKey: string,
-  axis: UsageAxis,
 ): TokenShare[] {
   return Object.entries(data.sources)
     .map(([key, source]) => ({ key, counters: sumRange(source.days, fromKey, toKey) }))
-    .filter(share => axisTotal(share.counters, axis) > 0)
-    .sort((a, b) => axisTotal(b.counters, axis) - axisTotal(a.counters, axis))
+    .filter(share => totalTokens(share.counters) > 0)
+    .sort((a, b) => totalTokens(b.counters) - totalTokens(a.counters))
 }
 
 // ---------- 时间维度预设 ----------
@@ -995,26 +951,6 @@ export function formatTokensWan(value: number): string {
   if (n >= 1e4)
     return `${trim(n / 1e4)}万`
   return String(Math.round(n))
-}
-
-/**
- * 额度(credits)的短写法。
- *
- * 与 token 那套的区别在**小数位**:token 动辄上万、取整就够,而额度是小数记账
- * (实测一条请求 0.078 ~ 6.14),一律取整会把一整天的消耗抹成 0 ——
- * 所以 1 以下留两位、1 到 100 留一位,上百才取整;上万再走「万」。
- */
-export function formatCredits(value: number): string {
-  const n = Number(value)
-  if (!Number.isFinite(n) || n <= 0)
-    return '0'
-  if (n >= 1e4)
-    return `${trimZeroes(n >= 1e6 ? (n / 1e4).toFixed(0) : (n / 1e4).toFixed(1))}万`
-  if (n >= 100)
-    return String(Math.round(n))
-  if (n >= 1)
-    return trimZeroes(n.toFixed(1))
-  return n.toFixed(2)
 }
 
 /** 占比百分数:大于 0 但不足 1% 显示 <1%(四舍五入成 1% 会高估),其余取整数 */

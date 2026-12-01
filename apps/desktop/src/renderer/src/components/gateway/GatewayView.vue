@@ -710,7 +710,6 @@ onBeforeUnmount(() => {
     <!-- 账号导出 / 导入：导出给一段 JSON，导入把它贴回来（同 uid 跳过或覆盖当场选） -->
     <AccountTransferDialog
       v-model="transferOpen"
-      kind="gateway"
       :mode="transferMode"
       @imported="refresh"
     />
@@ -769,7 +768,7 @@ onBeforeUnmount(() => {
   min-width: 0;
 }
 
-/* 页签本体在 GatewayTabs.vue（TBuddy 与 Qoder 共用同一副大小） */
+/* 页签本体在 GatewayTabs.vue */
 
 .gw__run {
   display: flex;
@@ -959,7 +958,7 @@ onBeforeUnmount(() => {
   gap: var(--sp-3);
   /**
    * 账号栏要能撑满剩下的高度：空态时（AccountCards 的 .acct__empty）EmptyState 才有
-   * 垂直居中的空间（与 Qoder 页 .qd__pane.is-empty 同一套）。有卡时多出来的是透明区，
+   * 垂直居中的空间。有卡时多出来的是透明区，
    * 卡片照旧顶排、悬浮键仍在页面下沿 —— 视觉没有差别。
    */
   flex: 1 1 auto;

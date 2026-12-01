@@ -151,7 +151,7 @@ pub fn request_url_limited(
 /// 发一个请求并解析 JSON 响应：HTTP 非 200 报「HTTP <状态> <原文摘录>」，200 但不是
 /// JSON 报「响应不是 JSON」。信封里的业务码不在这儿判。
 ///
-/// 原先这段「发请求 → 判 200 → 解 JSON」在 wb_tasks / qd_tasks / wb_models 各写一遍，
+/// 原先这段「发请求 → 判 200 → 解 JSON」在多个网关模块里各写一遍，
 /// 连「响应不是 JSON」的冒号是半角还是全角都不一样，收在这里统一。
 pub fn request_json(
     method: &str,

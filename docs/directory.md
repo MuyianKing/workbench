@@ -25,7 +25,7 @@ apps/desktop/            桌面应用（自包含：渲染层 + Rust + 随包资
   src/md_window.rs       资源管理器「打开方式」的独立 Markdown 编辑窗口（会话 / 关闭握手）—— 注解见 modules/notes.md
   src/sync.rs            同步与 git 管道（各域分片的推 / 读）—— 注解见 modules/sync-and-auth.md
   src/sync_images.rs     笔记图片仓库的上传 / 列清单 / 删图 —— 注解见 modules/notes.md
-  src/relay_core.rs      两套网关（TBuddy / Qoder）共用的配置 / 密钥 / 启停 / 状态形状
+  src/relay_core.rs      TBuddy 网关的配置 / 密钥 / 启停 / 状态形状
   src/repo_git.rs        Git 页的只读仓库读取（仓库 / 分支清单 / 提交 / 目录树 / 文件历史 / 差异 / 补丁）
                          —— 注解见 modules/git-client.md
   src/design.rs          设计规范落盘 —— 注解见 modules/styles.md
@@ -126,7 +126,7 @@ packages/                按域拆出的 19 个 @workbench/* 包（TS 源码直�
                          AI 热点的 RSS 解析与缓存策略（ai-news.ts）、Pi 技能的根与开关口径
                          （pi-skills.ts）
   usage/                 Token 用量口径（token-usage.ts）、
-                         四个 IDE 日志源（codebuddy / qoder / dsh / workbuddy-log）
+                         三个 IDE 日志源（codebuddy / dsh / workbuddy-log）
   work-log/              工作日志的时间轴
   git/                   Git 页的回包收敛、统一 diff 行模型、最近打开清单与类型（见 modules/git-client.md）
   vault/                 密码保险库的条目模型 / 信封 / 合并 / 加解密

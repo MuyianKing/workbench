@@ -14,7 +14,7 @@ import type { ActiveSession, ActivityBreakdown, CommandEntry, IconCacheEntry, Pa
 import type { VaultRecord } from '@workbench/vault'
 import type { VideoSource } from '@workbench/video'
 import type { AuthStatusWire } from './contract.generated'
-// 网关 / Qoder / ETF 的通道载荷类型：住在隔壁的 gateway.ts / qoder.ts / etf.ts（契约侧），
+// 网关 / ETF 的通道载荷类型：住在隔壁的 gateway.ts / etf.ts（契约侧），
 // 这里导入并 re-export —— WorkbenchApi 直接引用，老代码从本文件或各自适配文件取都行。
 
 import type { AppSettings, StoredSettings } from './settings'
@@ -28,7 +28,6 @@ export * from './api'
 export type { AiRuntimeStatus, AsrConfigState, DeviceClaimState, DeviceShardsDeleted, NoteRepoStateWire, NrmRegistry, NrmStatus, NvmStatus, PortCheckResult, ProjectGitPull, TokenDevice } from './contract.generated'
 export * from './etf'
 export * from './gateway'
-export * from './qoder'
 export * from './settings'
 export type {
   AiNewsArticle,

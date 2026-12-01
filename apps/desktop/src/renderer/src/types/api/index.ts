@@ -21,7 +21,6 @@ import type { MarkdownWindowChannel } from './markdown-window'
 import type { NotesChannel } from './notes'
 import type { ProcessChannel } from './process'
 import type { ProjectChannel } from './project'
-import type { QoderChannel } from './qoder'
 import type { SkillsChannel } from './skills'
 import type { StatsChannel } from './stats'
 import type { SystemChannel } from './system'
@@ -47,7 +46,6 @@ export interface WorkbenchApi
   NotesChannel,
   ProcessChannel,
   ProjectChannel,
-  QoderChannel,
   SkillsChannel,
   StatsChannel,
   SystemChannel,

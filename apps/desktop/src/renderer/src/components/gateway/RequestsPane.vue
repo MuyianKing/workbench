@@ -15,8 +15,8 @@ import RequestFilters from './RequestFilters.vue'
  * 列照参考面板那一套摆：一行就把「用了什么模型、以什么档位、走了多久、花在哪」看全。
  * 数据全部来自 `usage.jsonl`；上游没给的（积分、思考 token）记成空，界面显示 `—`，不猜。
  *
- * TBuddy 与 Qoder 两页共用这一份：取数与账号名由页面注入（`:load-rows` / `:load-names`），
- * 两边的流水形状相同（`GatewayUsageRow`），列与筛选口径也就该完全一致。
+ * 取数与账号名由页面注入（`:load-rows` / `:load-names`），
+ * 流水形状（`GatewayUsageRow`）决定列与筛选口径。
  */
 const props = defineProps<{
   /** 取最近若干条流水；默认 TBuddy 的 */

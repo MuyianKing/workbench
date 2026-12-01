@@ -1,19 +1,14 @@
 <script setup lang="ts">
-import type { TokenBucket, TokenCounters, TokenGranularity, TokenProjectRef, TokenRangePreset, UsageAxis } from '@workbench/usage'
+import type { TokenBucket, TokenCounters, TokenGranularity, TokenProjectRef, TokenRangePreset } from '@workbench/usage'
 import { Connection, Histogram, Refresh } from '@element-plus/icons-vue'
 import { dayKey } from '@workbench/core'
-import { axisTotal, bucketRangeOf, buildSeriesRange, flattenSources, presetLabel, resolvePresetRange, shortDayLabel, SOURCE_LABELS, sumRange } from '@workbench/usage'
+import { bucketRangeOf, buildSeriesRange, flattenSources, presetLabel, resolvePresetRange, shortDayLabel, SOURCE_LABELS, sumRange, totalTokens } from '@workbench/usage'
 /**
  * 首页「Coding 用量」卡片:读各 AI 工具本地用量数据(ZCode / DeepSeek Harness / CodeBuddy /
- * WorkBuddy / Qoder)的按天聚合快照,画 今日/本周/当前窗口 概览、趋势条形图与模型/工具占比。
- *
- * 计数有两个口径(见 @workbench/usage 的 UsageAxis):token 计数,与按额度记账的工具
- * 报的 credits(Qoder)。标题行右侧的分段控件切换,一次只画一个 —— 两者量纲不同,
- * 相加或同轴都没有意义;切口径即换一整套数字,有数的那几天也可能不同,所以窗口要重新收敛。
- * credits 那边不画模型占比(那一维在额度上没有意义,见 showModels),只留工具占比。
+ * WorkBuddy)的按天聚合快照,画 今日/本周/当前窗口 概览、趋势条形图与模型/工具占比。
  *
  * 趋势窗口由头部的预设下拉给出(默认「近 30 天」,与 DeepSeek 用量页同款:
- * 近 7 天 / 近 30 天 / 本月 / 上月 / 全部 / 自定义;可选的日子限于当前口径下有记录的那段),
+ * 近 7 天 / 近 30 天 / 本月 / 上月 / 全部 / 自定义;可选的日子限于有记录的那段),
  * 右侧 天/周/月 页签只切换柱子的分桶宽度,窗口本身不变;
  * 概览那一行的第三格**跟着这个窗口走**(标签与数字都换) —— 前两格是「此刻」的口径
  * (今天 / 本周至今),第三格报当前看的那一段,数字等于图上柱子之和;
@@ -37,17 +32,6 @@ import { useTokenUsage } from '@/composables/use-token-usage'
 import { formatRelative } from '@/format'
 import { useProjectsStore } from '@/stores/projects'
 
-/**
- * 两个口径:token 计数,与按额度记账的工具(Qoder)报的 credits。
- *
- * 一次只画一个:两者量纲不同,相加或同轴都没有意义。默认 tokens ——
- * 那是这个面板一直以来的样子,credits 是后来的、只有用 Qoder 的人才有的那一份。
- */
-const AXES: Array<{ key: UsageAxis, label: string }> = [
-  { key: 'tokens', label: 'Tokens' },
-  { key: 'credits', label: 'Credits' },
-]
-
 /** 取数与轮询在 composable 里（单页状态，不造 store，见 ipc-and-state.md） */
 const { result, loading, syncing, nowTick, readOnce, refresh, syncNow } = useTokenUsage({
   onData: () => clampRange(),
@@ -61,8 +45,6 @@ const projectRefs = computed<TokenProjectRef[]>(() =>
   projectsStore.projects.map(item => ({ path: item.path, name: item.name })),
 )
 const granularity = ref<TokenGranularity>('day')
-/** 当前口径;切换即换一整套数字(总览、趋势、占比都跟着走) */
-const axis = ref<UsageAxis>('tokens')
 /** 生效的时间维度档位;日历上选过区间后即为 custom */
 const rangePreset = ref<TokenRangePreset>('last30')
 /** 趋势窗口的起止日期(本地日期键,含两端);空串表示还没拿到数据 */
@@ -79,29 +61,18 @@ const sourceErrorText = computed(() =>
 )
 const updatedAt = computed(() => result.value?.data.updatedAt ?? 0)
 
-/** 一组计数在当前口径下的量:面板上每个数字都从这里出,免得某处漏了换算 */
+/** 一组计数的量:面板上每个数字都从这里出,免得某处漏了换算 */
 function amount(counters: TokenCounters): number {
-  return axisTotal(counters, axis.value)
+  return totalTokens(counters)
 }
 
-/** 某一天在当前口径下有没有数(日期下限与空态都按它判) */
+/** 某一天有没有数(日期下限与空态都按它判) */
 function dayHasData(models: Record<string, TokenCounters>): boolean {
   return Object.values(models).some(counters => amount(counters) > 0)
 }
 
 /**
- * 模型占比只在 tokens 口径下画。
- *
- * credits 那边按模型拆没有意义 —— Qoder 的会话里模型名只有上游的内部别名(`qfmodel`),
- * 拆出来是一行看不出任何东西的明细,不如把地方让给工具占比。
- */
-const showModels = computed(() => axis.value === 'tokens')
-
-/**
- * 当前口径下有没有数据。
- *
- * 不能只看「快照里有没有天数」:有 token 记录不代表有额度记录,
- * 反过来也一样 —— 只看天数的话,切到没数据的那个口径会画出一片空图,而不是空态。
+ * 当前有没有数据:有 token 记录才算有数据,不能只看「快照里有没有天数」。
  */
 const hasData = computed(() => Object.values(days.value).some(dayHasData))
 
@@ -150,8 +121,7 @@ const statusTitle = computed(() => {
 const statusFail = computed(() => Boolean(sourceErrorText.value || syncError.value))
 
 /**
- * 当前口径下最早有数的那天:日历与预设的可选下限(再往前没有记录,选了只会是一片空白)。
- * 按口径算 —— Qoder 的额度只有这两天的记录时,credits 那张图的日历不该让人选到半年前。
+ * 最早有数的那天:日历与预设的可选下限(再往前没有记录,选了只会是一片空白)。
  */
 const earliestKey = computed(
   () =>
@@ -249,16 +219,6 @@ watch([granularity, fromKey, toKey], () => {
   selectedBucketIndex.value = null
 })
 
-/**
- * 换口径:数字整套都变了,展开的行与选中的柱子都属于上一个口径,一并作废;
- * 窗口按新口径重新收敛 —— 两个口径有数的那几天不一定一样(见 earliestKey)。
- * 占比区那两块由下面的 `:key="axis"` 重挂，展开状态随之收掉（见 TokenShares）。
- */
-watch(axis, () => {
-  selectedBucketIndex.value = null
-  clampRange()
-})
-
 /** 趋势序列:按当前粒度把窗口内的天级数据分桶,没有数据的桶补零 */
 const series = computed(() =>
   buildSeriesRange(days.value, granularity.value, fromKey.value, toKey.value),
@@ -296,15 +256,6 @@ function selectBucket(index: number): void {
 <template>
   <article class="panel" aria-label="Coding 用量">
     <header class="panel__head">
-      <!-- 口径切换:token 计数与额度是两套量纲,一次只画一个(见 UsageAxis)。
-           卡片名不在这儿画 —— 编辑态由 BoardCard 标出来,这里只留控件 -->
-      <el-segmented
-        v-model="axis"
-        class="head__axis"
-        :options="AXES"
-        :props="{ label: 'label', value: 'key' }"
-        aria-label="用量口径"
-      />
       <!-- 底部的更新时间与状态点合并到标题行右侧,与刷新按钮同一条 flex 中线对齐 -->
       <span class="head__meta" :title="statusTitle">
         <i class="head__dot" :class="statusFail ? 'is-fail' : 'is-ok'" aria-hidden="true" />
@@ -343,7 +294,6 @@ function selectBucket(index: number): void {
           :range="rangeTotal"
           :range-label="rangeLabel"
           :range-title="rangeTitle"
-          :axis="axis"
         />
         <TokenTrendChart
           v-model:granularity="granularity"
@@ -354,20 +304,16 @@ function selectBucket(index: number): void {
           :earliest-key="earliestKey"
           :latest-key="todayKey"
           :selected-index="selectedBucketIndex"
-          :axis="axis"
-          :show-models="showModels"
           @pick-preset="pickPreset"
           @pick-range="pickRange"
           @select="selectBucket"
         />
         <TokenShares
-          :key="axis"
+          :key="rangeLabel"
           :result="result"
           :from-key="activeRange.fromKey"
           :to-key="activeRange.toKey"
-          :axis="axis"
           :range-label="shareRangeLabel"
-          :show-models="showModels"
           :projects="projectRefs"
         />
       </template>
@@ -381,24 +327,13 @@ function selectBucket(index: number): void {
       />
 
       <div v-else class="empty">
-        <template v-if="axis === 'credits'">
-          <el-icon class="empty__icon">
-            <Histogram />
-          </el-icon>
-          <p>暂无额度记录</p>
-          <p class="empty__hint">
-            在 Qoder 里跑过对话后,这里会出现按天的额度消耗
-          </p>
-        </template>
-        <template v-else>
-          <el-icon class="empty__icon">
-            <Histogram />
-          </el-icon>
-          <p>暂无 Token 用量记录</p>
-          <p class="empty__hint">
-            在 ZCode / DeepSeek Harness / CodeBuddy / WorkBuddy 里跑过对话后,这里会出现按天的统计
-          </p>
-        </template>
+        <el-icon class="empty__icon">
+          <Histogram />
+        </el-icon>
+        <p>暂无 Token 用量记录</p>
+        <p class="empty__hint">
+          在 ZCode / DeepSeek Harness / CodeBuddy / WorkBuddy 里跑过对话后,这里会出现按天的统计
+        </p>
       </div>
     </div>
   </article>
@@ -423,19 +358,9 @@ function selectBucket(index: number): void {
 }
 
 /*
- * 标题行:只剩口径切换与右侧那行状态 —— 卡片名不在这儿画(编辑态由 BoardCard 标出)。
- * 口径切换用 margin-right:auto 吃掉剩余空间,把「更新于 + 刷新」推到最右;
- * 卡片窄的时候先让那行更新时间收没(它自带 min-width:0),口径切换与两颗按钮留着。
+ * 标题行:只剩右侧那行状态与刷新按钮 —— 卡片名不在这儿画(编辑态由 BoardCard 标出)。
+ * 状态行自带 min-width:0,卡片窄的时候先让它收没,按钮留着。
  */
-.head__axis.el-segmented {
-  margin-right: auto;
-  font-size: var(--fs-micro);
-}
-
-.head__axis :deep(.el-segmented__item) {
-  padding: 1px 8px;
-}
-
 .head__refresh {
   flex-shrink: 0;
   display: grid;
@@ -489,6 +414,7 @@ function selectBucket(index: number): void {
   align-items: center;
   gap: var(--sp-1);
   min-width: 0;
+  margin-right: auto;
 }
 
 .head__dot {

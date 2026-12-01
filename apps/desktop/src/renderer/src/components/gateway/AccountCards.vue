@@ -6,9 +6,8 @@ import type { PoolCreditsShape } from '@/status'
 /**
  * 网关页的账号卡列表：头像 / 名称 / 状态 / 查余额 / 启停 / 删除 / 优先级 / 积分条 / 三格用量。
  *
- * TBuddy 与 Qoder 两页**同构**（`docs/modules/gateway.md` 与 `qoder.md`），所以卡片只写这一份；
- * 页面把各自的账号映射成 [`AccountCardView`] 交进来，动作经 emit 带走。
- * 统计卡与右下角浮动键仍归页面：那两处两页长得不一样（Qoder 没有统计卡）。
+ * 页面把网关账号映射成 [`AccountCardView`] 交进来，动作经 emit 带走。
+ * 统计卡与右下角浮动键仍归页面。
  */
 import { Connection } from '@element-plus/icons-vue'
 import EmptyState from '@/components/EmptyState.vue'
@@ -16,8 +15,8 @@ import { formatCompactTokens } from '@/format'
 import { poolMeterTone as meterClass, poolBalanceText as number, poolRemainPercent as remainPercent } from '@/status'
 
 /**
- * 账号卡要显示的一切，由页面算好交进来 —— 这里不认 TBuddy / Qoder 的账号结构，
- * 只认「这张卡长什么样」。两套网关页共用这一份卡片列表。
+ * 账号卡要显示的一切，由页面算好交进来 —— 这里不认网关账号的结构，
+ * 只认「这张卡长什么样」。
  */
 export interface AccountCardView {
   /** 账号 id（查余额 / 启停 / 删除都按它回传） */
@@ -186,7 +185,7 @@ const emit = defineEmits<{
 <style scoped>
 /**
  * 空态容器：裸压画布（去毛玻璃），flex 吃满父栏剩下的高度让 EmptyState 垂直居中。
- * TBuddy 的 `.gw__pool` 与 Qoder 的 `.qd__pane.is-empty` 各自把这个容器撑到整栏。
+ * TBuddy 的 `.gw__pool` 把这个容器撑到整栏。
  */
 .acct__empty {
   flex: 1 1 auto;

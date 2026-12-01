@@ -1,4 +1,3 @@
-import type { TokenDays } from '@workbench/usage'
 import { DEFAULT_THEME, THEME_VERSION } from '@workbench/appearance'
 /**
  * Token 适配层：本机实读 + 本机分片 + 多机合并。
@@ -70,12 +69,6 @@ let workbuddy: { found: boolean, sessions: Array<{ path: string, mtimeMs: number
   sessions: [],
 }
 let workbuddyText: Record<string, string> = {}
-/** Qoder：`token_qoder_sessions` 回的清单，以及按路径取内容的桩会话正文（只有额度，没有 token） */
-let qoder: { found: boolean, sessions: Array<{ path: string, mtimeMs: number, size: number }> } = {
-  found: false,
-  sessions: [],
-}
-let qoderText: Record<string, string> = {}
 
 /** 今天（本地时区）——快照只保留最近一年，用例里的日期必须落在窗口内 */
 function today(): string {
@@ -114,8 +107,8 @@ beforeAll(() => {
           case 'fs_read_text': {
             const path = String((args as { path?: unknown })?.path ?? '')
             textReads.push(path)
-            // CodeBuddy / WorkBuddy / Qoder 都是「列清单 + 自己读文件」，共用一个读取桩
-            const text = workbuddyText[path] ?? qoderText[path] ?? codebuddyText[path]
+            // CodeBuddy / WorkBuddy 都是「列清单 + 自己读文件」，共用一个读取桩
+            const text = workbuddyText[path] ?? codebuddyText[path]
             if (typeof text !== 'string')
               return Promise.reject('文件读不了')
             return Promise.resolve(text)
@@ -124,8 +117,6 @@ beforeAll(() => {
             return Promise.resolve(dsh)
           case 'token_workbuddy_sessions':
             return Promise.resolve(workbuddy)
-          case 'token_qoder_sessions':
-            return Promise.resolve(qoder)
           case 'token_zstd_decode': {
             const path = String((args as { path?: unknown })?.path ?? '')
             dshDecodes.push(path)
@@ -208,8 +199,6 @@ beforeEach(() => {
   dshDecodes = []
   workbuddy = { found: false, sessions: [] }
   workbuddyText = {}
-  qoder = { found: false, sessions: [] }
-  qoderText = {}
 })
 
 /**
@@ -299,44 +288,6 @@ function addWorkbuddySession(name: string, text: string, mtimeMs = Date.now()): 
   const item = { path: `C:\\.workbuddy\\${name}`, mtimeMs, size: text.length }
   workbuddy = { found: true, sessions: [...workbuddy.sessions, item] }
   workbuddyText[item.path] = text
-  return item
-}
-
-/**
- * 一条真实形状的 Qoder 会话正文：一行一个 JSON 事件，assistant 那一行带 usage。
- * token 那几项**照实写成 0**（Qoder 不产生 token 计数），只有 credits 有值。
- */
-function qoderSession(credits = 0.78379939, at = new Date().toISOString()): string {
-  return JSON.stringify({
-    type: 'assistant',
-    sessionId: 'c5ef1c9b-ba57-4e60-a9de-9f4dcfc24215',
-    timestamp: at,
-    message: {
-      id: 'msg_01',
-      role: 'assistant',
-      model: 'qfmodel',
-      usage: {
-        input_tokens: 0,
-        cache_creation_input_tokens: 0,
-        cache_read_input_tokens: 0,
-        output_tokens: 0,
-        credits,
-        original_credits: credits,
-        billable: false,
-      },
-    },
-  })
-}
-
-/** 挂上一个 Qoder 会话正文，并返回它进清单的那一项 */
-function addQoderSession(name: string, text: string, mtimeMs = Date.now()): {
-  path: string
-  mtimeMs: number
-  size: number
-} {
-  const item = { path: `C:\\.qoder-cn\\${name}`, mtimeMs, size: text.length }
-  qoder = { found: true, sessions: [...qoder.sessions, item] }
-  qoderText[item.path] = text
   return item
 }
 
@@ -792,56 +743,6 @@ describe('workBuddy(会话正文)', () => {
 
     expect(workbuddyOf(result, 'hy3')).toBe(100)
     expect(result.sourceErrors.workbuddy).toBeUndefined()
-  })
-})
-
-describe('qoder(会话正文里的额度)', () => {
-  it('额度算进 qoder 这个来源，token 几项照上游的 0 落着', async () => {
-    addQoderSession('F--projects-workbench/c5ef1c9b.jsonl', qoderSession(0.78379939))
-
-    const token = await freshToken()
-    const result = await token.getTokenUsage({ repo: '' })
-
-    const counters = result.data.sources.qoder.days[today()].qfmodel
-    expect(counters.credits).toBeCloseTo(0.78379939, 9)
-    expect(counters.requests).toBe(1)
-    // 不能顺手把额度折算成 token：真这么干，tokens 口径下就多了一份编出来的数
-    expect(counters.inputTokens).toBe(0)
-    expect(counters.outputTokens).toBe(0)
-    expect(result.sourceErrors.qoder).toBeUndefined()
-  })
-
-  it('没装 Qoder 就安静跳过：不算读取失败，也不留空来源', async () => {
-    const token = await freshToken()
-    const result = await token.getTokenUsage({ repo: '' })
-
-    expect(result.data.sources.qoder).toBeUndefined()
-    expect(result.sourceErrors.qoder).toBeUndefined()
-    expect(textReads).toHaveLength(0)
-  })
-
-  it('额度是小数，落盘再读回来不会被收敛成 0', async () => {
-    addQoderSession('F--projects-workbench/c5ef1c9b.jsonl', qoderSession(0.078367718))
-
-    const token = await freshToken()
-    await token.getTokenUsage({ repo: '' })
-
-    // 落盘的这份分片要原样带小数：快照与同步分片都是它，
-    // 一旦在这一层取整，界面上一天的额度就会变成 0（sanitize 那边同理）
-    const saved = localFile as { sources: Record<string, { days: TokenDays }> }
-    expect(saved.sources.qoder.days[today()].qfmodel.credits).toBeCloseTo(0.078367718, 9)
-  })
-
-  it('单个会话读不了不影响其余会话', async () => {
-    addQoderSession('good/c5ef1c9b.jsonl', qoderSession(2))
-    const broken = addQoderSession('broken/c5ef1c9b.jsonl', 'x')
-    delete qoderText[broken.path]
-
-    const token = await freshToken()
-    const result = await token.getTokenUsage({ repo: '' })
-
-    expect(result.data.sources.qoder.days[today()].qfmodel.credits).toBe(2)
-    expect(result.sourceErrors.qoder).toBeUndefined()
   })
 })
 

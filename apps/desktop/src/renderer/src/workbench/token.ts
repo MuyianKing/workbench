@@ -26,7 +26,7 @@ import type { Result, TokenDevice } from '@/types'
  */
 import { captureThemeFile, sanitizeThemeFile } from '@workbench/appearance'
 import { fail, ok } from '@workbench/core'
-import { addCounters, CODEBUDDY_SOURCE_ID, collectCodeBuddyLogText, collectDshSessionText, collectQoderSessionText, collectWorkBuddySessionText, combineShards, createCodeBuddyParseState, DSH_SOURCE_ID, emptyCounters, isDateKey, mergeDays, normalizeProjectPath, pruneTokenDays, QODER_SOURCE_ID, sameDays, sameShardContent, sanitizeShard, sanitizeSyncRepo, sumDays, TOKEN_DATA_VERSION, TOKEN_KEEP_DAYS, WORKBUDDY_SOURCE_ID, ZCODE_SOURCE_ID } from '@workbench/usage'
+import { addCounters, CODEBUDDY_SOURCE_ID, collectCodeBuddyLogText, collectDshSessionText, collectWorkBuddySessionText, combineShards, createCodeBuddyParseState, DSH_SOURCE_ID, emptyCounters, isDateKey, mergeDays, normalizeProjectPath, pruneTokenDays, sameDays, sameShardContent, sanitizeShard, sanitizeSyncRepo, sumDays, TOKEN_DATA_VERSION, TOKEN_KEEP_DAYS, WORKBUDDY_SOURCE_ID, ZCODE_SOURCE_ID } from '@workbench/usage'
 
 import { createAutoSync } from './auto-sync'
 import { errorText, guard, invoke } from './bridge'
@@ -64,8 +64,6 @@ function toCounters(row: UsageRow): TokenCounters {
     reasoningTokens: finite(row.reasoning),
     cacheReadTokens: cacheRead,
     cacheWriteTokens: finite(row.cacheWrite),
-    // ZCode 的库里只有 token 计数，没有额度这一项
-    credits: 0,
     requests: finite(row.requests),
   }
 }
@@ -178,9 +176,9 @@ async function readCodeBuddyLive(): Promise<LiveRead> {
   return { ok: true, days, projects: {} }
 }
 
-// ---------- DSH / WorkBuddy / Qoder(会话目录,同一副骨架) ----------
+// ---------- DSH / WorkBuddy(会话目录,同一副骨架) ----------
 
-/** 三个来源的清单回来的一项:Rust 只列文件,内容自己读 */
+/** 两个来源的清单回来的一项:Rust 只列文件,内容自己读 */
 interface SessionFile {
   path: string
   mtimeMs: number
@@ -201,7 +199,7 @@ interface SessionParse {
  * (每行自带模型 / 用量,没有跨文件的链路),只重解变化的那些就够 ——
  * 会话正文会长到几兆,每分钟整批重解析一遍没有意义。
  *
- * 三个来源只差「清单命令、失败文案、单文件怎么解」(见各自 read 函数传入的 parse)。
+ * 两个来源只差「清单命令、失败文案、单文件怎么解」(见各自 read 函数传入的 parse)。
  */
 async function readSessionFiles(options: {
   command: string
@@ -307,30 +305,6 @@ async function readWorkBuddyLive(): Promise<LiveRead> {
       const days: TokenDays = {}
       const projects: TokenProjectDays = {}
       collectWorkBuddySessionText(await invoke<string>('fs_read_text', { path: file.path }), days, projects)
-      return { days, projects }
-    },
-  })
-}
-
-// ---------- Qoder(~/.qoder-cn/projects) ----------
-
-const qoderCache = new Map<string, { mtimeMs: number, size: number, days: TokenDays, projects: TokenProjectDays }>()
-
-/**
- * 实读 Qoder。正文按路径读回来自己解析,同样不用回 Rust 解码。
- *
- * 它报的是**额度**不是 token:Qoder 的客户端不产生 token 计数,
- * 所以这份 days 里只有 credits 有值,面板在 credits 口径下才显示它。
- */
-async function readQoderLive(): Promise<LiveRead> {
-  return readSessionFiles({
-    command: 'token_qoder_sessions',
-    errorText: '读取 Qoder 会话目录失败',
-    cache: qoderCache,
-    parse: async (file) => {
-      const days: TokenDays = {}
-      const projects: TokenProjectDays = {}
-      collectQoderSessionText(await invoke<string>('fs_read_text', { path: file.path }), days, projects)
       return { days, projects }
     },
   })
@@ -597,14 +571,13 @@ export async function getTokenUsage(options: {
     readCodeBuddyLive(),
     readDshLive(),
     readWorkBuddyLive(),
-    readQoderLive(),
   ])
 
   // 别人的分片同样是本地读（克隆目录），也并行：首屏就带上别的机器，
   // 而不是等这一轮的 git 走完 —— 换仓库后才读得到新仓库的分片，所以按 shardsRepo 判断一次就够
   const shardsRead = syncLocalShards(repo, id)
 
-  const [zcodeLive, codebuddyLive, dshLive, workbuddyLive, qoderLive] = await sourcesRead
+  const [zcodeLive, codebuddyLive, dshLive, workbuddyLive] = await sourcesRead
   await shardsRead
 
   const sources = { ...local.sources }
@@ -618,7 +591,6 @@ export async function getTokenUsage(options: {
     { id: CODEBUDDY_SOURCE_ID, read: codebuddyLive },
     { id: DSH_SOURCE_ID, read: dshLive },
     { id: WORKBUDDY_SOURCE_ID, read: workbuddyLive },
-    { id: QODER_SOURCE_ID, read: qoderLive },
   ]) {
     if (!read.ok) {
       // missing 是「这台机器上没装这个工具」,不算读取失败,只是没有这个来源

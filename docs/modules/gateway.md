@@ -21,10 +21,9 @@
 
 - **只监听 `127.0.0.1`**。这不是可改的配置项 —— 网关进程里带着账号 token，任何监听 `0.0.0.0` 的版本都不该存在。端口可改，
   回环地址不可改。
-- **Qoder 网关是另一套独立实现**（自己的端口 17879、密钥与 `wb-qoder/settings.json`），与这一页互不相干、可以同时跑；换这一页
-  的密钥不影响 Qoder。细则见 [qoder.md](qoder.md)。**独立的是协议与账号池，不是这套壳**：配置 / 密钥 / 启停 / 状态形状在
-  [relay_core.rs](../../apps/desktop/src-tauri/src/relay_core.rs) 一处定义、两边共用；页面上账号卡（`AccountCards.vue`）、
-  请求栏（`RequestsPane.vue`，取数经 `:load-rows` 注入）与用量栏（`UsagePane.vue`）也是两页同一份 —— 改口径只改一处。
+- **配置 / 密钥 / 启停 / 状态形状在 [relay_core.rs](../../apps/desktop/src-tauri/src/relay_core.rs) 一处定义**；
+  页面上账号卡（`AccountCards.vue`）、请求栏（`RequestsPane.vue`，取数经 `:load-rows` 注入）与用量栏（`UsagePane.vue`）
+  都是这一份组件 —— 改口径只改一处。
 - **监听默认随程序启动，可在设置·通用里关掉**。打开时应用启动即绑 `127.0.0.1`（不连上游；点「登录」才连）。手动「停止」只在
   本次会话有效，下次启动照旧监听；关掉开关后仍需手动点「启动」。开关只改配置，不立刻启停；监听地址不可改。
 - **状态锁只在取快照 / 合回时持有，网络一律在锁外**：对话请求要等上游首帧（读超时 300s），锁着它的话界面所有 `async`
@@ -47,7 +46,7 @@
 
 - **这一页的字号比全局大一号**（`--gw-fs-*`，定义在 tokens.css）：主体是表格与小号说明字，压在壁纸上 10.5 / 12px 读着发虚。
   只有 `components/gateway/*` 吃这套 —— 别处要放大先想清楚，不然全应用一起长。
-- **两页的输入类控件一律 `size="small"`**（TBuddy 与 Qoder）：`el-input` / `el-select` / `el-input-number` 全走 24px 那一档，
+- **输入类控件一律 `size="small"`**：`el-input` / `el-select` / `el-input-number` 全走 24px 那一档，
   **不留例外**。同一行并排的按钮跟着 small —— 一个 24px 一个 32px 会底不齐（排序下拉最初就写错在这）。弹层页脚的主操作按钮
   （关闭 / 复制 / 导入）不算输入类控件，保持 EP 默认档。
 - **各栏都不单起标题带**：页签已写着栏名，再为标题铺一块玻璃卡只多占一行；「账号」栏不再写「账号池」；右下角一排浮动圆键：
@@ -77,8 +76,7 @@
   花光 / 无期限（含企业周期重置）/ 到期未知 / 已过期 / 超过三天的包不参与。跨全部账号的 `credits[].packages` 汇总，与末列那个「剩余 / 总额」不是一回事。
   这一张要**醒目但外壳与其余统计卡一致**（同一块毛玻璃、同一条描边，不另加红底 / 红描边 / 红光）：没临期积分时图标灰、不催动作；
   有临期时图标与数字用 `--st-fail` 红，与其他卡的状态色口径一样 —— 2026-11 用户要求。
-- **用量栏与 Qoder 共用同一份 `UsagePane.vue`**：Qoder 通过 `:load-rows` / `:load-names` 注入自己的 `wb_qoder_usage_rows`
-  与账号名，布局、统计口径与刷新节奏都跟着这一页走 —— 改用量页时两边一起看。
+- **用量栏是 `UsagePane.vue`**：布局、统计口径与刷新节奏都在这一份组件里，改用量页时看这里。
 
 ### 页面构成、账号池与表头
 
@@ -97,7 +95,7 @@
 - **模型栏也是卡片网格**：每个模型一张玻璃卡（极淡的主题色柔光 + `Cpu` 图标，图标与底都取主题色），卡头是模型 ID + 名称 +
   复制按钮，下面是上下文窗口 / 最大输出 / 倍率三格，再下面是思考档位与单价两行（未定价标琥珀）。**不再用表格**。**搜索与排序
   都只在本地**：栏首那个 240px 搜索框按模型 ID / 名称过滤已拉下来的清单，右边的排序下拉（`el-select`，默认「倍率从低到高」）
-  在本地重排，两样都**不发请求、不触发重新获取**（口径与 [qoder.md](qoder.md) 的模型栏一致）；**两件都走 `small` 那一档**
+  在本地重排，两样都**不发请求、不触发重新获取**；**两件都走 `small` 那一档**
   （同排控件不同档会底不齐）；有清单但没匹配时出「没有匹配的模型」空态，清单为空时仍是「还没拿到模型目录」。**页签与工具条
   钉住、只有卡片滚**：模型常有六十来张卡，整页滚会把页首那排页签一起带走 —— 模型栏下 `.gw` 改 `overflow: hidden`
   （`is-models` 修饰类），`ModelsPane` 自己撑满剩余高度，工具条 `flex: none`，只让 `.models__body` 内部滚动；其余四栏照旧
@@ -121,13 +119,13 @@
 - **表格铺满面板**：`GatewayTable` 的面板外壳内边距归零（`padding: 0`），表头与首行直接贴到卡片四边，单元格自己的间距保留；
   已经在页面自己的面板里的表传 `flat`（用量明细），不再套第二层卡。
 - **页签与筛选不要长一个样**：页签（账号 / 用量 / 请求 / 福利 / 模型）用共用组件
-  [GatewayTabs.vue](../../apps/desktop/src/renderer/src/components/gateway/GatewayTabs.vue)（与 Qoder 同一份）：下划线式导航，
+  [GatewayTabs.vue](../../apps/desktop/src/renderer/src/components/gateway/GatewayTabs.vue)：下划线式导航，
   文字 + 2px 主色下划线、不铺底色、字号走 `--gw-fs-body`（14px）、项间 `--sp-5`；**页面里别再自己写 `el-tabs` 的 deep 规则**。
   时间范围这类筛选继续用 `el-segmented` 药丸 —— 两排一模一样的药丸叠在一起时分不清哪个是「在哪一栏」、哪个是「看多长时间」。
   「自定义」那一档才在药丸同一行展开一枚 `el-date-picker`（daterange，small 档），**不另起一排**。
 - **启停就在页首那一行**：页签靠左、网关状态与启停靠右，每个页签下都看得到 —— 这一页最高频的动作不该先点开一层，也不该只在
   「账号」栏才有。点状态开接入弹层，旁边那枚按钮就地启停，所以弹层里也不再放第二份。「随程序启动」在设置·通用 → TBuddy；
-  「福利每天自动」也在那一块（TBuddy 与 Qoder 共用一个开关），都不占页首这一行。
+  「福利每天自动」也在那一块，都不占页首这一行。
 - **密钥默认开启**：首次启动自动生成（`wbg-` + 32 位 hex），除 `/health` 外一律校验。它不是防外人的（只监听回环），是防本机
   其它程序随手调，以及满足客户端"key 不能为空"的要求。
 - 账号视图**不含 token**。`wb_gateway_accounts` 只回展示字段，界面拿不到凭据；想加"顺便把令牌读回来"的接口，先读这一条
@@ -180,8 +178,7 @@
   （`gateway_sync_pull`，一分钟节流）：读路径只读本地副本，而克隆平时只有本机推送时才顺带 pull —— 本机一天没有流水时，别的
   机器推上来的今天会一直「没同步到」。
 - **界面取用量必须走 `window.workbench` 那一份**（`gatewayUsageRows` / `gatewayUsageRecent`）：适配层（`api-sync`）用登录态与
-  本机 `device.json` 注入同步仓库与设备 id，直接调 `@/workbench/gateway` 里的同名函数等于 `repo = ''`，只读本机。Qoder 页注入
-  自己的取数入口，不受影响。（2026-11-12 的 TBuddy「用量」栏就是这么漏的：账号卡的 30 天用量带着别的机器，用量栏只有本机。）
+  本机 `device.json` 注入同步仓库与设备 id，直接调 `@/workbench/gateway` 里的同名函数等于 `repo = ''`，只读本机。
 - **时序图固定看最近 24 小时，并且排在最底下**：横轴是 24 个 UTC+8 小时桶（`recentHourBuckets`，没有请求的小时补 0），纵轴四档
   25 / 50 / 75 / 100%，刻度取整数、单位（M / K）只标在轴顶一次；网格线是压淡的虚线，画在柱子后面；顺序是 KPI → 积分总账 →
   明细表 → 时序图 —— 先看这段时间花了多少、分在谁身上，再往下看最近这一天的节奏。页面顶上选的时间范围（**默认「今日」**）只管
@@ -240,7 +237,7 @@
   `TIMEOUT_RECEIVE`），串着来就是几倍等待 —— 进这一栏最坏能等上一分钟。两条命令各自内部都并发：`wb_gateway_tasks` 把任务清单 /
   汇总 / 签到状态三块同时发（汇总内部的能量 / 连登 / 抽奖次数 / 猫猫旅行四发也同时发），`wb_gateway_credit_grants` 把各账号的
   取数同时发。并行由 `common::run_parallel` 统一做：**结果按输入顺序收回**，某一项 panic 或失败只标它自己、不带走其余。**别再把
-  这两处改回串行的 `for` 循环**。**唯一例外是设置·通用里的「福利每天自动」开关（TBuddy 与 Qoder 共用，默认关）**：打开后应用
+  这两处改回串行的 `for` 循环**。**唯一例外是设置·通用里的「福利每天自动」开关（默认关）**：打开后应用
   启动时补跑一次，之后每十分钟由渲染层问一次该不该跑（判断全在 Rust 侧，不该跑时不联网）。白天轮 = 签到 + 一键做任务（成长任务 /
   猫猫旅行 / 盲盒），夜间轮 = 夜猫子（只在 23:00–08:00，每号每自然日一次），两条都按 `perks-auto.json` 的 `daily` / `night`
   自然日标记每号每天只跑一次。**猫猫领奖是独立的第三条轮**：猫猫要数小时才归来，白天那一轮多半还在 `traveling`，之后十分钟一次的
@@ -321,11 +318,10 @@
 | | `wb_gateway` | 生命周期、状态、Tauri 命令（含任务福利那几条） |
 | 界面 | `components/gateway/*` | 看板（账号 / 用量 / 请求 / 福利 / 模型五栏）与接入信息弹层 |
 
-与 Qoder 共用的**协议无关设施**只有两类：Rust 侧 `common.rs`（时间 / 截断 / 打码 / 历法换算 / uid 白名单 / 密钥尾号）与
+**协议无关设施**有两类：Rust 侧 `common.rs`（时间 / 截断 / 打码 / 历法换算 / uid 白名单 / 密钥尾号）与
 `http::request_json(_with)`（「发请求 → 判 200 → 解 JSON」的信封解包，业务码由调用方回调自判）；界面侧 `status.ts` 的 `pool*`
 一组（账号卡状态机 / 余额条 / 临期提示，`readyLabel` 参数消化「待续期」vs「待登录」）与 `composables/use-credit-pool.ts`
-（余额快照按 uid 存、单号在途、全量节流，两页只各绑自己的命令与报错节奏）。业务定义、账号模型、落盘与任务照旧两套，不许借
-「共用设施」合并。
+（余额快照按 uid 存、单号在途、全量节流）。
 
 ### 三个不显然的设计
 
@@ -344,7 +340,7 @@
 
 `POST /v2/plugin/auth/state?platform=CLI` 拿 `state` 与授权链接 → 浏览器授权 → 轮询 `GET /v2/plugin/auth/token?state=` 换
 token → `GET /v2/plugin/login/account?state=` 取昵称与企业 id。state 存在内存里（`LOGIN_TTL_SECS` 10 分钟过期），不落盘；
-**轮询时也按这个系统配置回收过期 state**（与 Qoder 同一口径）：用户开了浏览器走开、或上游一直回 pending，到点后该命令返回
+**轮询时也按这个系统配置回收过期 state**：用户开了浏览器走开、或上游一直回 pending，到点后该命令返回
 「已过期」错误，前端据此收尾（清掉等待提示、恢复登录按钮），不会无限轮询。上游签发 state，没有
 PKCE。之后靠 `POST /v2/plugin/auth/token/refresh`（`X-Refresh-Token` 头）续期，**永不再走登录**。
 
@@ -354,10 +350,10 @@ PKCE。之后靠 `POST /v2/plugin/auth/token/refresh`（`X-Refresh-Token` 头）
 JSON 让用户抄进密码管理器，另一台设备把它贴回来，**不必每台机器重新登录一次**。全程本地，不走文件对话框、不联网、也不进 git
 同步仓库（同步仓库里只有脱敏后的请求流水）。
 
-- 格式是一层外壳 `{ kind, version, exportedAt, accounts }`：TBuddy 的 `kind` 是 `"workbench-gateway-accounts"`；Qoder 是
-  `"workbench-qoder-accounts"`，账号字段按各自的模型，互不混用。导入只认自己的 `kind`，版本高于 1 直接拒绝。
+- 格式是一层外壳 `{ kind, version, exportedAt, accounts }`：`kind` 是 `"workbench-gateway-accounts"`。
+  导入只认这个 `kind`，版本高于 1 直接拒绝。
 - **只导出凭据、身份与偏好**（`accessToken` / `refreshToken` / `expiresAt` / `nickname` / 企业或组织 / `product` 或 `userType` /
-  `weight` / `enabled` / `note`）。额度标记、`creditExpiresAt`、Qoder 的签到与活动记录、`tokenExpired` 这些是本机瞬时状态，
+  `weight` / `enabled` / `note`）。额度标记、`creditExpiresAt`、`tokenExpired` 这些是本机瞬时状态，
   一律不导出；导入时按默认值重建。
 - 同 uid 怎么办由用户当场选：「跳过已有」（默认，本机那份可能更新）或「覆盖本机」。导入的号 `source` 写 `"import"`；先写盘
   成功再改内存，最后按 `addedAt` 排序（与 `load_all` 一致）。
@@ -369,11 +365,11 @@ JSON 让用户抄进密码管理器，另一台设备把它贴回来，**不必�
 
 ### 随程序启动
 
-设置·通用 → 网关里是**两个独立的「随程序启动」开关**：TBuddy 的经 `wb_gateway_auto_start_set` 写 `wb-gateway/settings.json` 的
-`autoStart`，Qoder 的经 `wb_qoder_auto_start_set` 写 `wb-qoder/settings.json` 的 `autoStart`（都只写配置，不启停；**默认开**，
-缺字段按开处理，显式写 false 才关）。`main.rs` 的 setup 在 `commands::load_all()` 之后分别读两份配置：谁开了就拉谁，端口被占
-等失败只往标准错误记一笔，不阻塞应用启动，界面照旧显示「已停止」并允许手动重试。两个 `status` 都把 `autoStart` 一起回给界面，
-设置屏每次打开弹窗时读一次。`wb_gateway_start` 成功后仍把实际绑定的端口写回配置；「停止」不改 `autoStart`。
+设置·通用 → 网关里是**「随程序启动」开关**：经 `wb_gateway_auto_start_set` 写 `wb-gateway/settings.json` 的
+`autoStart`（只写配置，不启停；**默认开**，缺字段按开处理，显式写 false 才关）。`main.rs` 的 setup 在
+`commands::load_all()` 之后读这份配置：开了就拉起网关，端口被占等失败只往标准错误记一笔，不阻塞应用启动，界面照旧显示
+「已停止」并允许手动重试。`status` 把 `autoStart` 一起回给界面，设置屏每次打开弹窗时读一次。
+`wb_gateway_start` 成功后仍把实际绑定的端口写回配置；「停止」不改 `autoStart`。
 
 ### 任务福利
 
@@ -407,10 +403,9 @@ JSON 让用户抄进密码管理器，另一台设备把它贴回来，**不必�
 
 #### 福利自动跑
 
-开关只有一处：设置·通用 → 网关的「福利每天自动」（TBuddy 与 Qoder 共用，默认关）。拨一次同时写 TBuddy 的 `perks-auto.json`
-与 Qoder 的 `wb-qoder/perks-auto.json`（两边各读自己的；打开设置时若两份不一致，按「任一边开着就算开着」对齐）。`App.vue`
-启动时调用 `stores/perks-auto.ts` 的 `startWatch()`，立刻问一次、之后每十分钟问一次，一次问两边。**判断在
-`wb_gateway_perks_auto_run` / `wb_qoder_perks_auto_run` 里各自做**：开关关着直接返回，不读账号、不联网。
+开关只有一处：设置·通用 → 网关的「福利每天自动」（默认关），写网关的 `perks-auto.json`。`App.vue`
+启动时调用 `stores/perks-auto.ts` 的 `startWatch()`，立刻问一次、之后每十分钟问一次。**判断在
+`wb_gateway_perks_auto_run` 里做**：开关关着直接返回，不读账号、不联网。
 
 - 白天轮（每号每本地自然日一次）：续期 → 先查服务端 `checkin-activity-status` 的 `today_checked_in`（查不到回退本地
   `activity.jsonl`）→ 已签跳过、未签 `checkin` → `run_growth_tasks`。企业版直接跳过（没有成长体系）。跑完把
@@ -428,7 +423,7 @@ JSON 让用户抄进密码管理器，另一台设备把它贴回来，**不必�
 
 ```
 %APPDATA%\Workbench\data\wb-gateway\
-  settings.json      端口与自启开关（Qoder 网关有自己的一份，见 [qoder.md](qoder.md)）
+  settings.json      端口与自启开关
   accounts\<uid>.json  账号（token 明文；weight 是选号优先级，creditExpiresAt 是查余额时写回的
                        最近到期时刻，quotaExhaustedAt / quotaResetsAt 是整号额度标记，
                        quotaModels 是按模型的额度标记）

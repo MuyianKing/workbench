@@ -8,8 +8,8 @@ import type { AppSettings, AuthProvider, MailNotifyPayload, MailUnreadPayload, R
  * 通道实现按域分文件：`api-sync.ts`（同步门禁那几组）、`api-project.ts`（项目与进程）、
  * `api-domains.ts`（域模块的薄转发，就在本文件）、`api-background.ts`（背景图与图片授权）、
  * `api-system.ts`（系统 / 窗口 / 对话框 / 系统集成）、`api-events.ts`（事件订阅与跨窗口通道）；
- * 网关、Qoder、独立视频窗口与独立 Markdown 编辑窗口各自的整组通道住在
- * `gateway.ts` / `qoder.ts` / `video-window.ts` / `markdown-window.ts`。
+ * 网关、独立视频窗口与独立 Markdown 编辑窗口各自的整组通道住在
+ * `gateway.ts` / `video-window.ts` / `markdown-window.ts`。
  * 本文件只做 spreads、未移植兜底与安装时序。
  *
  * 尚未移植的通道由 `createApi` 的兜底接管：返回 `Result` 形状的失败值并打一次警告，
@@ -26,7 +26,7 @@ import { projectApi } from './api-project'
 import { syncApi, syncRepo } from './api-sync'
 import { openDialog, saveDialog, syncSystemIntegration, systemApi } from './api-system'
 import * as auth from './auth'
-import { guard, hasTauri, listen } from './bridge'
+import { guard, hasTauri, invoke, listen } from './bridge'
 import * as design from './design'
 import { emit } from './events'
 import * as events from './events'
@@ -37,7 +37,6 @@ import { markdownWindowApi } from './markdown-window'
 import * as note from './note'
 import * as orphan from './orphan'
 import * as piSkill from './pi-skill'
-import { qoderApi } from './qoder'
 import * as session from './session'
 import * as skill from './skill'
 import * as state from './state'
@@ -279,7 +278,6 @@ const domainsApi = {
 
 const implementedApi = {
   ...gatewayApi,
-  ...qoderApi,
   ...syncApi,
   ...projectApi,
   ...domainsApi,
@@ -304,6 +302,21 @@ function createApi(): WorkbenchApi {
   // 断言只在上面那道编译期检查通过之后才成立（缺通道会先在 typescript 里报错）
   void channelsCovered
   return implementedApi as unknown as WorkbenchApi
+}
+
+/**
+ * 一次性清掉旧版本留下的 Qoder 本机残留（数据目录 / 同步仓库里的哨兵）。
+ *
+ * 不经 `window.workbench` 契约：这是删完代码后的一次性迁移通道，不是给界面用的常规能力，
+ * 加进契约只为这一趟反而要动 WorkbenchApi 接口。repo 走 `syncRepo()` 的登录门禁 ——
+ * 未登录时传空串，Rust 那边只删本机、不写远端哨兵，下次登录后再补删。
+ * 失败只返回 Result 由调用方静默 warn，不弹提示打扰用户。
+ */
+export function cleanupQoderResidue() {
+  return guard(
+    invoke<{ done: boolean, errors: string[] }>('qoder_cleanup', { repo: syncRepo() }),
+    '清理 Qoder 残留失败',
+  )
 }
 
 /** 只在 Tauri 里接管；浏览器预览（vite.preview）下没有后端，保持 undefined 让调用方走退化路径 */

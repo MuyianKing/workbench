@@ -56,10 +56,9 @@
   别处不新增这类外部依赖。
 - **外部依赖与内置组件的边界**：唯一预装的是 git（调用规矩见上一条），VS Code 与微信是仅有的两个
   **可选**外部程序、各只服务一个功能；Pi 是唯一内置的编码 Agent、只服务 AI 助手页 ——
-  **别照着再引第二个编辑器 / Agent**。Qoder 网关与 TBuddy 是两套独立实现、**可以同时跑**、
-  谁也不碰谁的配置。各自细则在 [projects.md](docs/modules/projects.md)、
-  [screenshot.md](docs/modules/screenshot.md)、[ai.md](docs/modules/ai.md)、
-  [qoder.md](docs/modules/qoder.md) 与 [gateway.md](docs/modules/gateway.md)，动手前先读。
+  **别照着再引第二个编辑器 / Agent**。TBuddy 网关细则在 [gateway.md](docs/modules/gateway.md)；
+  其余细则在 [projects.md](docs/modules/projects.md)、[screenshot.md](docs/modules/screenshot.md)、
+  [ai.md](docs/modules/ai.md)，动手前先读。
 - 测试用 Vitest（各包子目录里的 `vitest.config.ts` 是配置来源；根目录 `pnpm test` 走根 `vitest.config.ts` 的
   `test.projects`，把 20 个项目收进**一个** vitest 进程跑全量 —— 别退回 `pnpm -r test`；渲染层用例在
   `@workbench/desktop` 包里）+ `cargo test`（写在同文件的 `#[cfg(test)] mod tests`）。
@@ -143,7 +142,6 @@ asset 协议、读取权限在 Rust 侧按单个文件授予）、**通道一律
 | 知识库（raw + data 两层仓库 / 清单列表 / 添加即首洗 / 清洗前置上传 / 删除 / 迁移 / 同步与自动拉取） | [kb](docs/modules/kb.md)                       |
 | AI 助手（会话 / 项目 / 驱动本机 Pi / 模型与密钥 / 提示词与出口）                                    | [ai](docs/modules/ai.md)                       |
 | TBuddy（网关：CodeBuddy 反代；账号 / 流式对话 / 用量）                                              | [gateway](docs/modules/gateway.md)             |
-| Qoder（网关：Qoder 国内版反代；独立端口 / 密钥，可同时跑）                                          | [qoder](docs/modules/qoder.md)                 |
 | 用量与外观同步、账号登录                                                                            | [sync-and-auth](docs/modules/sync-and-auth.md) |
 | 密码保险库（密钥 / 加解密 / 多机共写一份文件）                                                      | [vault](docs/modules/vault.md)                 |
 | 邮箱（IMAP 收信 / SMTP 发信 / 授权码 / 联网出口）                                                   | [mail](docs/modules/mail.md)                   |

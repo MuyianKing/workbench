@@ -1,14 +1,14 @@
 <script setup lang="ts">
-import type { TokenCounters, TokenProjectRef, TokenUsageResult, UsageAxis } from '@workbench/usage'
+import type { TokenCounters, TokenProjectRef, TokenUsageResult } from '@workbench/usage'
 import { CaretRight } from '@element-plus/icons-vue'
-import { axisTotal, emptyCounters, flattenSources, formatCredits, formatPercent, formatTokensWan, shareByModel, shareByProject, shareBySource, shareToolsOfProject, SOURCE_LABELS, totalTokens } from '@workbench/usage'
+import { emptyCounters, flattenSources, formatPercent, formatTokensWan, shareByModel, shareByProject, shareBySource, shareToolsOfProject, SOURCE_LABELS, totalTokens } from '@workbench/usage'
 import { computed, ref, watch } from 'vue'
 
 /**
  * 用量卡片下方两块占比：模型占比，以及可以切换维度的「项目 / 工具」占比（各自可以点开看构成）。
  *
  * 从 `TokenPanel.vue` 拆出来的整块。统计区间由父组件按「选中的桶 / 整个窗口」算好送进来，
- * 展开状态只活在这一次渲染里 —— 换口径时父组件用 `:key="axis"` 重挂，展开与维度选择自然收掉。
+ * 展开状态只活在这一次渲染里 —— 换维度时父组件用 `:key` 重挂，展开与维度选择自然收掉。
  *
  * 项目维度来自各工具会话里记的工作目录（见 packages/usage/src/token-usage.ts 的
  * `shareByProject`）：同一个目录在几个工具里各算过，这里跨工具并成一行；**只列项目页
@@ -20,10 +20,7 @@ const props = defineProps<{
   /** 统计区间（父组件已按选中的桶收敛） */
   fromKey: string
   toKey: string
-  axis: UsageAxis
   rangeLabel: string
-  /** 模型占比只在 tokens 口径下画（credits 按模型拆没有意义） */
-  showModels: boolean
   /** 项目页的项目列表：项目占比只列这里的项目，按工作目录归属 */
   projects: TokenProjectRef[]
 }>()
@@ -43,10 +40,10 @@ const models = computed(() =>
   shareByModel(days.value, props.fromKey, props.toKey).slice(0, 5),
 )
 
-/** 工具占比：按参考样式逐工具一行，行下一条细条表示份额；只列当前口径下真有数的工具 */
+/** 工具占比：按参考样式逐工具一行，行下一条细条表示份额；只列真有 token 的工具 */
 const sources = computed(() =>
   props.result
-    ? shareBySource(props.result.data, props.fromKey, props.toKey, props.axis)
+    ? shareBySource(props.result.data, props.fromKey, props.toKey)
     : [],
 )
 
@@ -56,18 +53,17 @@ const sources = computed(() =>
  */
 const projectShares = computed(() =>
   props.result
-    ? shareByProject(props.result.data, props.fromKey, props.toKey, props.axis, props.projects)
+    ? shareByProject(props.result.data, props.fromKey, props.toKey, props.projects)
     : [],
 )
 
-/** 一组计数在当前口径下的量 */
+/** 一组计数的量 */
 function amount(counters: TokenCounters): number {
-  return axisTotal(counters, props.axis)
+  return totalTokens(counters)
 }
 
 function formatCounters(counters: TokenCounters): string {
-  const value = amount(counters)
-  return props.axis === 'credits' ? formatCredits(value) : formatTokensWan(value)
+  return formatTokensWan(amount(counters))
 }
 
 const maxModelTotal = computed(() => Math.max(1, totalTokens(models.value[0]?.counters ?? emptyCounters())))
@@ -83,9 +79,6 @@ function toggleModel(key: string): void {
 const expandedTool = ref<string | null>(null)
 
 function toggleTool(key: string): void {
-  // credits 口径下工具没有可展开的东西（展开出来是模型，而那一维在那边没意义，见 showModels）
-  if (!props.showModels)
-    return
   expandedTool.value = expandedTool.value === key ? null : key
 }
 
@@ -96,13 +89,7 @@ function toggleProject(key: string): void {
   expandedProject.value = expandedProject.value === key ? null : key
 }
 
-// 换口径或换维度时展开都作废（数字与名单整套都变了）
-watch(() => props.axis, () => {
-  expandedModel.value = null
-  expandedTool.value = null
-  expandedProject.value = null
-})
-
+// 换维度时展开都作废（数字与名单整套都变了）
 watch(dimension, () => {
   expandedTool.value = null
   expandedProject.value = null
@@ -127,7 +114,6 @@ const expandedProjectTools = computed(() => {
     expandedProject.value,
     props.fromKey,
     props.toKey,
-    props.axis,
     props.projects,
   )
 })
@@ -136,7 +122,7 @@ const expandedProjectTools = computed(() => {
 const hintText = computed(() => {
   if (dimension.value === 'project')
     return '点击行看工具'
-  return props.showModels ? '点击行看模型' : ''
+  return '点击行看模型'
 })
 
 /** 一行明细：标签 + 占比 + 数值 */
@@ -183,7 +169,7 @@ function detailWidth(value: number, max: number): string {
 </script>
 
 <template>
-  <div v-if="showModels" class="share">
+  <div class="share">
     <div class="share__head">
       模型占比
       <span>{{ rangeLabel }} · 点击行看构成</span>
@@ -266,9 +252,7 @@ function detailWidth(value: number, max: number): string {
             <b class="detail__val mono">{{ formatCounters(tool.counters) }}</b>
           </div>
           <div class="detail__foot">
-            请求 {{ p.counters.requests }} 次<template v-if="axis === 'tokens'">
-              · 缓存命中率 {{ hitRateLabel(p.counters) }}
-            </template>
+            请求 {{ p.counters.requests }} 次 · 缓存命中率 {{ hitRateLabel(p.counters) }}
           </div>
         </div>
       </template>
@@ -278,8 +262,7 @@ function detailWidth(value: number, max: number): string {
       <template v-for="s in sources" :key="s.key">
         <button
           type="button"
-          class="tool"
-          :class="{ 'tool--toggle': showModels }"
+          class="tool tool--toggle"
           :aria-expanded="expandedTool === s.key"
           @click="toggleTool(s.key)"
         >
@@ -287,7 +270,6 @@ function detailWidth(value: number, max: number): string {
           <span class="tool__track"><i :style="{ width: sourceWidth(s.counters) }" /></span>
           <span class="tool__num mono">{{ formatCounters(s.counters) }}</span>
           <el-icon
-            v-if="showModels"
             class="share__chevron"
             :class="{ 'is-open': expandedTool === s.key }"
           >
@@ -497,9 +479,8 @@ function detailWidth(value: number, max: number): string {
 /* ---------- 项目 / 工具占比：单行紧凑样式（名称左、行内细条、数值右），可点击展开 ---------- */
 
 /*
- * 这一行始终是按钮（可点开的那一档与 credits 口径下不可点的工具行共用），所以按钮的默认外观
- * **统一在这里抹掉**，别放进 `.tool--toggle` —— 放进去了，credits 那一档不加那个类，
- * 就会露出浏览器默认的灰底方块（踩过一次：额度那一屏只有 Qoder 一行，一眼就能看见）。
+ * 这一行始终是按钮（可点开的那一档），按钮的默认外观**统一在这里抹掉**，
+ * 别放进 `.tool--toggle` —— 放进去了不加那个类就会露出浏览器默认的灰底方块。
  */
 .tool {
   display: flex;

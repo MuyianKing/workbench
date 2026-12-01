@@ -9,10 +9,10 @@
 ### 通道
 
 - 契约以 [types/api/](../../apps/desktop/src/renderer/src/types/api/) 的 `WorkbenchApi` 为准（`@/types` 从那里 re-export；
-  设置与默认值在 `types/settings.ts`）：它只是各域 `*Channel` 的并集，一个域一个文件（`gateway.ts` / `qoder.ts` / `notes.ts` /
+  设置与默认值在 `types/settings.ts`）：它只是各域 `*Channel` 的并集，一个域一个文件（`gateway.ts` / `notes.ts` /
   `kb.ts` / `system.ts` …），与适配层的分文件一一对应 —— 单测可以只实现自己那个域。Tauri 命令名用 snake_case，
-  camelCase 方法名到命令名的映射只出现在适配层。通道载荷类型（`Gateway*` / `Qoder*` / `Etf*`）住在 `types/gateway.ts` /
-  `types/qoder.ts` / `types/etf.ts`（契约侧），适配层从 `@/types` **import 并 re-export** —— `from '@/workbench/gateway'` 照旧
+  camelCase 方法名到命令名的映射只出现在适配层。通道载荷类型（`Gateway*` / `Etf*`）住在 `types/gateway.ts` /
+  `types/etf.ts`（契约侧），适配层从 `@/types` **import 并 re-export** —— `from '@/workbench/gateway'` 照旧
   能用，但**契约不再反向 import 适配层**（原先 47 处 `import('./workbench/…')`），新增载荷类型一律落 `types/`。
 - 通道一律返回 `Result<T>`（[result.ts](../../packages/core/src/result.ts) 的 `ok` / `fail` / `toResult`），不 reject；调用侧判
   `result.ok`、失败取 `result.error` 提示（`data` 在类型上仍是可选，取用前判一下）。Rust 的 `Err(String)` 会被 Tauri
@@ -44,7 +44,7 @@
 - 适配层实现**按域分文件**：`workbench/index.ts` 只是装配根（spreads + 通道覆盖检查 + 安装时序），通道按域住在 `api-sync.ts`
   （同步门禁几组）、`api-project.ts`（项目 CRUD 与进程十件事）、`api-system.ts`（系统 / 窗口 / 对话框 / 系统集成）、
   `api-background.ts`（背景图与图片授权）、`api-events.ts`（事件订阅与截图 / 钉图 / 网速球三窗共用组）；域模块薄转发收在
-  index.ts 的 `domainsApi`，网关、Qoder 与独立视频窗口各自整组在 `gateway.ts` / `qoder.ts` / `video-window.ts`。新增通道加到
+  index.ts 的 `domainsApi`，网关与独立视频窗口各自整组在 `gateway.ts` / `video-window.ts`。新增通道加到
   对应域文件，不要往 index.ts 里塞实现。
 - **「通道有没有实现」是编译期的事，运行期没有兜底**：装配根把合并出来的对象与 `WorkbenchApi` 对一遍（`MissingChannels`），
   漏一条就是 tsc 报错并把名字列出来。原来那层 Proxy（缺通道返回「尚未移植」）已经删掉 —— 它有两个毛病：漏实现要到运行时才
@@ -139,8 +139,7 @@
   的数据。
 - **IPC 命令默认跑主线程**：会起子进程、读写文件、解码图片、跑 SQL 的命令都标 `(async)`（落到 `async_runtime::spawn` 工作
   线程），漏标的后果不是慢而是界面卡死。**标了 `async` 也不等于安全**：在工作线程上等一个被长网络请求占住的 `Mutex`
-  同样会耗尽线程、拖死整个应用的 IPC —— 长网络一律在锁外跑（网关那次全体卡死的教训见 [gateway](gateway.md) 与
-  [qoder](qoder.md)）。
+  同样会耗尽线程、拖死整个应用的 IPC —— 长网络一律在锁外跑（网关那次全体卡死的教训见 [gateway](gateway.md)）。
 - **工作区背景图与视频播放走 asset 协议，后端不碰它们的字节**：渲染层只调一次 `allow_background` / `allow_video`，后端核文件头
   后把**这一个文件**的读取权限授给 asset 协议，URL 由 `convertFileSrc` 转出；`assetProtocol.scope` 刻意留空。
 - **崩溃落痕**：release 档把 panic 设成直接中止进程（`Cargo.toml` 的 `panic = "abort"`），进程凭空消失、什么都不留 ——

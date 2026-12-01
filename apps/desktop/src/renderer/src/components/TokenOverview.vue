@@ -1,25 +1,23 @@
 <script setup lang="ts">
-import type { TokenCounters, UsageAxis } from '@workbench/usage'
-import { axisTotal, formatCredits, formatTokensWan } from '@workbench/usage'
+import type { TokenCounters } from '@workbench/usage'
+import { formatTokensWan, totalTokens } from '@workbench/usage'
 
 /**
  * 用量卡片顶部那三格概览：今日 / 本周 / 当前窗口。
  *
- * 从 `TokenPanel.vue` 拆出来的纯展示块：只拿三组计数与两个文案，自己按口径换算。
+ * 从 `TokenPanel.vue` 拆出来的纯展示块：只拿三组计数与两个文案，按 token 总量换算。
  */
-const props = defineProps<{
+defineProps<{
   today: TokenCounters
   week: TokenCounters
   range: TokenCounters
   rangeLabel: string
   rangeTitle: string
-  axis: UsageAxis
 }>()
 
-/** 一组计数在当前口径下的显示文字：token 走数量级短写法，额度走小数 */
+/** 一组计数的显示文字：token 数量级短写法 */
 function formatCounters(counters: TokenCounters): string {
-  const value = axisTotal(counters, props.axis)
-  return props.axis === 'credits' ? formatCredits(value) : formatTokensWan(value)
+  return formatTokensWan(totalTokens(counters))
 }
 </script>
 

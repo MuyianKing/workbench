@@ -41,13 +41,12 @@ note_read
 note_scan
 note_scan_texts
 note_sync
+qoder_cleanup
 pi_skill_install_dir
 pi_skill_install_url
 pi_skill_install_zip
 pi_skill_list
 project_git_log
-qoder_earnings_publish
-qoder_earnings_pull
 repo_git_branches
 repo_git_authors
 repo_git_commit
@@ -73,7 +72,6 @@ theme_load
 token_codebuddy_files
 token_dsh_sessions
 token_load
-token_qoder_sessions
 token_sync_config
 token_sync_publish
 token_workbuddy_sessions

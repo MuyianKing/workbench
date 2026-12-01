@@ -8,8 +8,8 @@
  *   4. 删掉新 id 已经推出的空分片，免得多出一台「幽灵设备」。
  *
  * 业务语义（sanitize / 合并 / 取字段）都在这里、用各域包的函数，Rust 只提供原子命令：
- * 读分片走既有通道，写本机走既有 `*_save`，只有网关 / Qoder 的本机账本没有写回命令，
- * 走 `device_claim_import_*` 两条新增通道。
+ * 读分片走既有通道，写本机走既有 `*_save`，只有网关的本机账本没有写回命令，
+ * 走 `device_claim_import_gateway` 这一条新增通道。
  */
 
 import type { ActivityShard, Result } from '@workbench/core'
@@ -154,20 +154,13 @@ export async function claimDevice(repo: string, newId: string, old: SyncDeviceIn
     errors.push(`活跃度：${errorText(error, '恢复失败')}`)
   }
 
-  // ---- 网关流水 / Qoder 领取：脱敏副本，Rust 读分片 + 按价表补价 + 去重写回本机 ----
+  // ---- 网关流水：脱敏副本，Rust 读分片 + 按价表补价 + 去重写回本机 ----
   try {
     const added = await invoke<number>('device_claim_import_gateway', { repo, device: old.id })
     restored.push(`网关流水（${added} 条）`)
   }
   catch (error) {
     errors.push(`网关流水：${errorText(error, '恢复失败')}`)
-  }
-  try {
-    const added = await invoke<number>('device_claim_import_qoder', { repo, device: old.id })
-    restored.push(`Qoder 领取（${added} 条）`)
-  }
-  catch (error) {
-    errors.push(`Qoder 领取：${errorText(error, '恢复失败')}`)
   }
 
   // ---- 回灌完成，才改 id ----

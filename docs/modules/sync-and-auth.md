@@ -54,9 +54,9 @@
   `fresh=true` + 设置里 `deviceClaimGuideDone=false` + 填了同步仓库 + 仓库里除本机外有别的设备 → 弹一次，列出旧设备。
   认领顺序固定：**先把旧 id 的分片回灌本机各权威文件，再改 `device.json` 的 id 回旧值，最后删新 id 已推的空分片**
   （改 id 后旧分片会被读侧当成 own 跳过，顺序反了历史就看不到）。回灌范围：用量 / 工作日志 / 外观 / ETF / 活跃度
-  用各域包的 sanitize + 合并写回（biz 语义在 `workbench/device-claim.ts`），网关流水 / Qoder 领取走 Rust 的
-  `device_claim_import_gateway` / `device_claim_import_qoder`（读指定设备分片、去重、按价表补回估算花费）。
-  网关 / Qoder 分片是脱敏副本：**条数、token、模型、时间、估算花费可恢复，`apiKey` 尾号找不回来**。
+  用各域包的 sanitize + 合并写回（biz 语义在 `workbench/device-claim.ts`），网关流水走 Rust 的
+  `device_claim_import_gateway`（读指定设备分片、去重、按价表补回估算花费）。
+  网关分片是脱敏副本：**条数、token、模型、时间、估算花费可恢复，`apiKey` 尾号找不回来**。
   单个域失败只记一条、继续其余域；改 id 失败则整体失败让用户重试（fresh 还在，下次启动仍提示）。完成提示重启应用。
 - **工作日志跟着用量这条出口走**（`work_log_sync_publish` / `work_log_sync_pull`）：推本机合并后的分片，读侧跳过本机那份，
   按条目 id 后写胜出、墓碑不复活（见 [work-log.md](work-log.md) 约束）。与活跃度相反：合并结果**要写回本机** —— 工作日志
@@ -175,19 +175,16 @@
 
 ### Coding 用量
 
-读取本机 AI 编程工具（ZCode / DeepSeek Harness / CodeBuddy / WorkBuddy / Qoder）的本地用量，展示 今日 / 本周 / 当前窗口、
+读取本机 AI 编程工具（ZCode / DeepSeek Harness / CodeBuddy / WorkBuddy）的本地用量，展示 今日 / 本周 / 当前窗口、
 趋势条形图（悬停一行一个口径：输入给出「缓存命中 / 全部输入」与命中率，再是输出、思考、请求次数）与模型占比、
-「项目 / 工具」占比（同一块里 tab 切换，**默认项目**）。
-**计数分两个口径**（`UsageAxis` 分段切换，一次画一个）：`tokens`（前四个来源）与 `credits`（额度，目前只有 Qoder）—— 量纲
-不同，不能相加也不能同轴；切口径即换一整套数字，选中的柱子与展开的行作废。credits 不画模型占比（Qoder 的模型名只有内部别名
-`qfmodel`，拆了看不出东西）。
+「项目 / 工具」占比（同一块里 tab 切换，**默认项目**）。计数只有 token 计数这一个口径。
 
 - 概览那一行：前两格是「此刻」的口径（今天 / 本周至今），**第三格跟着趋势窗口走** —— 标签取当前档位（近 7 天 / 近 30 天 /
   本月 / 上月 / 全部 / 自定义），数字是那段窗口的合计（= 图上柱子之和），悬停给收敛后的确切起止日。档位换成上月或自定义时
   它不再是「本月」，所以标签只能跟着档位变。
 - 趋势窗口：近 7 天 / 近 30 天 / 本月 / 上月 / 全部五档预设（默认「近 30 天」），「自定义」在面板右侧展开双月日历（第一下
   定起点、第二下定终点）；预设按「今天」解析、跨午夜自己跟钟走。下拉旁小字是实际生效的起止日 —— 快照不够长时预设收敛到最早
-  那天，以这行为准。「全部」没有字面区间，起点取当前口径下快照里最早有数的那天（**是留档里的全部**：分片只保留 53 周，更早
+  那天，以这行为准。「全部」没有字面区间，起点取快照里最早有数的那天（**是留档里的全部**：分片只保留 53 周，更早
   的历史不在快照里），选它时若当前是「天」会自动落到「月」—— 53 周铺不下逐日柱子。右侧天 / 周 / 月页签只切柱子分桶宽度；
   柱子最宽 10px。占比默认统计整窗，点柱子只统计那个天 / 周 / 月，再点回全部。
 - **打开程序先出上次的数据**：先读本地快照（几毫秒）摆出来、再实读覆盖 —— 冷读一轮要一秒上下，没这一步那段空窗只能显示
@@ -195,15 +192,13 @@
 - **刷新只在首页可见时跑，切回首页立刻补读一次**：可见期间每 60 秒实读一轮，切去别的页就停表（首页在 KeepAlive 里，只等
   卸载才清会变成开一整天就每分钟空读一天盘）；切回来先补读、再重新起表 —— 停表期间跑完的请求不必再干等一个整分钟。首次激活
   那一下由 `boot` 承担（快照 → 实读），插进去并发一条实读会让先到的快照盖掉后到的实读（数字往回缩），所以等 `readOnce` 再补。
-- 五个来源都只读、只取用量数字与会话的工作目录，日志与会话正文不进快照：ZCode 读本地 sqlite（`model_usage` JOIN `session`
+- 四个来源都只读、只取用量数字与会话的工作目录，日志与会话正文不进快照：ZCode 读本地 sqlite（`model_usage` JOIN `session`
   取 `directory`，SQL 直接按天 × 项目 × 模型聚合）；DeepSeek Harness 读 `~/.dsh/sessions` 的多帧
   zstd 会话（Rust 逐帧解压后渲染层解析；会话目录里 v4 / v3 / 旧版文件可能并存，**只读版本最高的那一个** —— 桌面端升级后新会话
   只写 v4、老会话整卷迁到 v4，读错版本用量就停在那天）；CodeBuddy 解析 IDE 扩展日志里的 usage 记录（模型从请求链路反推）；
-  WorkBuddy 读 `~/.workbuddy/projects` 的会话正文（用量写在行里，带模型名）；Qoder 读 `~/.qoder-cn/projects`（国际版
-  `~/.qoder`），取 `usage.credits`。**Qoder 只有额度没有 token**（它不产生计数，面板是回头问服务端的），只出现在 credits
-  口径下。快照按天聚合落盘 `token-usage.json`，上游清理旧会话也不丢历史；某个工具读取失败只对它提示原因。
+  WorkBuddy 读 `~/.workbuddy/projects` 的会话正文（用量写在行里，带模型名）。快照按天聚合落盘 `token-usage.json`，上游清理旧会话也不丢历史；某个工具读取失败只对它提示原因。
 - **项目 = 会话的工作目录，且只列项目页列表里的项目**：ZCode 取 `session.directory`、DSH 取会话事件里的 `cwd`，
-  WorkBuddy / Qoder 取用量事件自带的 `cwd`（Qoder 缺了退回会话开头的 `workspace-directories`）；CodeBuddy 的扩展日志
+  WorkBuddy 取用量事件自带的 `cwd`；CodeBuddy 的扩展日志
   没有工作目录，不产生项目归属。路径先归一（分隔符 / 末尾分隔符 / 比对时忽略大小写，见
   `normalizeProjectPath` 与 `projectKeyOf`）再与项目列表比对：路径相同或落在项目目录之下（子目录里起的会话也算这个项目，
   嵌套项目取最具体的那个）；跨工具合起来是同一行，显示名取项目页的名字，点开一行看它由哪些工具产生。
@@ -315,10 +310,9 @@ OAuth 应用构建期内置，所以使用者零配置；代价是**打包的人
                         （`-c core.quotepath=false`：不然中文文件名在提示里是八进制转义）。
                         另有设备认领：device_info 的 `fresh` 标记、set_device / clear_device_fresh、
                         delete_device_shards（git rm 指定设备全部分片）、
-                        claim_import_gateway_rows / claim_import_qoder_earnings（读指定设备分片 + 回灌本机）
+                        claim_import_gateway_rows（读指定设备分片 + 回灌本机）
   src/wb_usage.rs        网关流水的 append / 读窗口 / 脱敏副本；import_rows 是认领回灌
                         （按 5 元组去重、按价表补回估算花费）
-  src/qd_tasks.rs        Qoder 领取账本；import_earnings 是认领回灌（脱敏行转本机行、按 4 元组去重）
   src/oauth.rs           账号登录：两家的授权流程、回环回调、换 token 与账号信息
                          （百分号编解码与 URL 拆分走 url / form_urlencoded，见 http.rs 同一条取舍）
 ```

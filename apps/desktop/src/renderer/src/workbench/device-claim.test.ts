@@ -51,8 +51,6 @@ beforeAll(() => {
             if (failGatewayImport)
               return Promise.reject('网关回灌失败')
             return Promise.resolve(3)
-          case 'device_claim_import_qoder':
-            return Promise.resolve(1)
           case 'token_save':
           case 'theme_save':
           case 'work_log_save':
@@ -85,14 +83,13 @@ describe('设备认领适配层', () => {
     expect(outcome.error).toBe('')
 
     const names = calls.map(c => c.command)
-    // 改 id 必须排在用量 / 外观 / 工作日志 / 活跃度 / 网关 / Qoder 之后
+    // 改 id 必须排在用量 / 外观 / 工作日志 / 活跃度 / 网关之后
     const setAt = names.indexOf('device_claim_set')
     expect(setAt).toBeGreaterThan(names.indexOf('token_save'))
     expect(setAt).toBeGreaterThan(names.indexOf('theme_save'))
     expect(setAt).toBeGreaterThan(names.indexOf('work_log_save'))
     expect(setAt).toBeGreaterThan(names.indexOf('data_save'))
     expect(setAt).toBeGreaterThan(names.indexOf('device_claim_import_gateway'))
-    expect(setAt).toBeGreaterThan(names.indexOf('device_claim_import_qoder'))
     // 删分片在改 id 之后，且删的是「新 id」
     const del = calls.find(c => c.command === 'device_claim_delete_shards')
     expect(names.indexOf('device_claim_delete_shards')).toBeGreaterThan(setAt)

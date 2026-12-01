@@ -1,13 +1,12 @@
 <script setup lang="ts">
 import type { GatewayAccountImport } from '@/workbench/gateway'
-import type { QoderAccountImport } from '@/workbench/qoder'
 import { ElMessage } from 'element-plus'
 import { computed, ref, watch } from 'vue'
 import { copyText } from '@/clipboard'
 import AppDialog from '@/components/AppDialog.vue'
 
 /**
- * 账号导出 / 导入弹层（TBuddy 与 Qoder 共用同一副壳）。
+ * 账号导出 / 导入弹层。
  *
  * 导出只做一件事：把账号池的凭据给成一段 JSON，让用户抄进密码管理器；
  * 导入把那一段贴回来。**不走文件对话框** —— 这段东西本来就是拿去别处存的，
@@ -17,7 +16,6 @@ import AppDialog from '@/components/AppDialog.vue'
  * 导入时同 uid 怎么办由用户当场选：跳过已有（默认）或覆盖本机。
  */
 const props = defineProps<{
-  kind: 'gateway' | 'qoder'
   mode: 'export' | 'import'
 }>()
 
@@ -32,7 +30,7 @@ const STRATEGIES = [
   { label: '覆盖本机', value: 'overwrite' },
 ]
 
-const title = computed(() => `${props.kind === 'gateway' ? 'TBuddy' : 'Qoder'} 账号${props.mode === 'export' ? '导出' : '导入'}`)
+const title = computed(() => `TBuddy 账号${props.mode === 'export' ? '导出' : '导入'}`)
 const payload = ref('')
 const busy = ref(false)
 const strategy = ref<'skip' | 'overwrite'>('skip')
@@ -48,9 +46,7 @@ async function prepare(): Promise<void> {
   if (props.mode !== 'export')
     return
   busy.value = true
-  const result = props.kind === 'gateway'
-    ? await window.workbench.gatewayAccountsExport()
-    : await window.workbench.qoderAccountsExport()
+  const result = await window.workbench.gatewayAccountsExport()
   busy.value = false
   if (!result.ok || !result.data) {
     ElMessage.error(result.error ?? '导出账号失败')
@@ -71,9 +67,7 @@ async function submit(): Promise<void> {
     return
   busy.value = true
   const overwrite = strategy.value === 'overwrite'
-  const result = props.kind === 'gateway'
-    ? await window.workbench.gatewayAccountsImport(text, overwrite)
-    : await window.workbench.qoderAccountsImport(text, overwrite)
+  const result = await window.workbench.gatewayAccountsImport(text, overwrite)
   busy.value = false
   if (!result.ok || !result.data) {
     ElMessage.error(result.error ?? '导入账号失败')
@@ -84,7 +78,7 @@ async function submit(): Promise<void> {
   emit('imported')
 }
 
-function summary(result: GatewayAccountImport | QoderAccountImport): string {
+function summary(result: GatewayAccountImport): string {
   const parts = [`新增 ${result.added} 个`]
   if (result.updated)
     parts.push(`覆盖 ${result.updated} 个`)

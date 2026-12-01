@@ -200,12 +200,6 @@ impl Response {
         self
     }
 
-    /// 追加一个响应头（目前只有排队时的 `Retry-After` 用）。
-    pub fn with_header(mut self, name: &str, value: &str) -> Self {
-        self.extra_headers.push((name.to_string(), value.to_string()));
-        self
-    }
-
     /// 服务端事件流。
     pub fn sse<F>(emit: F) -> Self
     where

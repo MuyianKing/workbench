@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { TokenBucket, TokenCounters, TokenGranularity, TokenRangePreset, UsageAxis } from '@workbench/usage'
-import { axisTotal, formatCredits, formatPercent, formatTokensWan, shortDayLabel } from '@workbench/usage'
+import type { TokenBucket, TokenCounters, TokenGranularity, TokenRangePreset } from '@workbench/usage'
+import { formatPercent, formatTokensWan, shortDayLabel, totalTokens } from '@workbench/usage'
 import { computed } from 'vue'
 import TokenRangePicker from '@/components/TokenRangePicker.vue'
 
@@ -19,8 +19,6 @@ const props = defineProps<{
   latestKey: string
   /** 被选中的桶（点柱子锁定占比的统计区间）；null = 整个窗口 */
   selectedIndex: number | null
-  axis: UsageAxis
-  showModels: boolean
 }>()
 
 const emit = defineEmits<{
@@ -38,9 +36,9 @@ const GRANULARITIES: Array<{ key: TokenGranularity, label: string }> = [
 
 const granularity = defineModel<TokenGranularity>('granularity', { required: true })
 
-/** 一组计数在当前口径下的量：面板上每个数字都从这里出，免得某处漏了换算 */
+/** 一组计数的量：面板上每个数字都从这里出，免得某处漏了换算 */
 function amount(counters: TokenCounters): number {
-  return axisTotal(counters, props.axis)
+  return totalTokens(counters)
 }
 
 /** 全部输入 = 缓存命中的那一半 + 未命中的那一半（计数里的 inputTokens 只记未命中） */
@@ -101,23 +99,17 @@ function barHeight(bucket: { counters: TokenCounters }): string {
         :disabled="amount(bucket.counters) === 0"
       >
         <template #content>
-          <!-- 一行一个口径：输入那行是「缓存命中 / 全部输入 / 命中率」三段，
-             与展开模型时的构成、下方的占比用的都是同一套口径。
-             额度的柱子上没有这几段可拆，就只报这一口径的总数。 -->
+          <!-- 输入那行是「缓存命中 / 全部输入 / 命中率」三段，
+             与展开模型时的构成、下方的占比用的都是同一套口径。 -->
           <div class="token-tip mono">
             <p class="token-tip__title">
               {{ bucket.label }}
             </p>
-            <template v-if="showModels">
-              <p>
-                输入：{{ formatTokensWan(bucket.counters.cacheReadTokens) }}/{{ formatTokensWan(inputTotal(bucket.counters)) }}/{{ hitRateLabel(bucket.counters) }}
-              </p>
-              <p>输出：{{ formatTokensWan(bucket.counters.outputTokens) }}</p>
-              <p>思考：{{ formatTokensWan(bucket.counters.reasoningTokens) }}</p>
-            </template>
-            <p v-else>
-              额度：{{ formatCredits(bucket.counters.credits) }}
+            <p>
+              输入：{{ formatTokensWan(bucket.counters.cacheReadTokens) }}/{{ formatTokensWan(inputTotal(bucket.counters)) }}/{{ hitRateLabel(bucket.counters) }}
             </p>
+            <p>输出：{{ formatTokensWan(bucket.counters.outputTokens) }}</p>
+            <p>思考：{{ formatTokensWan(bucket.counters.reasoningTokens) }}</p>
             <p>请求：{{ bucket.counters.requests }} 次</p>
           </div>
         </template>

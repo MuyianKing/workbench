@@ -79,7 +79,7 @@ export function useDeviceClaim() {
       const result = await claimDevice(settings.settings.tokenSyncRepo, newId, old)
       await settings.updateSettings({ deviceClaimGuideDone: true })
 
-      // 结果如实报：恢复成功的域列出来；网关 / Qoder 是脱敏副本，顺带说明限制
+      // 结果如实报：恢复成功的域列出来；网关是脱敏副本，顺带说明限制
       const restored = result.restored.length ? `（${result.restored.join('、')}）` : ''
       const tip = result.error
         ? `设备已认领${restored}，但有部分没恢复：${result.error}。请重启应用。`

@@ -100,7 +100,7 @@ struct Inner {
     loaded: bool,
     /// 进行中的登录：state → 发起时刻。十分钟不用就回收
     logins: HashMap<String, LoginSession>,
-    /// 本代理自己的访问密钥（与 Qoder 各用各的）
+    /// 本代理自己的访问密钥
     api_key: String,
 }
 
@@ -525,7 +525,7 @@ pub fn wb_gateway_access(state: tauri::State<'_, Gateway>) -> Result<Access, Str
     state.access()
 }
 
-/// 重新生成一个访问密钥。旧密钥立刻失效（Qoder 的密钥是另一把，不受影响）。
+/// 重新生成一个访问密钥。旧密钥立刻失效。
 #[tauri::command(async)]
 pub fn wb_gateway_rotate_key(state: tauri::State<'_, Gateway>) -> Result<String, String> {
     let key = new_key();

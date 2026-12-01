@@ -143,13 +143,6 @@ pub fn machine_id(uid: &str) -> String {
     derive_id(uid, "machine")
 }
 
-/// 请求级 ID：与 uid **无关**的纯随机 32 位 hex。
-///
-/// 故意不掺账号信息 —— 带稳定前缀的请求 ID 本身就是一个网关特征。
-pub fn request_id() -> String {
-    uuid::Uuid::new_v4().simple().to_string()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -248,14 +241,5 @@ mod tests {
     fn 空_uid_按_anonymous_算() {
         assert_eq!(derive_id("", "session"), derive_id("anonymous", "session"));
         assert_eq!(derive_id("   ", "session"), derive_id("anonymous", "session"));
-    }
-
-    #[test]
-    fn 请求_id_是纯随机_32_位_hex() {
-        let first = request_id();
-        let second = request_id();
-        assert_eq!(first.len(), 32);
-        assert!(first.chars().all(|c| c.is_ascii_hexdigit()));
-        assert_ne!(first, second);
     }
 }

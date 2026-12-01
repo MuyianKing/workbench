@@ -24,7 +24,6 @@ Workbench 的文档按「通用 / 模块」分层：
 | 知识库（kb） | [kb.md](modules/kb.md) |
 | AI 助手（ai） | [ai.md](modules/ai.md) |
 | TBuddy（网关：CodeBuddy 反代） | [gateway.md](modules/gateway.md) |
-| Qoder（网关：Qoder 国内版反代，独立端口 / 密钥） | [qoder.md](modules/qoder.md) |
 | 密码保险库 | [vault.md](modules/vault.md) |
 | 邮箱（IMAP 收发） | [mail.md](modules/mail.md) |
 | 禅道（浏览器打开站点 + 后台检查与通知） | [zentao.md](modules/zentao.md) |
@@ -55,7 +54,7 @@ Workbench 的文档按「通用 / 模块」分层：
 | 持久化 | 本地 JSON，由 Rust 侧 `store.rs` 负责（防抖 300ms、临时文件 + rename、退出前同步落盘） |
 | 子进程 | `std::process` 起 shell 命令（按批回传输出，Windows 下 `taskkill /T /F` 结束整棵进程树） |
 | 端口 → 进程 | `GetExtendedTcpTable`（iphlpapi，一次系统调用拿到监听表）+ `QueryFullProcessImageNameW`；不再起 `netstat` / `tasklist` 解析文本输出（全量检测会并发问十几个端口，原先每个端口两个子进程） |
-| Coding 用量数据源 | ZCode：`rusqlite` 只读打开本地 sqlite（WAL 并发读），SQL 按天 × 项目 × 模型聚合；DeepSeek Harness：Rust 逐帧解压 `~/.dsh/sessions` 的多帧 zstd 会话；CodeBuddy：Rust 列扩展日志清单、渲染层读内容并解析；WorkBuddy：Rust 列会话正文清单、渲染层读内容并解析；Qoder：Rust 列 `~/.qoder-cn/projects` 的会话正文清单、渲染层读内容并解析（只取 `usage.credits`，它不报 token）。五者都只读，只取用量数字与会话的工作目录 |
+| Coding 用量数据源 | ZCode：`rusqlite` 只读打开本地 sqlite（WAL 并发读），SQL 按天 × 项目 × 模型聚合；DeepSeek Harness：Rust 逐帧解压 `~/.dsh/sessions` 的多帧 zstd 会话；CodeBuddy：Rust 列扩展日志清单、渲染层读内容并解析；WorkBuddy：Rust 列会话正文清单、渲染层读内容并解析。四者都只读，只取用量数字与会话的工作目录 |
 | 多机同步 | 可选（默认关闭）：`std::process` 直启系统的 `git`（不经 `cmd`，参数行不会被二次解析），推 / 拉一个用户指定的仓库；`token-usage/<设备id>.json`、`config/<设备id>.json`、`gateway-usage/<设备id>/<YYYY-MM>.jsonl`、`etf/<设备id>.json` 与 `activity/<设备id>.json`，都按一台机器一份写。用量、外观、ETF 是三条互不相干的出口：用量（token 快照 + 网关流水）自动 + 手动，活跃度账本跟着自动那一轮走（首页取数时触发、一小时一轮），外观只在设置里点「同步一次」（采用别人的配置也只能手动），ETF 只由那一页自己进页面时拉、刷新完推。凭据默认走系统 git，登录过账号则改用该账号的 token（按 host 限定注入请求头，过期前自动续期） |
 | 账号登录 | 可选：GitHub / Gitee 的授权码流程 + 本机回环回调（RFC 8252 那套，与 VS Code 同路）。HTTPS 走系统自带的 WinHTTP，access_token 与 refresh_token 存 Windows 凭据管理器（DPAPI）—— 两者都只给已有的 `windows-sys` 加 feature，**没有引入任何新的 crate**。两家都要求 clientId + clientSecret，凭据由 `build.rs` 编译期内置 |
 | 依赖取舍 | 新增 crate 的标准是**「不新增编译单元」**而不是「不新增名字」：`url` / `percent-encoding` / `form_urlencoded` / `walkdir` / `base64` / `sha2` 都已被 tauri / tao / wry / tauri-utils 拉进编译图（`cargo tree -e normal -i <crate>` 可查），所以直接用它们替掉手写的 URL 编解码、目录递归与摘要实现，代价为零。反过来，`reqwest`（hyper + tower + TLS 整套）、`git2`（libgit2 的 C 依赖）、`sysinfo` 会新增成片的编译单元，一律不引 |
@@ -82,10 +81,10 @@ Workbench 的文档按「通用 / 模块」分层：
 
 **重复的实现先收成一份再谈复用**：Rust 侧跨模块小工具（时间、截断、打码、历法换算、uid 白名单、密钥尾号）在
 `src-tauri/src/common.rs`，「发请求 → 判 200 → 解 JSON」的信封解包在 `http::request_json(_with)`；渲染层的状态文案与 tone
-映射在 `status.ts`（项目状态与两套网关的账号池各一组）、剪贴板在 `clipboard.ts`（文本统一经
+映射在 `status.ts`（项目状态与网关账号池各一组）、剪贴板在 `clipboard.ts`（文本统一经
 `window.workbench.copyText` 写 Win32 的 `CF_UNICODETEXT`，不走 `navigator.clipboard`）、界面数字与时间的格式化在 `format.ts`
-（token 千进制收短 / 千分位 / 带秒时间戳）、空态与失败态在 `EmptyState.vue`（`tone="error"`）。TBuddy 与 Qoder 两个网关页
-的账号池逻辑层共用这些（余额快照另收在 `composables/use-credit-pool.ts`），业务定义照旧独立 —— 新写类似逻辑先看这里有没有，
+（token 千进制收短 / 千分位 / 带秒时间戳）、空态与失败态在 `EmptyState.vue`（`tone="error"`）。网关账号池
+的余额快照收在 `composables/use-credit-pool.ts`，业务定义照旧独立 —— 新写类似逻辑先看这里有没有，
 别再各抄一份。
 
 ## 目录结构

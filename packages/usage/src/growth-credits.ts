@@ -36,7 +36,7 @@ export interface GrowthCreditDay {
   active: boolean
 }
 
-/** 已经按日聚合好的积分散点（Qoder 的本机领取记录走这一种） */
+/** 已经按日聚合好的积分散点 */
 export interface CreditDayPoint {
   date: string
   credit: number
@@ -103,8 +103,7 @@ export function isGrowthPerk(grant: GrowthCreditGrant): boolean {
  * - 同一天的多条相加；缺的日期补 0；窗口外的点丢掉；
  * - 负数与非有限值当成没有。
  *
- * Qoder 的福利栏直接用这一份：本机 `activity.jsonl` 只回有进账的日期，
- * 补日历与裁窗口都在这里，和 TBuddy 的 `dailyGrowthCredits` 同一条口径。
+ * 和 `dailyGrowthCredits` 同一条口径。
  */
 export function dailyCreditSeries(
   points: CreditDayPoint[],

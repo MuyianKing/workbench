@@ -51,7 +51,7 @@ async function onClaim(device: SyncDeviceInfo): Promise<void> {
       这台机器是重新安装后新生成的标识，同步仓库里还留着下面这些设备的历史。认领其中一台，把它的用量、日志与设置找回来。
     </p>
     <p class="sub">
-      网关流水与 Qoder 领取记录是脱敏副本，能恢复条数与花费估算，但密钥尾号找不回来。
+      网关流水是脱敏副本，能恢复条数与花费估算，但密钥尾号找不回来。
     </p>
     <div class="devices">
       <div v-for="device in claim.candidates.value" :key="device.id" class="device">

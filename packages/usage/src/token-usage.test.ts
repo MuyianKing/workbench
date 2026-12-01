@@ -1,6 +1,6 @@
 import type { TokenCounters, TokenDays, TokenShard } from './token-usage'
 import { describe, expect, it } from 'vitest'
-import { addCounters, axisTotal, bucketRangeOf, buildSeriesRange, cacheHitRate, combineShards, emptyCounters, flattenSources, formatCredits, formatPercent, formatTokensWan, isDateKey, maxCounters, mergeDays, monthKeyOf, normalizeProjectPath, presetLabel, projectKeyOf, projectLabelOf, pruneTokenDays, resolvePresetRange, sameShardContent, sanitizeShard, shareByModel, shareByProject, shareBySource, shareToolsOfProject, shortDayLabel, sumDays, sumRange, TOKEN_RANGE_PRESETS, totalTokens, UNKNOWN_PROJECT, weekKeyOf } from './token-usage'
+import { addCounters, bucketRangeOf, buildSeriesRange, cacheHitRate, combineShards, emptyCounters, flattenSources, formatPercent, formatTokensWan, isDateKey, maxCounters, mergeDays, monthKeyOf, normalizeProjectPath, presetLabel, projectKeyOf, projectLabelOf, pruneTokenDays, resolvePresetRange, sameShardContent, sanitizeShard, shareByModel, shareByProject, shareBySource, shareToolsOfProject, shortDayLabel, sumDays, sumRange, TOKEN_RANGE_PRESETS, totalTokens, UNKNOWN_PROJECT, weekKeyOf } from './token-usage'
 
 function counters(overrides: Partial<TokenCounters> = {}): TokenCounters {
   return { ...emptyCounters(), ...overrides }
@@ -36,46 +36,6 @@ describe('计数运算', () => {
         counters({ inputTokens: 1, outputTokens: 2, reasoningTokens: 3, cacheReadTokens: 4, cacheWriteTokens: 5, requests: 99 }),
       ),
     ).toBe(15)
-  })
-
-  it('totalTokens 不含 credits:那是另一个量纲,加进来数字就没法看了', () => {
-    expect(totalTokens(counters({ inputTokens: 1, credits: 999 }))).toBe(1)
-  })
-
-  it('credits 照常参与求和与取大,且不取整', () => {
-    expect(addCounters(counters({ credits: 0.4 }), counters({ credits: 0.35 })).credits).toBeCloseTo(
-      0.75,
-      9,
-    )
-    expect(maxCounters(counters({ credits: 0.4 }), counters({ credits: 0.35 })).credits).toBe(0.4)
-  })
-
-  it('axisTotal 按口径取数:tokens 是五类之和,credits 就是那一项', () => {
-    const value = counters({
-      inputTokens: 10,
-      outputTokens: 2,
-      cacheReadTokens: 3,
-      credits: 1.5,
-    })
-    expect(axisTotal(value, 'tokens')).toBe(15)
-    expect(axisTotal(value, 'credits')).toBe(1.5)
-    // 没有 token 的那一边是 0,而不是把另一边的数顶上来
-    expect(axisTotal(counters({ credits: 8 }), 'tokens')).toBe(0)
-    expect(axisTotal(counters({ inputTokens: 8 }), 'credits')).toBe(0)
-  })
-
-  it('formatCredits 保小数:额度是小数记账,取整会把一天的消耗抹成 0', () => {
-    expect(formatCredits(0)).toBe('0')
-    expect(formatCredits(-1)).toBe('0')
-    expect(formatCredits(NaN)).toBe('0')
-    // 1 以下留两位,1 到 100 留一位,上百取整
-    expect(formatCredits(0.078367718)).toBe('0.08')
-    expect(formatCredits(0.78379939)).toBe('0.78')
-    expect(formatCredits(6.140525885)).toBe('6.1')
-    expect(formatCredits(7)).toBe('7')
-    expect(formatCredits(82.525215542)).toBe('82.5')
-    expect(formatCredits(523.4)).toBe('523')
-    expect(formatCredits(12_345)).toBe('1.2万')
   })
 
   it('formatTokensWan 用中文数量级短写法,非法与非正数归零', () => {
@@ -136,15 +96,14 @@ describe('落盘收敛', () => {
     expect(clean.sources.zcode.days['2026-09-14']['glm-5'].inputTokens).toBe(0)
   })
 
-  it('credits 不取整,其余字段照旧取整', () => {
-    // 一条请求不到 1 个额度是常态:这里一取整,落盘再读回来就全成 0 了
+  it('旧快照里多余的 credits 字段被丢弃,其余字段照旧收敛', () => {
     const clean = sanitizeShard({
       version: 7,
-      sources: { qoder: { days: { '2026-09-13': { qfmodel: { credits: 0.78379939, requests: 2.9 } } } } },
+      sources: { zcode: { days: { '2026-09-13': { 'glm-5': { credits: 0.78379939, requests: 2.9 } } } } },
     })
 
-    const counters = clean.sources.qoder.days['2026-09-13'].qfmodel
-    expect(counters.credits).toBeCloseTo(0.78379939, 9)
+    const counters = clean.sources.zcode.days['2026-09-13']['glm-5']
+    expect(counters).not.toHaveProperty('credits')
     expect(counters.requests).toBe(2)
   })
 
@@ -182,7 +141,7 @@ describe('落盘收敛', () => {
     expect(shard.sources.zcode.projects['not-a-date']).toBeUndefined()
   })
 
-  it('v6 老分片照常读进来,那时候还没有额度,credits 落 0', () => {
+  it('v6 老分片照常读进来,token 计数不变', () => {
     const shard = sanitizeShard({
       version: 6,
       device: 'dev-1',
@@ -190,7 +149,6 @@ describe('落盘收敛', () => {
       sources: { zcode: { days: { '2026-09-13': { 'glm-5': { inputTokens: 10 } } } } },
     })
 
-    expect(shard.sources.zcode.days['2026-09-13']['glm-5'].credits).toBe(0)
     expect(shard.sources.zcode.days['2026-09-13']['glm-5'].inputTokens).toBe(10)
   })
 
@@ -345,7 +303,7 @@ describe('项目维度', () => {
       sources: {
         zcode: { days: {}, projects: makeDays([['2026-09-13', 'E:\\muyian\\Workbench', 100]]) },
         workbuddy: { days: {}, projects: makeDays([['2026-09-13', 'e:\\muyian\\workbench\\apps\\desktop', 50]]) },
-        qoder: {
+        codebuddy: {
           days: {},
           projects: makeDays([
             ['2026-09-13', 'E:\\muyian\\ui', 20],
@@ -358,14 +316,12 @@ describe('项目维度', () => {
       },
     })
 
-    const shares = shareByProject(data, '2026-09-01', '2026-09-30', 'tokens', PROJECTS)
+    const shares = shareByProject(data, '2026-09-01', '2026-09-30', PROJECTS)
     expect(shares.map(s => [s.name, s.key, s.counters.inputTokens])).toEqual([
       ['workbench', 'E:\\muyian\\Workbench', 150],
       // Workbench2 不是 Workbench 的子目录(少了分隔符),归到父项目;E:\other 不在列表里
       ['怀安', 'E:\\muyian', 27],
     ])
-    // 当前口径下没数的项目不露一行
-    expect(shareByProject(data, '2026-09-01', '2026-09-30', 'credits', PROJECTS)).toEqual([])
   })
 
   it('shareToolsOfProject 只统计这个项目,按工具分开', () => {
@@ -374,11 +330,11 @@ describe('项目维度', () => {
       sources: {
         zcode: { days: {}, projects: makeDays([['2026-09-13', 'E:\\muyian\\Workbench', 100]]) },
         workbuddy: { days: {}, projects: makeDays([['2026-09-13', 'e:\\muyian\\Workbench\\apps', 50]]) },
-        qoder: { days: {}, projects: makeDays([['2026-09-13', 'E:\\muyian\\ui', 7]]) },
+        codebuddy: { days: {}, projects: makeDays([['2026-09-13', 'E:\\muyian\\ui', 7]]) },
       },
     })
 
-    const shares = shareToolsOfProject(data, 'e:\\muyian\\workbench', '2026-09-01', '2026-09-30', 'tokens', PROJECTS)
+    const shares = shareToolsOfProject(data, 'e:\\muyian\\workbench', '2026-09-01', '2026-09-30', PROJECTS)
     expect(shares.map(s => [s.key, s.counters.inputTokens])).toEqual([
       ['zcode', 100],
       ['workbuddy', 50],
@@ -441,7 +397,7 @@ describe('跨设备合并', () => {
 
     expect(data.sources.zcode.days['2026-09-13']['glm-5'].inputTokens).toBe(7)
     // 两台机器的同一目录相加;只有模型口径的旧分片不凭空造出项目
-    expect(shareByProject(data, '2026-09-01', '2026-09-30', 'tokens', [
+    expect(shareByProject(data, '2026-09-01', '2026-09-30', [
       { path: 'E:\\muyian\\Workbench', name: 'workbench' },
     ]).map(s => [s.key, s.counters.inputTokens]))
       .toEqual([['E:\\muyian\\Workbench', 1400]])
@@ -612,29 +568,24 @@ describe('周期与聚合', () => {
       },
     })
 
-    const shares = shareBySource(data, '2026-09-01', '2026-09-30', 'tokens')
+    const shares = shareBySource(data, '2026-09-01', '2026-09-30')
     expect(shares.map(share => share.key)).toEqual(['claude', 'zcode'])
     expect(shares[0].counters.inputTokens).toBe(30)
     expect(shares[1].counters.outputTokens).toBe(2)
   })
 
-  it('shareBySource 按口径分家:Qoder 只在 credits 里,别的工具只在 tokens 里', () => {
+  it('shareBySource 只列真有 token 的工具:请求次数一堆但 token 全是 0 的不出现', () => {
     const data = sanitizeShard({
       version: 7,
       sources: {
         zcode: { days: { '2026-09-13': { 'glm-5': { inputTokens: 10 } } } },
-        // Qoder 只有额度:请求次数一堆、token 全是 0 —— 它不该出现在 tokens 那张榜上
-        qoder: { days: { '2026-09-13': { qfmodel: { credits: 8.5, requests: 20 } } } },
+        empty: { days: { '2026-09-13': { tool: { requests: 20 } } } },
       },
     })
 
-    expect(shareBySource(data, '2026-09-01', '2026-09-30', 'tokens').map(s => s.key)).toEqual([
+    expect(shareBySource(data, '2026-09-01', '2026-09-30').map(s => s.key)).toEqual([
       'zcode',
     ])
-
-    const credits = shareBySource(data, '2026-09-01', '2026-09-30', 'credits')
-    expect(credits.map(s => s.key)).toEqual(['qoder'])
-    expect(credits[0].counters.credits).toBe(8.5)
   })
 })
 
@@ -709,7 +660,7 @@ describe('落盘判据', () => {
     expect(sameShardContent(base, { ...base, version: 3 })).toBe(false)
     expect(sameShardContent(base, { ...base, device: 'd2' })).toBe(false)
     expect(
-      sameShardContent(base, { version: 7, device: 'd1', sources: { zcode: { days: {} }, qoder: { days: {} } } }),
+      sameShardContent(base, { version: 7, device: 'd1', sources: { zcode: { days: {} }, codebuddy: { days: {} } } }),
     ).toBe(false)
   })
 
