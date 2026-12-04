@@ -18,6 +18,8 @@ apps/desktop/            桌面应用（自包含：渲染层 + Rust + 随包资
   src/fs_util.rs         文件底座：路径守卫（is_plain_segment）与原子写 —— 注解见 modules/ipc-and-state.md
   src/paths.rs           数据目录与指针（安装版与旧 Electron 版同一位置，开发版另用 Workbench-dev）
   src/system.rs          端口检测（GetExtendedTcpTable）、资源管理器、ShellExecute
+  src/env.rs             环境页：运行时 / MySQL / Redis 探测、服务路径缓存、脱离应用起进程
+                         —— 注解见 modules/environment.md
   src/nvm.rs             nvm 只读探测 —— 注解见 modules/projects.md
   src/nrm.rs             nrm 探测与镜像源切换 —— 注解见 modules/projects.md
   src/token.rs           用量数据源聚合 —— 注解见 modules/sync-and-auth.md
@@ -100,7 +102,7 @@ apps/desktop/            桌面应用（自包含：渲染层 + Rust + 随包资
                          生成、`contract:check` 拦漂移），`@/types` 照旧一站式取类型
   persisted-data.ts      数据文件的收敛编排 + theme.json ↔ 数据文件的分流桥接
 
-packages/                按域拆出的 19 个 @workbench/* 包（TS 源码直出、各自带 vitest；
+packages/                按域拆出的 20 个 @workbench/* 包（TS 源码直出、各自带 vitest；
                          包之间与应用都只按包名走各自的 index.ts 桶导入）：
   core/                  平台原语：Result 与 ok/fail、base64 与 delay、端口与项目路径、dev-port、扫描
                          （scanner，fs 注入）、命令与快捷启动的收敛、图标缓存、残留进程判定、
@@ -146,6 +148,8 @@ packages/                按域拆出的 19 个 @workbench/* 包（TS 源码直�
   etf/                   ETF 资金流的纯逻辑：23 只宽基名单、沪深交易所 / 天天基金三个源的
                           解析、增量缓存的收敛与合并（含跨机 `mergeEtfCacheInto`）、五年回填规划、
                           净买卖计算（含折算置零）与窗口聚合（见 modules/etf.md）
+  environment/           环境页的纯逻辑：MySQL / Redis 启动与停止命令构造、运行时长 / 连接数展示
+                          （见 modules/environment.md）
 
 apps/desktop/scripts/    make-icons.mjs（程序化生成应用图标与托盘图标）、
                          vendor-pi.mjs（Pi 随包内置与瘦身）、

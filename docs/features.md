@@ -33,12 +33,13 @@
 - 当前页只是 store 里的一个 id（取值登记在 `packages/appearance/src/views.ts`），**不引入 Vue Router**：换页就是换这个值，
   `App.vue` 用 `<KeepAlive><component :is>` 渲染，滚动位置不丢；当前页随数据文件落盘，重启回到上次那一页。新增一页 = 登记
   id + 挂组件两处。
-- 当前十三页：**首页**（可自由布局的卡片画布）、**项目**（项目卡网格 + 分组筛选工具条）、**工作**（工作日志时间轴）、
+- 当前十五页：**首页**（可自由布局的卡片画布）、**项目**（项目卡网格 + 分组 / 类型筛选工具条）、**工作**（工作日志时间轴）、
   **笔记**（左目录树 + 右 markdown 编辑器）、**技能**（见[「技能」](modules/skills.md)）、**知识库**（见
-  [「知识库（kb）」](modules/kb.md)）、**AI 助手**（见[「AI 助手（ai）」](modules/ai.md)）、**密码**（见
-  [「密码保险库」](modules/vault.md)）、**样式**（见[「样式」](modules/styles.md)）、**视频**（见[「视频」](modules/video.md)）、
-  **邮箱**（见[「邮箱」](modules/mail.md)）、**禅道**（顶栏右侧那颗图标用系统浏览器打开的站点 + 后台检查与通知，见
-  [「禅道」](modules/zentao.md)）与**ETF**（见[「ETF 资金流」](modules/etf.md)）。布局编辑态由顶栏「编辑布局」进入，欢迎语
+  [「知识库（kb）」](modules/kb.md)）、**AI 助手**（见[「AI 助手（ai）」](modules/ai.md)）、**TBuddy**（见[「网关」](modules/gateway.md)）、
+  **密码**（见[「密码保险库」](modules/vault.md)）、**样式**（见[「样式」](modules/styles.md)）、**视频**（见[「视频」](modules/video.md)）、
+  **邮箱**（见[「邮箱」](modules/mail.md)）、**ETF**（见[「ETF 资金流」](modules/etf.md)）、**Git**（见
+  [「Git 页」](modules/git-client.md)）与**环境**（见[「环境配置」](modules/environment.md)）。**禅道不是页签**：入口是顶栏右侧
+  那颗图标，用系统浏览器打开配置部署根下的站点（见[「禅道」](modules/zentao.md)）。布局编辑态由顶栏「编辑布局」进入，欢迎语
   那一行原地换成操作条，行高不变、画布不跳。那行提示**不换行**，窄窗口下让位给右侧按钮而不把顶栏顶宽：`.app` 与 `.topbar`
   的列定义带 `minmax(0, 1fr)`、`.header` 与提示自己带 `min-width: 0` + `overflow: hidden` + 省略号 —— 少一环窗口一窄顶栏
   就横向溢出，右侧按钮被推出点不着。
@@ -64,7 +65,7 @@
   **关掉只是收起来不是删掉**（当前页被关时退到第一页可见的，主动切页照旧，见 stores/nav.ts）。这两项住 `theme.json` 跟外观
   同步走；「上次停在哪一页」的 `activeView` 留数据文件（机器状态，不是配置）。
   **默认顺序按正式版**（数据文件没有 `viewOrder` 时取 `VIEW_IDS`：首页 / 工作 / Git / TBuddy / 邮箱 / 项目 /
-  AI 助手 / 笔记 / 知识库 / 技能 / 密码 / 视频 / 样式 / ETF），新加的页追加到末尾。
+  AI 助手 / 笔记 / 知识库 / 技能 / 密码 / 视频 / 样式 / ETF / 环境），新加的页追加到末尾。
 - **整条导航栏可以收起来**（顶栏右上角折叠按钮，`navHidden`）：收起后内容列占满整行，换页入口在那颗按钮上。收起**不是卸载**：
   导航栏常驻挂载，`is-hidden` 一组过渡把宽、边距与边框收到 0（0.2s，`visibility` 拖到动画走完才生效）；它也住 `theme.json`
   跟外观同步走。
@@ -103,7 +104,7 @@
 - 「关于」里的版本号取自 `tauri.conf.json` 编译期内嵌的那一份（`app_version` 命令），界面上不写死。
 - **上次看的那一档会被记住**：项目页排序方式、工作页顶栏那一排（含「待办」）与维度、笔记树**摊开的那几层**。它们是「你习惯
   怎么看」，住数据文件、**不进 theme.json**（那份会整份同步到别的机器，而「上一眼在看什么」换台机器不成立，与 `activeView`
-  同口径，见 [constraints/ipc-and-state.md](modules/ipc-and-state.md)）。刻意**不记**：项目页分组筛选（临时的镜片）。目录树
+  同口径，见 [constraints/ipc-and-state.md](modules/ipc-and-state.md)）。刻意**不记**：项目页分组筛选、类型筛选（临时的镜片）。目录树
   展开态**换笔记本时清空**。
 - 主题：跟随系统 / 亮色 / 暗色（默认暗色）。主题色：交互态用的颜色，内置几档预置也可自选，留空是中性灰；只影响交互态，
   运行状态色与终端不变。
@@ -189,13 +190,15 @@
 - **手写 CSS，不用原子化 CSS**：颜色、间距、圆角、字号与动效缓动一律取
   [tokens.css](../apps/desktop/src/renderer/src/styles/tokens.css) 的
   `--bg-* --ink-* --st-* --sp-* --r-* --fs-* --ease-*`；暗色只在 `:root[data-theme='dark']` 覆盖令牌。界面主体灰度，彩色只
-  表达运行状态（`--st-run` / `--st-ok` / `--st-fail`）与项目标识色；用户配的主题色只管交互态、首页活跃度图的色阶与网关用量页
+  表达运行状态（`--st-run` / `--st-ok` / `--st-fail`）、项目标识色与环境页五个环境的身份色（见
+  [environment.md](modules/environment.md)）；用户配的主题色只管交互态、首页活跃度图的色阶与网关用量页
   那张柱状图（口径在 [accent-color.ts](../packages/appearance/src/accent-color.ts) 的文件头，别扩到别处）；终端面板始终深色
   （`--term-*`）。
-- **界面上只有两处彩色例外**（不许扩到别处、也不许拿它给整片上色）：① 邮箱附件片左首那枚类型图标按文件类型着色，色阶口径
+- **界面上只有三处彩色例外**（不许扩到别处、也不许拿它给整片上色）：① 邮箱附件片左首那枚类型图标按文件类型着色，色阶口径
   只在 [parse.ts](../packages/mail/src/parse.ts) 的 `attachmentTint`；② 邮箱清单行的发件人首字头像按展示名稳定散到 8 档柔和色
   （调色板只在 [MailListRow.vue](../apps/desktop/src/renderer/src/components/MailListRow.vue)，同一发件人恒色），只上这一枚
-  圆片。两处完整实现见 [mail.md](modules/mail.md)。
+  圆片；③ 环境页 Node / Java / Python / MySQL / Redis 各自的身份色，只上图标、版本标签、卡片上沿与左上角淡色晕，
+  运行状态仍取 `--st-*`（口径见 [environment.md](modules/environment.md)）。前两处完整实现见 [mail.md](modules/mail.md)。
 - **项目标识色**（[project-color.ts](../packages/core/src/project-color.ts)）：预设色存名字不存色值，自定义色 `#rrggbb` 一律经
   `sanitizeProjectColor()` 收敛；颜色怎么分配只在那一个文件里定义。项目标签统一走
   [ProjectTag.vue](../apps/desktop/src/renderer/src/components/ProjectTag.vue)（`el-tag` + `effect="dark"`），别自绘浅底同色字

@@ -34,6 +34,41 @@ export interface DeviceShardsDeleted {
   paths: string[]
 }
 
+export interface EnvRuntime {
+  id: string
+  name: string
+  version?: string | null
+  executable?: string | null
+  source?: string | null
+  tool?: string | null
+  toolLabel?: string | null
+  tag?: string | null
+  arch: string
+  note?: string | null
+}
+
+export interface EnvService {
+  id: string
+  name: string
+  port: number
+  state: string
+  pid?: number | null
+  version?: string | null
+  executable?: string | null
+  configPath?: string | null
+  dataDir?: string | null
+  workDir?: string | null
+  uptimeSecs?: number | null
+  connections?: number | null
+  note?: string | null
+}
+
+export interface EnvSnapshot {
+  runtimes: EnvRuntime[]
+  services: EnvService[]
+  scannedAt: number
+}
+
 export interface ImageMigrationResult {
   moved: number
   rewritten: number

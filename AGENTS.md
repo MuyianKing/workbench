@@ -27,7 +27,7 @@
 ## 1. 项目边界
 
 - 定位：Windows 桌面应用（Tauri 2 + WebView2），一个窗口里管项目、记工作、写笔记、看 AI 用量；pnpm workspace monorepo
-  （应用在 `apps/desktop/`，纯逻辑按域拆在 `packages/` 的 19 个 `@workbench/*` 包，见第 2 节），`Cargo.lock` 要提交；
+  （应用在 `apps/desktop/`，纯逻辑按域拆在 `packages/` 的 20 个 `@workbench/*` 包，见第 2 节），`Cargo.lock` 要提交；
   例外：`apps/desktop/scripts/vendor-pi.mjs` 内部装 Pi 仍走 `npm install`（`apps/desktop/resources/pi/` 要整树打进安装包，
   不能用符号链接布局）。
 - 引新前端依赖先看它会不会在**运行时**去取外面的资源（Vditor 就是这类：资源按 `options.cdn` 取，默认指 unpkg）—— 这类要么把资源
@@ -70,7 +70,7 @@
 
 - 总览：monorepo。桌面应用自包含在 `apps/desktop/` —— Rust 在 `src-tauri/src/`、渲染层在 `src/renderer/src/`（组件 `components/`、
   store `stores/`、交互骨架 `composables/`、适配层 `workbench/`、设计令牌与全局样式 `styles/`）、随包资源 `resources/`、构建脚本 `scripts/`；
-  跨页面复用的类型 / 契约 / 纯逻辑按域拆在 `packages/` 的 19 个 `@workbench/*` 包里（`core` 是平台原语，其余按业务域；
+  跨页面复用的类型 / 契约 / 纯逻辑按域拆在 `packages/` 的 20 个 `@workbench/*` 包里（`core` 是平台原语，其余按业务域；
   逐包逐文件分工见 [directory.md](docs/directory.md)）。
 - **渲染层有八个 HTML 入口**（`src/renderer/` 下 `vite.config.ts` 的 `rollupOptions.input`；
   清单见 [directory.md](docs/directory.md)）：
@@ -103,8 +103,8 @@
 ## 4. UI 与样式
 
 **红线（跨模块，动到就要看）**：手写 CSS、不用原子化 CSS，颜色 / 间距 / 圆角 / 字号 / 缓动一律取
-[tokens.css](apps/desktop/src/renderer/src/styles/tokens.css) 的令牌；界面主体灰度，彩色只表达运行状态与
-项目标识色，主题色只管交互态与那两张图，终端始终深色；组件样式写 `<style scoped>`，跨页共用的外壳
+[tokens.css](apps/desktop/src/renderer/src/styles/tokens.css) 的令牌；界面主体灰度，彩色只表达运行状态、
+项目标识色与环境页五个环境的身份色（见 [environment.md](docs/modules/environment.md)），主题色只管交互态与那两张图，终端始终深色；组件样式写 `<style scoped>`，跨页共用的外壳
 （`.panel` / `.facts` / `.filter` / `.sort` 等）写进 [global.css](apps/desktop/src/renderer/src/styles/global.css)。
 界面不写教学式说明（原理与自我声明归文档，只留影响当下操作的文案）。
 Element Plus **按需引入**：不要写回 `app.use(ElementPlus)` / 引整包 css，插件管不到的
@@ -150,6 +150,7 @@ asset 协议、读取权限在 Rust 侧按单个文件授予）、**通道一律
 | 网速球（自由摆放 / 贴边收起 / 网卡计数取样）                                                        | [float-ball](docs/modules/float-ball.md)       |
 | ETF 资金流（份额 / 净值 / 净申赎 / 五年回填）                                                       | [etf](docs/modules/etf.md)                     |
 | Git 页（只读浏览本地仓库 / 提交历史 / 文件历史 / 两个提交的差异）                                   | [git-client](docs/modules/git-client.md)       |
+| 环境配置（运行时只读 / MySQL、Redis 启停 / 端口与进程判定）                                         | [environment](docs/modules/environment.md)     |
 | 语音识别（全局热键 / waveIn 采集 / 腾讯云 ASR WebSocket / 写剪贴板）                                    | [asr](docs/modules/asr.md)                     |
 
 

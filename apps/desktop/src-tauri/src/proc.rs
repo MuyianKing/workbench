@@ -111,6 +111,33 @@ pub fn run(program: &str, args: &[String], timeout: Duration) -> std::io::Result
     collect(shell_command(program, args), timeout)
 }
 
+/// 起一个**不等它结束**的进程：环境页启动 MySQL / Redis 这类常驻服务用。
+///
+/// 与 `run` / `run_direct` 的区别只有两条：不接管 stdout / stderr（服务自己写日志文件），
+/// 也不等退出 —— 服务活多久由它自己决定，应用退出也不收回（这是「一键启动」的语义）。
+/// 进程句柄丢掉即可，Windows 不会因为父进程退出就把子进程带走。
+///
+/// 仍然带 `CREATE_NO_WINDOW`：GUI 应用起控制台程序时不能闪出一块黑窗。
+pub fn spawn_detached(
+    program: &str,
+    args: &[String],
+    cwd: Option<&std::path::Path>,
+) -> Result<u32, String> {
+    let mut cmd = Command::new(program);
+    cmd.args(args);
+    if let Some(dir) = cwd {
+        cmd.current_dir(dir);
+    }
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    cmd.creation_flags(CREATE_NO_WINDOW);
+
+    let child = cmd.spawn().map_err(|err| format!("启动失败：{err}"))?;
+    Ok(child.id())
+}
+
 /// 与 `run_direct` 同一条路，但输出按字节收（见 `OutcomeBytes`）。
 pub fn run_direct_bytes(
     program: &str,

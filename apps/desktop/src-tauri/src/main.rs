@@ -22,6 +22,7 @@ mod common;
 mod credentials;
 mod design;
 mod encoding;
+mod env;
 mod error_log;
 mod etf;
 mod fs_util;
@@ -576,6 +577,7 @@ fn main() {
         .manage(md_window::MdWindows::default())
         .manage(zentao::ZentaoState::default())
         .manage(zentao::ZentaoWatch::default())
+        .manage(env::EnvState::default())
         .invoke_handler(tauri::generate_handler![
             commands::data_load,
             commands::data_save,
@@ -744,6 +746,9 @@ fn main() {
             commands::open_external,
             commands::open_in_vscode,
             commands::probe_version,
+            env::env_scan,
+            env::env_set_service_executable,
+            env::env_spawn_detached,
             commands::spawn_session,
             commands::session_write,
             commands::frontend_error,

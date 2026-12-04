@@ -208,6 +208,9 @@ importers:
       '@workbench/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@workbench/environment':
+        specifier: workspace:*
+        version: link:../../packages/environment
       '@workbench/etf':
         specifier: workspace:*
         version: link:../../packages/etf
@@ -347,6 +350,12 @@ importers:
       '@types/markdown-it':
         specifier: ^14.2.0
         version: 14.2.0
+      vitest:
+        specifier: ^5.1.0
+        version: 5.1.0(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1))
+
+  packages/environment:
+    devDependencies:
       vitest:
         specifier: ^5.1.0
         version: 5.1.0(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1))

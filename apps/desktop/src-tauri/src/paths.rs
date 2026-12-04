@@ -41,6 +41,9 @@ pub const BALL_FILE: &str = "ball.json";
 /// 独立 Markdown 编辑窗口的本机偏好（见 md_window.rs）：目前只有明暗。
 /// 与悬浮球同一待遇 —— 那扇窗不装 store、也不写 theme.json，偏好单独存一份
 pub const MARKDOWN_WINDOW_FILE: &str = "markdown-window.json";
+/// 环境页的服务路径缓存（见 env.rs）：MySQL / Redis 可执行文件装在哪。
+/// 只是一份「下次还能启动」的定位缓存，可以随时删掉重扫；不进同步仓库
+pub const ENV_FILE: &str = "environment.json";
 /// 崩溃日志（见 panic_log.rs）：release 档 panic 直接中止进程，那一下的证据只留在这里
 const PANIC_LOG_FILE: &str = "panic.log";
 /// 挂起日志（见 hang_watch.rs）：主线程停泵消息时的现场证据
@@ -149,6 +152,10 @@ pub fn work_log_file() -> PathBuf {
 
 pub fn ai_news_file() -> PathBuf {
     data_dir().join(AI_NEWS_FILE)
+}
+
+pub fn environment_file() -> PathBuf {
+    data_dir().join(ENV_FILE)
 }
 
 pub fn etf_file() -> PathBuf {

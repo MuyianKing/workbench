@@ -1,4 +1,4 @@
-import type { InstallableGlobalTool, InstallablePackageManager, NrmStatus, NvmStatus, PackageManagerStatus } from '@/types'
+import type { EnvService, EnvSnapshot, InstallableGlobalTool, InstallablePackageManager, NrmStatus, NvmStatus, PackageManagerStatus } from '@/types'
 import { defineStore } from 'pinia'
 /**
  * 本机环境：包管理器、Node 版本（nvm）、npm 镜像（nrm），以及数据目录的位置。
@@ -6,9 +6,13 @@ import { defineStore } from 'pinia'
  * 这几项的共同点是**探测出来的**而不是用户配的：它们由 Rust 侧扫目录 / 起 `--version`
  * 得到，界面只负责展示与触发刷新。安装类动作（npm 全局装包管理器 / nrm）也在这里，
  * 因为它们都要开系统终端、都要把最后一行输出顶在系统状态卡片上。
+ *
+ * 环境页那组（运行时快照 + MySQL / Redis 启停）也在这一份 store 里：它们同样描述本机环境，
+ * 只是多了「动作态」—— 启动 / 停止期间 `envAction` 标住是哪一个服务，卡片据此画加载态。
  */
 import { ref } from 'vue'
 import { notifyError, notifySuccess } from '@/notify'
+import { startEnvironmentService, stopEnvironmentService } from '@/workbench/env'
 import { SYSTEM_PM_TERMINAL, useTerminalStore } from './terminal'
 
 export const useEnvironmentStore = defineStore('environment', () => {
@@ -25,6 +29,14 @@ export const useEnvironmentStore = defineStore('environment', () => {
   const nrm = ref<NrmStatus | null>(null)
   /** 正在切换的镜像名，null 表示空闲 */
   const nrmSwitching = ref<string | null>(null)
+  /** 环境页快照：运行时 + 两个本地服务；null = 还没扫过 */
+  const envSnapshot = ref<EnvSnapshot | null>(null)
+  /** 环境页首次 / 手动重扫进行中 */
+  const envScanning = ref(false)
+  /** 环境页的失败原因（首次扫描失败时页面要如实说，不伪装成空环境） */
+  const envError = ref('')
+  /** 正在启停的服务；卡片据此画「启动中 / 停止中」并禁按钮 */
+  const envAction = ref<{ id: EnvService['id'], kind: 'starting' | 'stopping' } | null>(null)
   /**
    * 首屏那轮探测还在不在跑：三项都要起子进程 / 扫目录，几百毫秒到几秒才回来，
    * 期间「null」的意思是「还没问到」而不是「没装」—— 界面靠它把两种情况分开。
@@ -72,6 +84,115 @@ export const useEnvironmentStore = defineStore('environment', () => {
     void Promise.allSettled([refreshPackageManagers(), refreshNvm(), refreshNrm()]).then(() => {
       probing.value = false
     })
+  }
+
+  /**
+   * 环境页扫描。进页面时调一次；30 秒内重复进页面不重扫（每次扫描都要起五条探测线程，
+   * 刚看完又点回来没必要再跑一遍），手动刷新按钮传 true。
+   */
+  async function scanEnv(force = false): Promise<boolean> {
+    if (envScanning.value)
+      return false
+    if (!force && envSnapshot.value && Date.now() - envSnapshot.value.scannedAt < 30_000)
+      return true
+
+    envScanning.value = true
+    try {
+      const result = await window.workbench.scanEnvironment()
+      if (result.ok && result.data) {
+        envSnapshot.value = result.data
+        envError.value = ''
+        return true
+      }
+      envError.value = result.error ?? '检测本机环境失败'
+      return false
+    }
+    finally {
+      envScanning.value = false
+    }
+  }
+
+  function serviceOf(id: string): EnvService | null {
+    return envSnapshot.value?.services.find(service => service.id === id) ?? null
+  }
+
+  /** 启动一个本地服务：适配层等端口通了才回快照，期间卡片显示「启动中」 */
+  async function startService(id: string): Promise<boolean> {
+    if (envAction.value)
+      return false
+    const service = serviceOf(id)
+    if (!service)
+      return false
+
+    envAction.value = { id, kind: 'starting' }
+    try {
+      const result = await startEnvironmentService(service)
+      if (result.ok && result.data) {
+        envSnapshot.value = result.data
+        envError.value = ''
+      }
+      if (!result.ok) {
+        notifyError(result.error ?? `启动 ${service.name} 失败`)
+        return false
+      }
+      notifySuccess(`${service.name} 已启动`)
+      return true
+    }
+    finally {
+      envAction.value = null
+    }
+  }
+
+  /** 停止一个本地服务：先走服务自己的 CLI，失败再按端口结束进程树；端口空出来才算成功 */
+  async function stopService(id: string): Promise<boolean> {
+    if (envAction.value)
+      return false
+    const service = serviceOf(id)
+    if (!service)
+      return false
+
+    envAction.value = { id, kind: 'stopping' }
+    try {
+      const result = await stopEnvironmentService(service)
+      if (result.ok && result.data) {
+        envSnapshot.value = result.data
+        envError.value = ''
+      }
+      if (!result.ok) {
+        notifyError(result.error ?? `停止 ${service.name} 失败`)
+        return false
+      }
+      notifySuccess(`${service.name} 已停止`)
+      return true
+    }
+    finally {
+      envAction.value = null
+    }
+  }
+
+  /**
+   * 自动探测不到时手动挑程序。选中路径交给 Rust 校验（必须是对应的 mysqld.exe /
+   * redis-server.exe），存进本机缓存后直接返回重扫结果。
+   */
+  async function chooseServiceExecutable(id: string): Promise<boolean> {
+    const service = serviceOf(id)
+    if (!service)
+      return false
+    const path = await window.workbench.pickFile(`选择 ${service.name} 程序`, [
+      { name: '可执行文件', extensions: ['exe'] },
+    ])
+    if (!path)
+      return false
+
+    const result = await window.workbench.setEnvironmentServiceExecutable(id, path)
+    if (result.ok && result.data) {
+      envSnapshot.value = result.data
+      envError.value = ''
+      notifySuccess(`已指定 ${service.name} 程序`)
+      return true
+    }
+    notifyError(result.error ?? `指定 ${service.name} 程序失败`)
+    return false
   }
 
   async function loadDataDir(): Promise<void> {
@@ -215,12 +336,20 @@ export const useEnvironmentStore = defineStore('environment', () => {
     nvm,
     nrm,
     nrmSwitching,
+    envSnapshot,
+    envScanning,
+    envError,
+    envAction,
     probing,
     dataDir,
     refreshPackageManagers,
     refreshNvm,
     refreshNrm,
     refreshAll,
+    scanEnv,
+    startService,
+    stopService,
+    chooseServiceExecutable,
     loadDataDir,
     installedNodeVersion,
     installGlobalTool,

@@ -10,6 +10,7 @@ import AiView from '@/components/AiView.vue'
 import AppHeader from '@/components/AppHeader.vue'
 import CommandDialog from '@/components/CommandDialog.vue'
 import DeviceClaimDialog from '@/components/DeviceClaimDialog.vue'
+import EnvView from '@/components/env/EnvView.vue'
 import EtfView from '@/components/etf/EtfView.vue'
 import GatewayView from '@/components/gateway/GatewayView.vue'
 import GitView from '@/components/git/GitView.vue'
@@ -75,6 +76,7 @@ const VIEWS: Record<ViewId, Component> = {
   video: VideoView,
   etf: EtfView,
   git: GitView,
+  env: EnvView,
 }
 
 const currentView = computed(() => VIEWS[nav.activeView])

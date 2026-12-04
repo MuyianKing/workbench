@@ -103,8 +103,73 @@ fn find_pid_by_port(port: u16) -> Result<Option<u32>, String> {
     }
 }
 
+/// 某个监听端口上的已建立连接数（环境页「连接」那一格）。
+///
+/// 与 `find_pid_by_port` 读同一张 Win32 TCP 表，只是换 `TCP_TABLE_OWNER_PID_ALL` 并只数
+/// `ESTABLISHED`：不连数据库、不要账号密码，MYSQL / Redis 都通用。读表失败返回 Err，
+/// 由调用方决定是留空还是当 0 —— 别把「没问到」画成 0 条连接。
+pub fn established_connections(port: u16) -> Result<u32, String> {
+    use windows_sys::Win32::NetworkManagement::IpHelper::{
+        GetExtendedTcpTable, MIB_TCP_STATE_ESTAB, MIB_TCPTABLE_OWNER_PID, TCP_TABLE_OWNER_PID_ALL,
+    };
+    use windows_sys::Win32::Networking::WinSock::AF_INET;
+
+    let mut size: u32 = 0;
+    unsafe {
+        GetExtendedTcpTable(
+            std::ptr::null_mut(),
+            &mut size,
+            0,
+            AF_INET as u32,
+            TCP_TABLE_OWNER_PID_ALL,
+            0,
+        );
+    }
+    if size == 0 {
+        return Err("读取 TCP 连接表失败：缓冲区大小为 0".into());
+    }
+
+    let mut buffer = vec![0u32; (size as usize).div_ceil(4)];
+    let mut size = (buffer.len() * 4) as u32;
+    let status = unsafe {
+        GetExtendedTcpTable(
+            buffer.as_mut_ptr().cast(),
+            &mut size,
+            0,
+            AF_INET as u32,
+            TCP_TABLE_OWNER_PID_ALL,
+            0,
+        )
+    };
+    if status != 0 {
+        return Err(format!("读取 TCP 连接表失败（Win32 错误码 {status}）"));
+    }
+
+    unsafe {
+        let table = buffer.as_ptr() as *const MIB_TCPTABLE_OWNER_PID;
+        let count = (*table).dwNumEntries as usize;
+        let rows = std::slice::from_raw_parts((*table).table.as_ptr(), count);
+        Ok(rows
+            .iter()
+            .filter(|row| {
+                u16::from_be(row.dwLocalPort as u16) == port
+                    && row.dwState == MIB_TCP_STATE_ESTAB as u32
+            })
+            .count() as u32)
+    }
+}
+
 /// 进程的映像文件名（不带目录）。用完即关句柄，不给 GDI / 内核句柄留下泄漏。
 fn process_name_of(pid: u32) -> Option<String> {
+    process_image_path(pid)?
+        .rsplit(['\\', '/'])
+        .next()
+        .map(str::to_string)
+}
+
+/// 进程的完整映像路径。环境页用它回答「3306 上那个 mysqld 装在哪」，
+/// 再把路径缓存起来供下次启动用 —— 拿不到就返回 None，调用方按「已运行但认不出程序」处理。
+pub fn process_image_path(pid: u32) -> Option<String> {
     use windows_sys::Win32::Foundation::CloseHandle;
     use windows_sys::Win32::System::Threading::{
         OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
@@ -124,8 +189,7 @@ fn process_name_of(pid: u32) -> Option<String> {
         return None;
     }
 
-    let path = String::from_utf16_lossy(&buffer[..len as usize]);
-    path.rsplit(['\\', '/']).next().map(str::to_string)
+    Some(String::from_utf16_lossy(&buffer[..len as usize]))
 }
 
 /// 端口检测：port / inUse / pid? / processName?

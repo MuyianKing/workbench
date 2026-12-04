@@ -28,6 +28,7 @@ import { openDialog, saveDialog, syncSystemIntegration, systemApi } from './api-
 import * as auth from './auth'
 import { guard, hasTauri, invoke, listen } from './bridge'
 import * as design from './design'
+import { environmentApi } from './env'
 import { emit } from './events'
 import * as events from './events'
 import { gatewayApi } from './gateway'
@@ -284,6 +285,7 @@ const implementedApi = {
   ...videoWindowApi,
   ...markdownWindowApi,
   ...backgroundApi,
+  ...environmentApi,
   ...systemApi,
   ...eventsApi,
 }

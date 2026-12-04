@@ -5,6 +5,7 @@
 
 import type { Result } from '@workbench/core'
 import type {
+  EnvSnapshot,
   InstallablePackageManager,
   NodeCheckResult,
   NrmStatus,
@@ -39,6 +40,12 @@ export interface EnvironmentChannel {
 
   /** 换一个 npm 镜像源（nrm use <name>）；返回切换后重新探测的结果 */
   useNrmRegistry: (name: string) => Promise<Result<NrmStatus>>
+
+  /** 环境页：扫一遍运行时与两个本地服务（只读本机，不发网络请求） */
+  scanEnvironment: () => Promise<Result<EnvSnapshot>>
+
+  /** 手动指定某个服务的可执行文件（自动探测不到时的兜底），返回重扫后的快照 */
+  setEnvironmentServiceExecutable: (id: string, path: string) => Promise<Result<EnvSnapshot>>
 
   /** 包管理器安装过程中的输出，一行一行推过来 */
   onPmInstallLog: (fn: (e: PmInstallLogEvent) => void) => () => void
