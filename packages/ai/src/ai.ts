@@ -1148,6 +1148,12 @@ export interface AiLogLine {
   /** 工具**写下**的文件（相对知识库根）：只有 write / edit 会带，用来汇总「这些条目是新的」 */
   path?: string
   /**
+   * 模型报告的**最终产物**绝对路径：只有 `report_artifact` 工具调用会带。
+   * 与 `path`（过程中的 write/edit 文件）分开存 —— 产物是给用户点开的结果，
+   * 过程文件（生成用的临时脚本）不该混进结果区。
+   */
+  artifact?: string
+  /**
    * 鼠标停在那一行上才显示的补充：**给排障留的原文**，不该在正文里占地方。
    * 现在只有「这一轮跑的是什么」那条在用（完整命令行，见 stores/ai.ts）。
    */
@@ -1201,6 +1207,17 @@ function toolPath(args: unknown): string {
   return ''
 }
 
+/**
+ * report_artifact 的参数：产物路径。扩展保证传进来的是绝对路径（见 web-search/index.ts），
+ * 这里只做一层收敛 —— 认 `path` 字段、去空白；历史里老形状若带了别的键也不瞎猜。
+ */
+function artifactPath(args: unknown): string {
+  if (!args || typeof args !== 'object')
+    return ''
+  const value = (args as Record<string, unknown>).path
+  return typeof value === 'string' && value.trim() ? value.trim() : ''
+}
+
 function toolVerb(name: string): { verb: string, writes: boolean } {
   switch (name) {
     case 'write':
@@ -1218,6 +1235,9 @@ function toolVerb(name: string): { verb: string, writes: boolean } {
       return { verb: '调用', writes: false }
   }
 }
+
+/** 模型报告最终产物的工具名（随包扩展 web-search/index.ts 注册的第三个工具） */
+export const AI_ARTIFACT_TOOL = 'report_artifact'
 
 const SHELL_TOOLS = new Set(['bash', 'powershell'])
 
@@ -1362,6 +1382,12 @@ export function sessionMessagesToLines(messages: unknown): AiLogLine[] {
       if (type !== 'toolCall')
         continue
       const name = str(part.name) || '工具'
+      // 与实时那条（parsePiEvent）同一口径：report_artifact 单独收进 artifact
+      if (name === AI_ARTIFACT_TOOL) {
+        const artifact = artifactPath(part.arguments)
+        lines.push(artifact ? { kind: 'tool', text: `产物 ${artifact}`, artifact } : { kind: 'tool', text: '报告产物' })
+        continue
+      }
       lines.push({ kind: 'tool', text: toolLineText(name, part.arguments) })
     }
   }
@@ -1442,6 +1468,11 @@ export function parsePiEvent(rawLine: string): AiLogLine | null {
     }
     case 'tool_execution_start': {
       const name = str(event.toolName) || '工具'
+      // report_artifact 是模型报告的最终产物：单独收进 artifact，不混进过程文件的 path
+      if (name === AI_ARTIFACT_TOOL) {
+        const artifact = artifactPath(event.args)
+        return artifact ? { kind: 'tool', text: `产物 ${artifact}`, artifact } : { kind: 'tool', text: '报告产物' }
+      }
       const { writes } = toolVerb(name)
       const path = toolPath(event.args)
       const text = toolLineText(name, event.args)
@@ -1757,6 +1788,20 @@ export function writtenEntries(lines: AiLogLine[]): string[] {
   for (const line of lines) {
     if (line.path)
       seen.add(line.path)
+  }
+  return [...seen].sort((a, b) => a.localeCompare(b))
+}
+
+/**
+ * 这个会话最终产出的文件（去重、按路径排）：模型用 report_artifact 报告的那些。
+ * 界面在结果区把它列成可点开的「产物」一行 —— 与 writtenEntries（过程里 write/edit 的
+ * 临时文件）分开，别把生成用的脚本当成结果给用户。
+ */
+export function artifactEntries(lines: AiLogLine[]): string[] {
+  const seen = new Set<string>()
+  for (const line of lines) {
+    if (line.artifact)
+      seen.add(line.artifact)
   }
   return [...seen].sort((a, b) => a.localeCompare(b))
 }

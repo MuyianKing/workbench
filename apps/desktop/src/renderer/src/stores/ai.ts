@@ -1,6 +1,6 @@
 import type { AiConfirm, AiImage, AiLogLine, AiSession, AiUsage, PiDelta } from '@workbench/ai'
 import type { AiRun } from '@/stores/ai-run-state'
-import { aiImagePayload, aiSessionGroups, aiSessionTitle, confirmFrame, pickAiActiveSession, piLaunch, piLaunchForDisplay, rememberAiSession, sanitizeAiSessionId, sessionMessagesToLines, taskPrompt, writtenEntries } from '@workbench/ai'
+import { aiImagePayload, aiSessionGroups, aiSessionTitle, artifactEntries, confirmFrame, pickAiActiveSession, piLaunch, piLaunchForDisplay, rememberAiSession, sanitizeAiSessionId, sessionMessagesToLines, taskPrompt } from '@workbench/ai'
 import { noteRootName, sanitizeNoteRoot } from '@workbench/notes'
 import { defineStore } from 'pinia'
 /**
@@ -215,8 +215,11 @@ export const useAiStore = defineStore('ai', () => {
   const pendingConfirm = computed(() => activeRun.value.confirms[0] ?? null)
   const exitCode = computed(() => activeRun.value.exitCode)
   const runError = computed(() => activeRun.value.runError)
-  /** 这个会话写下的文件（从对话里收的，去重排序） */
-  const written = computed(() => writtenEntries(activeRun.value.lines))
+  /**
+   * 这个会话最终产出的文件（模型 report_artifact 报告的，去重排序）：结果区列成可点开的产物。
+   * 过程里 write/edit 的那些临时脚本不再当结果给用户 —— 它们各自仍是过程行，需要时能在过程块里看到。
+   */
+  const written = computed(() => artifactEntries(activeRun.value.lines))
 
   // ---------- 会话的增删选 ----------
 

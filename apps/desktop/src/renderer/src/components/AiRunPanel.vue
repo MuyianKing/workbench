@@ -20,8 +20,9 @@ import { aiTurns, visibleInstruction } from '@workbench/ai'
  *    最后那段正文弹出去（见 aiTurns 的 live）；
  *  - **答案（收尾时最后那段正文）摊在外面**（走 MarkdownView 渲染，没有气泡框）：它常常几屏长，
  *    套个框只会把阅读面积削掉一圈。过程里那些旁白照常渲染 markdown，只是跟着过程一起收着；
- *    正文里的**站内链接与「写下 N 个文件」都点得动** —— 经 `open` 交给 AiView，在右侧
- *    预览栏里打开（外部 http(s) 地址照旧交系统浏览器，见 MarkdownView）；
+ *    正文里的**站内链接与结果区的「产物」都点得动** —— 经 `open` 交给 AiView，在右侧
+ *    预览栏里打开（外部 http(s) 地址照旧交系统浏览器，见 MarkdownView）；产物是模型用
+ *    `report_artifact` 报告的最终文件，过程里 write/edit 的临时脚本不当结果列；
  *  - 过程里的工具行与系统行是**浅灰的窄行**（只有工具行里的路径用等宽），报错走 `--st-fail`；
  *    想的那几段是纯文本（草稿里的半截标记不该被当成排版）。
  *    **轮与轮之间的那两条进度行（开始执行 / 执行结束）不画**（见 stores/ai.ts 的 isTurnMarker）——
@@ -80,12 +81,12 @@ const props = defineProps<{
 
 const emit = defineEmits<{ install: [], answer: [id: string, allowed: boolean], open: [href: string] }>()
 
-/** 正文里的站内链接与「写下 N 个文件」都从这儿出去：AiView 对到工作目录、开右侧预览栏 */
+/** 正文里的站内链接与结果区的产物都从这儿出去：AiView 对到工作目录、开右侧预览栏 */
 function openLink(href: string): void {
   emit('open', href)
 }
 
-/** 「写下 N 个文件」那行只显示文件名，全路径在悬停里 */
+/** 产物那行只显示文件名，全路径在悬停里 */
 function fileNameOf(path: string): string {
   return basenameOf(path)
 }
@@ -336,9 +337,11 @@ const hasHead = computed(() => notice.value !== null || !props.piVersion)
       </div>
     </div>
 
+    <!-- 产物：模型用 report_artifact 报告的最终文件，点开进右侧预览栏。
+         过程里 write/edit 的临时脚本不在这里 —— 那些是生成手段，不是给用户的结果。 -->
     <div v-if="written.length" class="run__foot">
       <p class="run__written">
-        写下 {{ written.length }} 个文件：
+        产物 {{ written.length }} 个：
         <template v-for="(path, index) in written" :key="path">
           <button type="button" class="run__written-file mono" :title="path" @click="openLink(path)">
             {{ fileNameOf(path) }}
@@ -642,7 +645,7 @@ const hasHead = computed(() => notice.value !== null || !props.piVersion)
   word-break: break-word;
 }
 
-/* 写下的文件是颗长成链接样子的按钮：点开进右侧预览栏。配色与对话里的 markdown 链接
+/* 产物是颗长成链接样式的按钮：点开进右侧预览栏。配色与对话里的 markdown 链接
    同一副（--el-color-primary），常驻细下划线 —— 不用悬停就知道点得开 */
 .run__written-file {
   padding: 0;

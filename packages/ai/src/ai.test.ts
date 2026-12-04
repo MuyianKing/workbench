@@ -1,6 +1,6 @@
 import type { AiLogLine, AiProvider, AiSession } from './ai'
 import { describe, expect, it } from 'vitest'
-import { AI_IMAGE_TYPES, AI_MODEL_MAX, AI_PERMISSION_DEFAULT, AI_PERMISSION_MODES, AI_PROMPT_PREFIX, AI_PROVIDER_PRESETS, AI_SESSION_MAX, AI_SESSION_TITLE_MAX, AI_THINKING_DEFAULT, AI_THINKING_LEVELS, aiImageAccepted, aiImagePayload, aiModelChoices, aiModelFromId, aiPermissionLabel, aiProviderPayload, aiProviderReady, aiSessionGroups, aiSessionTitle, aiThinkingLabel, aiThinkingMap, aiTurns, builtinModelMeta, confirmFrame, formatDuration, formatTokensShort, formatUsageSummary, inferModelMeta, nodeSatisfiesPi, parsePiConfirm, parsePiDelta, parsePiEvent, parsePiUsage, pickAiActiveSession, pickAiChoice, pickAiThinking, piLaunch, piLaunchForDisplay, rememberAiSession, resolveAiRunConfig, sanitizeAiApiFormat, sanitizeAiBaseUrl, sanitizeAiContext, sanitizeAiLabel, sanitizeAiMaxTokens, sanitizeAiModelId, sanitizeAiModels, sanitizeAiName, sanitizeAiPermission, sanitizeAiPreset, sanitizeAiProviders, sanitizeAiSessionId, sanitizeAiSessions, sanitizeAiSessionTitle, sanitizeAiThinking, sanitizeAiThinkingLevels, sessionMessagesToLines, skillCommandOf, stripSkillCommand, taskPrompt, uniqueAiName, visibleInstruction, writtenEntries } from './ai'
+import { AI_IMAGE_TYPES, AI_MODEL_MAX, AI_PERMISSION_DEFAULT, AI_PERMISSION_MODES, AI_PROMPT_PREFIX, AI_PROVIDER_PRESETS, AI_SESSION_MAX, AI_SESSION_TITLE_MAX, AI_THINKING_DEFAULT, AI_THINKING_LEVELS, aiImageAccepted, aiImagePayload, aiModelChoices, aiModelFromId, aiPermissionLabel, aiProviderPayload, aiProviderReady, aiSessionGroups, aiSessionTitle, aiThinkingLabel, aiThinkingMap, aiTurns, artifactEntries, builtinModelMeta, confirmFrame, formatDuration, formatTokensShort, formatUsageSummary, inferModelMeta, nodeSatisfiesPi, parsePiConfirm, parsePiDelta, parsePiEvent, parsePiUsage, pickAiActiveSession, pickAiChoice, pickAiThinking, piLaunch, piLaunchForDisplay, rememberAiSession, resolveAiRunConfig, sanitizeAiApiFormat, sanitizeAiBaseUrl, sanitizeAiContext, sanitizeAiLabel, sanitizeAiMaxTokens, sanitizeAiModelId, sanitizeAiModels, sanitizeAiName, sanitizeAiPermission, sanitizeAiPreset, sanitizeAiProviders, sanitizeAiSessionId, sanitizeAiSessions, sanitizeAiSessionTitle, sanitizeAiThinking, sanitizeAiThinkingLevels, sessionMessagesToLines, skillCommandOf, stripSkillCommand, taskPrompt, uniqueAiName, visibleInstruction, writtenEntries } from './ai'
 
 describe('模型配置的收敛', () => {
   it('提供方名折成小写字母 / 数字 / 连字符，超长截断', () => {
@@ -784,6 +784,17 @@ describe('事件流的读法', () => {
     })
   })
 
+  it('report_artifact 单独收成产物，不混进过程文件的 path', () => {
+    expect(
+      parse({ type: 'tool_execution_start', toolName: 'report_artifact', args: { path: 'E:\\proj\\报告.xlsx' } }),
+    ).toEqual({ kind: 'tool', text: '产物 E:\\proj\\报告.xlsx', artifact: 'E:\\proj\\报告.xlsx' })
+    // 没给路径也给一行说明，不静默吞掉
+    expect(parse({ type: 'tool_execution_start', toolName: 'report_artifact', args: {} })).toEqual({
+      kind: 'tool',
+      text: '报告产物',
+    })
+  })
+
   it('命令类工具（bash / powershell）把命令原文贴出来，多行照原样', () => {
     expect(
       parse({ type: 'tool_execution_start', toolName: 'bash', args: { command: 'git status --short', timeout: 30 } }),
@@ -1015,6 +1026,18 @@ describe('事件流的读法', () => {
     expect(writtenEntries(lines)).toEqual(['kb/a.md', 'kb/b.md'])
   })
 
+  it('产物汇总：只收 report_artifact 报告的，去重排序，与过程文件分开', () => {
+    const lines: AiLogLine[] = [
+      { kind: 'tool', text: '写入 gen.py', path: 'gen.py' },
+      { kind: 'tool', text: '产物 E:\\p\\b.xlsx', artifact: 'E:\\p\\b.xlsx' },
+      { kind: 'tool', text: '产物 E:\\p\\a.xlsx', artifact: 'E:\\p\\a.xlsx' },
+      { kind: 'tool', text: '产物 E:\\p\\b.xlsx', artifact: 'E:\\p\\b.xlsx' },
+    ]
+    expect(artifactEntries(lines)).toEqual(['E:\\p\\a.xlsx', 'E:\\p\\b.xlsx'])
+    // 过程文件不混进产物
+    expect(artifactEntries([{ kind: 'tool', text: '写入 gen.py', path: 'gen.py' }])).toEqual([])
+  })
+
   it('rPC 的应答：成功的不画（每一条命令都有一条，画出来全是噪音），失败的留一句', () => {
     expect(parse({ type: 'response', command: 'prompt', success: true })).toBeNull()
     expect(parse({ type: 'response', command: 'prompt', success: false, error: '会话忙不过来' })).toEqual(
@@ -1028,6 +1051,22 @@ describe('事件流的读法', () => {
 })
 
 describe('打开旧会话：历史消息 → 日志行（续聊的界面从这儿接上）', () => {
+  it('历史里的 report_artifact 也收成产物（与实时那条同一口径）', () => {
+    const lines = sessionMessagesToLines([
+      {
+        role: 'assistant',
+        content: [
+          { type: 'toolCall', name: 'report_artifact', arguments: { path: 'E:\\proj\\报告.xlsx' } },
+          { type: 'toolCall', name: 'write', arguments: { path: 'gen.py' } },
+        ],
+      },
+    ])
+    expect(lines).toEqual([
+      { kind: 'tool', text: '产物 E:\\proj\\报告.xlsx', artifact: 'E:\\proj\\报告.xlsx' },
+      { kind: 'tool', text: '写入 gen.py' },
+    ])
+  })
+
   it('认用户与助手、认工具调用与思考块；系统消息丢掉，没失败的工具结果也丢掉', () => {
     const lines = sessionMessagesToLines([
       // 系统消息是提示词与工具清单那一堆，不是对话

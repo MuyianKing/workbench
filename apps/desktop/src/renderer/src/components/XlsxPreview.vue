@@ -150,6 +150,12 @@ watch(
   padding: var(--sp-3);
   overflow: auto;
   background: #fff;
+  /* 与外层 .pane__page 同一条：滚动条不占布局，四边空隙才一致 */
+  scrollbar-width: none;
+}
+
+.sheet__page::-webkit-scrollbar {
+  display: none;
 }
 
 .sheet__tabs {

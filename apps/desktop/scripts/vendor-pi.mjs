@@ -51,8 +51,9 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 /** 钉死的 Pi 版本；升级要连着 docs/dev-notes/pi-session-probe.md 的验证一起重做 */
 const PI_VERSION = '1.6.0'
 /**
- * 随包内置的最小网页扩展源码（`scripts/pi-web-search/`，进版本库）：只给 Pi 注册 `web_search`
- * （Exa 匿名 MCP，零 key）与 `fetch_content`（Readability + turndown 抽正文）两个工具。
+ * 随包内置的最小扩展源码（`scripts/pi-web-search/`，进版本库）：给 Pi 注册 `web_search`
+ * （Exa 匿名 MCP，零 key）、`fetch_content`（Readability + turndown 抽正文）与
+ * `report_artifact`（模型产出最终文件后报告路径，界面据此列可点产物）三个工具。
  * 改扩展源码后重跑 `pnpm run vendor:pi` 即可复制进去；依赖版本在它自己的 package.json 里钉死。
  */
 const WEB_SOURCE = join(root, 'scripts', 'pi-web-search')
@@ -60,7 +61,7 @@ const WEB_SOURCE = join(root, 'scripts', 'pi-web-search')
  * 裁剪方案的版本号。**动了 KEEP、下面那几条文件级规则或网页扩展的 vendoring 就必须 +1**：
  * 跳过判据比的是 stamp 文件内容，对不上才会重装重裁。
  */
-const PRUNE_REVISION = '9'
+const PRUNE_REVISION = '10'
 /**
  * 预填表的数据源版本：`@earendil-works/pi-ai` 里那份 models.dev 快照（`dist/providers/data`）。
  * 它只被 `npm pack` 下来读一次、生成完就删 —— **不进树**。pi-coding-agent 从 1.3.0 起把
@@ -360,7 +361,7 @@ function vendorWebSearch() {
     removed += drop(lock)
   removed += pruneWebSearchRuntime()
   console.log(
-    `[vendor-pi] 网页扩展（web_search + fetch_content）已内置到 resources/pi/web-search/（删掉 ${mb(removed)} MB 非运行时文件）`,
+    `[vendor-pi] 扩展（web_search + fetch_content + report_artifact）已内置到 resources/pi/web-search/（删掉 ${mb(removed)} MB 非运行时文件）`,
   )
 }
 

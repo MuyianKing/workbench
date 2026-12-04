@@ -1,7 +1,11 @@
-// 由 Workbench 随包内置（scripts/vendor-pi.mjs 复制到 resources/pi/web-search/），给 Pi 加两个工具：
-//   web_search   —— 走 Exa 匿名 MCP（web_search_exa），零 key、零配置，返回标题 / URL / 摘要。
-//   fetch_content —— 抓 URL、用 Readability 抽正文、turndown 转 Markdown，喂给模型。
-// 刻意只做这两件事：没有 48 后端、key 配置、source_check、curator、视频 / PDF、斜杠命令、快捷键。
+// 由 Workbench 随包内置（scripts/vendor-pi.mjs 复制到 resources/pi/web-search/），给 Pi 加三个工具：
+//   web_search      —— 走 Exa 匿名 MCP（web_search_exa），零 key、零配置，返回标题 / URL / 摘要。
+//   fetch_content   —— 抓 URL、用 Readability 抽正文、turndown 转 Markdown，喂给模型。
+//   report_artifact —— 模型产出最终文件时报告路径，Workbench 据此在结果区列出可点开的产物。
+// 前两个是联网能力；第三个完全离线，只把模型声明的产物路径校验后交回事件流。
+// 刻意只做这三件事：没有 48 后端、key 配置、source_check、curator、视频 / PDF、斜杠命令、快捷键。
+import { statSync } from "node:fs";
+import { resolve } from "node:path";
 import { Type } from "typebox";
 
 const EXA_MCP_URL = "https://mcp.exa.ai/mcp";
@@ -15,8 +19,12 @@ const MAX_HTML_CHARS = 5_000_000;
 function ok(text, details) {
 	return { content: [{ type: "text", text }], details: details ?? {} };
 }
-function fail(text, details) {
-	return { content: [{ type: "text", text: `Error: ${text}` }], details: details ?? { error: text } };
+function fail(text, details, isError = false) {
+	return {
+		content: [{ type: "text", text: `Error: ${text}` }],
+		details: details ?? { error: text },
+		...(isError ? { isError: true } : {}),
+	};
 }
 
 // ---------- web_search：Exa 匿名 MCP ----------
@@ -177,6 +185,34 @@ export default function (pi) {
 			}
 			catch (err) {
 				return fail(err instanceof Error ? err.message : String(err));
+			}
+		},
+	});
+
+	// report_artifact：模型产出**最终文件**后报告路径。Workbench 从工具调用事件里认出
+	// 这个工具名与 args.path，把路径收进结果区的「产物」一行（可点开进预览）。
+	// 这里只做两件事：把相对路径按进程工作目录（会话目录）解成绝对路径、确认它是个文件。
+	// 路径交给宿主时保持绝对路径 —— resolveAiPreview 认盘符 / UNC，直接用。
+	pi.registerTool({
+		name: "report_artifact",
+		label: "报告产物",
+		description: "当你生成了要给用户的最终文件（报告、表格、文档、图片等）时调用一次，把它的路径告诉 Workbench，界面会把这个文件列在结果区、用户点一下就能打开预览。生成过程中的临时脚本、中间文件不要报。路径可以是绝对路径，也可以是相对当前工作目录的路径。",
+		promptSnippet: "生成了最终文件后，用 report_artifact 报告它的路径，用户才能从结果区点开。",
+		parameters: Type.Object({
+			path: Type.String({ description: "最终产物的路径（绝对路径或相对工作目录）" }),
+		}),
+		async execute(_callId, params) {
+			const raw = typeof params.path === "string" ? params.path.trim() : "";
+			if (!raw) return fail("产物路径不能为空", {}, true);
+			try {
+				const full = resolve(raw);
+				const stat = statSync(full);
+				if (!stat.isFile()) return fail(`不是文件：${full}`, {}, true);
+				return ok(`已登记产物：${full}`, { path: full });
+			}
+			catch (err) {
+				const msg = err instanceof Error ? err.message : String(err);
+				return fail(`产物文件不存在或打不开：${raw}（${msg}）`, {}, true);
 			}
 		},
 	});

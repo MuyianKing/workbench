@@ -147,6 +147,7 @@ function onResizeDown(event: PointerEvent): void {
   position: relative; /* 左缘那条拖拽缝以它定位 */
   display: flex;
   flex-direction: column;
+  gap: 0; /* 公共 .panel 的 12px gap 会让 Tab 头与正文之间多出一道缝，四边留白就不齐 */
   min-height: 0;
   min-width: 0;
   padding: var(--sp-3);
@@ -263,13 +264,19 @@ function onResizeDown(event: PointerEvent): void {
   position: relative;
   flex: 1;
   min-height: 0;
-  margin-top: var(--sp-2);
 }
 
 .pane__page {
   position: absolute;
   inset: 0;
   overflow-y: auto;
+  /* 滚动条不占布局：global.css 那条 10px 槽只占右侧 / 底部，会让四边空隙不一致
+     （右比左宽、下跟上不等）。隐藏滑轨后用滚轮照常滚，四边只剩各自的 padding。 */
+  scrollbar-width: none;
+}
+
+.pane__page:deep(::-webkit-scrollbar) {
+  display: none;
 }
 
 .pane__page.is-html {

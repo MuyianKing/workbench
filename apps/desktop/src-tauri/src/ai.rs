@@ -35,11 +35,12 @@
 //! 7. **技能**：这一轮启用的技能**逐个目录**用 `--skill` 交给 Pi（`pi_skills.rs`）——
 //!    Pi 的 RPC 这条路不扫默认技能目录，只有 `--skill` / settings.json / 扩展三种来源，
 //!    应用用第一种。装/卸/开关都发生在用户自己那两个 `.agents/skills` 里，下次起进程才生效。
-//! 8. **网页搜索 / 抓取**：随包内置的最小扩展（`resources/pi/web-search/index.ts`，
+//! 8. **网页搜索 / 抓取 / 产物报告**：随包内置的最小扩展（`resources/pi/web-search/index.ts`，
 //!    源码在 `scripts/pi-web-search/`，由 scripts/vendor-pi.mjs 生成）以第二个 `-e` 加载，
-//!    给 Pi 加上 `web_search`（Exa 匿名 MCP，零 key）与 `fetch_content`（Readability + turndown
-//!    抽正文）两个工具。它走全局 `fetch` 直接联网（不受 PI_OFFLINE 影响），与权限档无关 ——
-//!    命令问不问是 permission.js 那一条的事。没内置（没跑 vendor 脚本 / 退到 PATH 上的全局 pi）就跳过。
+//!    给 Pi 加上 `web_search`（Exa 匿名 MCP，零 key）、`fetch_content`（Readability + turndown
+//!    抽正文）与 `report_artifact`（模型报告最终文件，界面据此列可点产物）三个工具。
+//!    前两个走全局 `fetch` 直接联网（不受 PI_OFFLINE 影响），第三个纯离线读文件元数据；
+//!    与权限档无关 —— 命令问不问是 permission.js 那一条的事。没内置（没跑 vendor 脚本 / 退到 PATH 上的全局 pi）就跳过。
 //!
 //! 程序与参数的形状在渲染层（`packages/ai/src/ai.ts`，那边有单测）：TS 给 `program` 与
 //! `args`（内置模式 `node <cli.js>`、退路 `pi`，含 `--session-id`），这里只管写扩展文件、
@@ -114,9 +115,9 @@ fn resource_pi_path(app: &AppHandle, rel: &str) -> Option<PathBuf> {
     })
 }
 
-/// 内置的网页搜索 / 抓取扩展入口（`web-search/index.ts`，源码在 scripts/pi-web-search/，
+/// 内置的网页搜索 / 抓取 / 产物报告扩展入口（`web-search/index.ts`，源码在 scripts/pi-web-search/，
 /// 由 scripts/vendor-pi.mjs 生成）。与 CLI 同源推导路径；找不到就回 None —— 扩展是能力增强，
-/// 缺了只是没有那两个工具，不阻断会话。
+/// 缺了只是没有那三个工具，不阻断会话。
 fn resolve_web_extension(app: &AppHandle) -> Option<PathBuf> {
     resource_pi_path(app, "web-search/index.ts")
 }
@@ -845,9 +846,9 @@ pub fn run(
         argv.push("-e".to_string());
         argv.push(extension.to_string_lossy().into_owned());
     }
-    // 网页搜索 / 抓取扩展：随包内置时给 Pi 加上 web_search / fetch_content 两个工具。
-    // 与权限档无关 —— 它不执行本地命令，问不问是 permission.js 那一条的事。
-    // 没内置（没跑 vendor 脚本 / 退到 PATH 上的全局 pi）就跳过，只是少这两个工具，不阻断会话。
+    // 网页搜索 / 抓取 / 产物报告扩展：随包内置时给 Pi 加上 web_search / fetch_content / report_artifact 三个工具。
+    // 与权限档无关 —— 它不执行本地命令（产物报告只读文件元数据），问不问是 permission.js 那一条的事。
+    // 没内置（没跑 vendor 脚本 / 退到 PATH 上的全局 pi）就跳过，只是少这三个工具，不阻断会话。
     if let Some(web) = resolve_web_extension(app) {
         argv.push("-e".to_string());
         argv.push(web.to_string_lossy().into_owned());

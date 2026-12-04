@@ -11,7 +11,7 @@
 `apps/desktop/src-tauri/src/ai.rs`（提示词进 stdin、权限扩展、**网页扩展 `-e`**、models.json、拉模型列表、密钥、环境变量、起会话、拼 `--skill`、删会话；
 `AiRuntimeStatus` 带 `// @contract`，TS 类型由 `pnpm run contract:gen` 生成），
 `apps/desktop/scripts/vendor-pi.mjs`（内置 Pi **与最小网页扩展**，钉版本、裁剪；改动要 bump `PRUNE_REVISION` 并重跑 `pnpm run vendor:pi`），
-`apps/desktop/scripts/pi-web-search/index.ts` + `package.json`（**随包内置的最小网页扩展源码**：只注册 `web_search` / `fetch_content`，依赖三个小包，进版本库），
+`apps/desktop/scripts/pi-web-search/index.ts` + `package.json`（**随包内置的最小扩展源码**：注册 `web_search` / `fetch_content` / `report_artifact` 三个工具，依赖三个小包，进版本库），
 `workbench/ai.ts`（按会话 id 认领进程事件、确认帧应答、`aiRequest` / `aiAbort` 与会话删除）、
 `workbench/pi-skill.ts`（技能四条通道适配）、`stores/ai.ts`（编排：会话树、一轮的运行、进程收放与确认队列）、
 `stores/ai-run-state.ts`（每会话运行态与流式 / 思考收尾）、`stores/ai-config.ts`（服务 / 模型清单与三颗选择）、
@@ -32,7 +32,7 @@
 - `PI_TELEMETRY=0` / `PI_SKIP_VERSION_CHECK=1` / `PI_OFFLINE=1` 三条不许删。
 - 技能只认 `-ns` + 逐条 `--skill`（两头合起来才成立）；开关存「关掉的那些」。
 - 工具面全开，问不问由 `aiPermission` 定（`full` = 不加载扩展，不是扩展里判一下）。
-- 网页搜索 / 抓取走随包内置的最小扩展（`scripts/pi-web-search/`，两个工具），以第二个 `-e` 无条件加载；缺了只是少工具，不阻断会话。
+- 网页搜索 / 抓取 / 产物报告走随包内置的最小扩展（`scripts/pi-web-search/`，三个工具），以第二个 `-e` 无条件加载；缺了只是少工具，不阻断会话。
 - 模型请求由 Pi 自己发；models.json 一次写整份，密钥只写环境变量引用。
 - 渲染层与 Rust 的字段名必须一字不差（serde 静默丢弃认不出的键）。
 - 这一页与知识库无关、不摆提示行；AI 写的 HTML 只走沙箱 iframe。
@@ -90,7 +90,7 @@
   一段以 `thinking_end` 整块为准；历史里的 `thinking` 块同样认（脱敏空块不画）。**顶部状态行只说等确认 / 接历史 / 在停 / 装 Pi / 出错**，
   「运行中」的动静在对话内容末尾那行转圈（+ 正文末尾竖条）。**轮间「开始执行 / 执行结束」不画**（`isTurnMarker`）—— 连续对话里是噪音。
   **对话区不铺底色、不描边**（底色归 `.panel` 与卡片不透明度，再铺一层就是灰压在对话上）。
-- **正文里的站内链接与「写下 N 个文件」都点得动，开进右侧预览栏**（`AiPreviewPane.vue`，DOCX / PPTX / HTML 三个画法各是 `AiPreviewDoc` / `AiPreviewSlides` / `AiPreviewHtml`）：
+- **正文里的站内链接与结果区的「产物」都点得动，开进右侧预览栏**（`AiPreviewPane.vue`，DOCX / PPTX / Excel / HTML 四个画法各是 `AiPreviewDoc` / `AiPreviewSlides` / `XlsxPreview` / `AiPreviewHtml`）；产物是模型用 `report_artifact` 报告的最终文件，过程里 write/edit 的临时脚本不当结果列。
   这是**页内的分栏面板，不是弹层**（读文件与看对话要同时进行，AppDialog 那套不适用）。**一个文件一个 Tab**（`previews` + `activeKey`，
   行上的 × 关那一个，全关了整栏收起、对话占满整行；切 Tab 是 v-show 保活，PPTX 不重解析；再点同一个文件 = 摊开它并重读一遍）；**宽度拖预览栏左缘那条缝改**（`use-pointer-drag`，
   280 起、给对话留一截，不落盘重启回默认）。只有非 http(s) / mailto 的地址会进预览（外部地址照旧交系统浏览器，见 MarkdownView 的 `internalLinks`），
@@ -98,9 +98,11 @@
   `sandbox` 全禁 —— AI 写的HTML 里若有脚本，绝不能在带宿主能力的 webview 里执行，这是硬边界）、图片显示原图、docx / pptx 交给渲染库（`docx-preview` / `@aiden0z/pptx-renderer`，
   二者**不出网**：资源都出自文件 本身，pptx 两个缺省就开着的出口必须显式关掉 —— pdf.js 兜底 `pdfjs: false`（EMF 媒体的降级
   渲染会去拿 pdf.js）、外部媒体 `externalMedia: 'block'`（外部图片 / 填充 / 音视频与封面关系默认 allow，包内带的媒体不受影响）；库都是动态引的，
-  不用就不进包）、其余文本等宽原文；docx / pptx 的二进制经 `fs_read_base64`（commands.rs，base64 已在依赖图里）回传，
-  解码用 `decodeBase64ToBuffer`；读不到 / 超限（文本 2 MB、二进制约 24 MB，`AI_PREVIEW_MAX_*`）就地给一行错因；
-  **Excel（.xlsx/.xls）与老二进制格式（.doc/.ppt）明确不支持**，解析那层就给出理由、不掉进文本通道读乱码。换会话（换工作目录）预览整栏收起。
+  不用就不进包）、其余文本等宽原文；docx / pptx / Excel 的二进制经 `fs_read_base64`（commands.rs，base64 已在依赖图里）回传，
+  解码用 `decodeBase64ToBuffer`；Excel（xlsx / xlsm / xls，老 BIFF 也认）交给 `XlsxPreview`（SheetJS，与邮件附件共用那一份；
+  老 xls 中文的 codepage 表随包带、显式 `set_cptable`，从官方源 `cdn.sheetjs.com` 钉版本安装期取一次、运行时零外部取数）；
+  读不到 / 超限（文本 2 MB、二进制约 24 MB，`AI_PREVIEW_MAX_*`）就地给一行错因；
+  **老二进制格式（.doc/.ppt）明确不支持**，解析那层就给出理由、不掉进文本通道读乱码。换会话（换工作目录）预览整栏收起。
 - **这一页不摆提示行，弹窗里也不写说明段**：缺什么由 `blocking` 说（长在 composer 上，与 `canRun` 一处 ——「能不能发、还差什么」是那条输入框自己的事），
   只出现在**发送按钮的悬停**里（`sendTitle`）；页面上只留控件自己的字（栏名、placeholder、composer 里那句工具边界），与首页「不打招呼不问好」同一条语气。
   弹窗里说明句、空态提示、生效时机说明全不写，只有控件与数据；例外是**技能弹窗组头的根路径与计数徽标**（那是数据不是说明句）。别加「点这里开始」类引导。
@@ -234,14 +236,18 @@
   **失败落错误行，来源两处**：模型侧在 message 的 `errorMessage`，工具侧在事件 `result.content[].text`（`tool_execution_end` **没有 `error` 字段** —— 只认 error 会把「找不到 bash」「EISDIR」全显示成同一句兜底文案），
   多行只留第一句、全文进悬停。**有报错不能装顺利；顺利跑完不留状态行**。
 
-### 网页搜索 / 抓取
+### 网页搜索 / 抓取 / 产物报告
 
 - **随包内置一个最小扩展**（源码 `apps/desktop/scripts/pi-web-search/index.ts`，进版本库；由 `vendor-pi.mjs` 复制到 `resources/pi/web-search/`）：
-  只给 Pi 注册 **`web_search`** 与 **`fetch_content`** 两个工具 —— 没有 48 后端 / key 配置 / `source_check` / `get_search_content` / 斜杠命令 / 全局快捷键。
-  它是**扩展**，不是第二个 Agent —— 跑在同一条 Pi 进程里、用全局 `fetch` 联网，**不受 `PI_OFFLINE=1` 影响**（那条只管遥测 / 版本检查 / 模型目录刷新）。
-- **两个工具怎么干**：
+  给 Pi 注册 **`web_search`** / **`fetch_content`** / **`report_artifact`** 三个工具 —— 没有 48 后端 / key 配置 / `source_check` / `get_search_content` / 斜杠命令 / 全局快捷键。
+  前两个联网、**不受 `PI_OFFLINE=1` 影响**（那条只管遥测 / 版本检查 / 模型目录刷新）；第三个完全离线，纯读本地文件元数据。
+  它是**扩展**，不是第二个 Agent —— 跑在同一条 Pi 进程里。
+- **三个工具怎么干**：
   - `web_search`：直接对 Exa 匿名 MCP（`https://mcp.exa.ai/mcp` 的 `web_search_exa`）发 JSON-RPC，**零 key、零配置**，解析 SSE / JSON 后把标题 / URL / 摘要交给模型；带速率限制提示。
   - `fetch_content`：只收一个 URL，校验 http/https（限 5 跳重定向）→ 全局 `fetch` → `linkedom.parseHTML` → `@mozilla/readability` 抽正文 → `turndown` 转 Markdown 交给模型。抽不到正文（动态渲染页）就如实报错，不做动态渲染兜底。
+  - `report_artifact`：模型**产出最终文件**后报一次路径（绝对或相对工作目录 —— Pi 进程的 cwd 就是会话目录），扩展把它解成绝对路径、`statSync` 确认是文件，回 `details.path`；
+    路径经 `tool_execution_start` 事件的 `args.path` 进 `parsePiEvent`，收进日志行的 `artifact`（与过程文件 `path` 分开）—— 结果区据此列可点产物（见上文「正文里的站内链接与结果区的产物」）。失败带 `isError: true`，界面会画错误行。
+    这一步是让 LLM **明确声明产物**，比从回答文本里正则猜路径可靠；它不校验文件内容、不执行命令，只是一个登记动作。
 - **落位与加载**：扩展自己带三个运行时依赖（`linkedom` / `@mozilla/readability` / `turndown`，版本钉在 `scripts/pi-web-search/package.json`），
   由 `vendor-pi.mjs` 装进 `resources/pi/web-search/node_modules`，**自包含、不进 Pi 本体的 `prune()`**；`typebox` 不装（由 Pi 捆绑版 jiti 虚拟模块提供）。
   **`turndown` 的传递依赖 `@mixmark-io/domino`（8.9MB，含 7.2MB test/）在 vendor 时被实体 stub 替换**：扩展把 Readability 出的正文字符串
@@ -253,9 +259,9 @@
   这样 web-search 依赖树从 13MB 压到约 **1.4MB**，整棵 `resources/pi` 27MB→16MB（tar.gz 4.0MB→3.6MB）。
   删完用 Pi 自带的 jiti + babel 实跑一遍 `parseHTML → Readability → turndown` 验过（2026-11-25）。
   `ai.rs` 以**第二个 `-e`** 加载 `web-search/index.ts`（与 `resolve_cli` 同源推导 dev / 打包两处路径），**与权限档无关** —— 它不执行本地命令，问不问是 `permission.js` 那一条的事。
-  缺了这棵树（没跑 vendor / 退到 PATH 上的全局 pi）就跳过，只是少这两个工具，不阻断会话。旧的整棵 pi-web-access（61MB / 211 包）已弃用，vendor 时清场。
-- **改它要验证**：改扩展源码 / package.json 后重跑 `pnpm run vendor:pi`（改 KEEP / 文件规则仍要 bump `PRUNE_REVISION`）。
-  工具注册用 `docs/dev-notes/pi-session-probe.md` 的假端点探针：发一句话、抓发给模型的请求体，断言 `tools` 数组含 `web_search` / `fetch_content` 且不含 `source_check`；
+  缺了这棵树（没跑 vendor / 退到 PATH 上的全局 pi）就跳过，只是少这三个工具，不阻断会话。旧的整棵 pi-web-access（61MB / 211 包）已弃用，vendor 时清场。
+- **改它要验证**：改扩展源码 / package.json 后重跑 `pnpm run vendor:pi`；**改了扩展源码必须 bump `PRUNE_REVISION`**，否则 stamp 命中会 early-exit、新代码 copy 不进 `resources/pi`（改 KEEP / 文件规则同理，本轮加 `report_artifact` 已从 9 bump 到 10）。
+  工具注册用 `docs/dev-notes/pi-session-probe.md` 的假端点探针：发一句话、抓发给模型的请求体，断言 `tools` 数组含 `web_search` / `fetch_content` / `report_artifact` 且不含 `source_check`；
   `get_tools` 这个 RPC 命令不存在，`cli.js --version` 也只看得到 CLI、看不到扩展，两者都不够。真机联网可直连 Exa 匿名 MCP 发一次 `web_search_exa` 验检索与解析。
 
 ### 技能
@@ -365,8 +371,8 @@
   **确认排在会话上** —— 切到别的会话干别的，它还在原来那段里等着。
 - **一轮的流程**：写一句 → 交给那条会话的进程（没在跑先起，同一会话一句一轮、同一根 stdin）→
   事件流翻成对话行（失败也落错误行）→ `agent_settled` 收尾但进程留着；停止走 `abort`、应答没回来再按进程树杀。
-  画法（气泡、过程块、收据、流式）见 [AiProcess.vue](../../apps/desktop/src/renderer/src/components/AiProcess.vue)；规矩见上面「约束」；正文里的站内链接与「写下 N 个文件」点开在右侧预览栏（`AiView` 编排取数与图片授权、
-  `AiPreviewPane.vue` 画，DOCX / PPTX / HTML 三个画法在 `AiPreviewDoc` / `AiPreviewSlides` / `AiPreviewHtml`，
+  画法（气泡、过程块、收据、流式）见 [AiProcess.vue](../../apps/desktop/src/renderer/src/components/AiProcess.vue)；规矩见上面「约束」；正文里的站内链接与结果区「产物」点开在右侧预览栏（`AiView` 编排取数与图片授权、
+  `AiPreviewPane.vue` 画，DOCX / PPTX / Excel / HTML 四个画法在 `AiPreviewDoc` / `AiPreviewSlides` / `XlsxPreview` / `AiPreviewHtml`，
   解析口径见 `packages/ai/src/ai-preview.ts`）。
 
 ### Pi 与 Node
@@ -396,6 +402,7 @@
   **是 composer 的同级**（`.landing__dir`，在卡片外面，与挑中会话那一屏的位置栏同一位）；
   回答里的文件链接点开的右侧预览栏归
   [AiPreviewPane.vue](../../apps/desktop/src/renderer/src/components/AiPreviewPane.vue)（页内分栏不是弹层，取数与授权都在 AiView）；
+  Excel 画法 [XlsxPreview.vue](../../apps/desktop/src/renderer/src/components/XlsxPreview.vue) 与邮件附件共用；
   模型管理两屏各自一个组件：[AiModelDialog.vue](../../apps/desktop/src/renderer/src/components/AiModelDialog.vue)
   （默认模型 + 服务列表）与 [AiProviderDialog.vue](../../apps/desktop/src/renderer/src/components/AiProviderDialog.vue)
   （加 / 改服务），后者的两半又是
