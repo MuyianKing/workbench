@@ -1239,8 +1239,8 @@ body.is-resizing-video-float * {
 }
 
 /**
- * HTML 附件那一档（`--wide`）：那是一整页别人的东西，按窗口给足地方 ——
- * 高度在这儿定死（宽度由组件的 `width` 传成行内样式，改不动）。
+ * 按窗口给足地方的两档（HTML 整页文档 / Excel 多列）那一档（`--wide`）：高度在这儿定死
+ * （宽度由组件的 `width` 传成行内样式，改不动）。
  *
  * **上边距必须一起改**：EP 自己那条是 `margin: var(--el-dialog-margin-top, 15vh) auto 50px`，
  * 15vh + 整屏高 + 50px 一定撑破视口，对话框自己就成了「比窗口还高」的那一个 ——
@@ -1253,6 +1253,23 @@ body.is-resizing-video-float * {
   height: calc(100vh - var(--h-titlebar) - 24px);
   margin-top: var(--h-titlebar);
   margin-bottom: 12px;
+}
+
+/**
+ * Excel 那一档（`--sheet`）按内容定高、不铺满窗口 —— 表格往往只有二三十行，
+ * 跟着窗口撑满会在表格底下留一大片空白。改成 auto 后弹窗贴着表格长，到上界为止；
+ * 超出的高度由 `.preview` 自己滚（正文 overflow: hidden + 组件里 overflow: auto）。
+ * 宽度与上下边距沿用上面 `--wide` 那档（仍带这个 class），这里只覆盖高度。
+ * 具体度 0,2,0 与 `--wide` 相同，写在其后覆盖 height；margin 不重复声明。
+ */
+.el-dialog.mail-preview-dialog--sheet {
+  height: auto;
+  max-height: min(900px, calc(100vh - var(--h-titlebar) - 24px));
+}
+
+/* auto 高度下正文别再 flex: 1（基准 0 会把高度压成 0），跟画面一起按内容长 */
+.el-dialog.mail-preview-dialog--sheet .el-dialog__body {
+  flex: 0 1 auto;
 }
 
 .el-dialog__body.mail-preview-dialog__body {

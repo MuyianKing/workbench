@@ -22,6 +22,7 @@ WinRT FFI）、`apps/desktop/src/renderer/src/workbench/mail.ts`（适配）、
 - 广告识别：误伤一封真信比放过一封广告难看得多，用户标记远在前。
 - 大小上限两侧同源（发信 30 MB、拉正文 24 MB），改就两边一起改。
 - PDF 自己用 pdf.js 画，不改 iframe / embed，也不为它开 `wasm-unsafe-eval`。
+- Excel（xlsx / xlsm / xls）自己用 SheetJS 读成表格画，动态引、不出网、随包带 codepage 表（老 xls 中文）。
 
 ### 出口与凭据
 
@@ -131,13 +132,14 @@ WinRT FFI）、`apps/desktop/src/renderer/src/workbench/mail.ts`（适配）、
   执行脚本（现有渲染路径都不注入原文标签：markdown 走 `html: false`、正文与附件都在沙箱里）。要再加 `'unsafe-eval'`
   得单独说一声；**这条改动只能在生产态真应用里验**（dev 下页面来自 Vite，CSP 不生效），验法：拿一个带 `<script>` 的
   html 附件点开，脚本跑起来就成。
-- **HTML 附件的弹窗按窗口给足地方**：近满屏、整页铺满 —— 宽度 `min(1680px, 100vw-32px)`（由组件传 `width`，EP 落成
-  `--el-dialog-width`），高度 `calc(100vh - 标题栏 - 24px)`、**上边距压成标题栏那 36px、下边距 12px**（`--wide` 那档
-  的 class，样式在 global.css）。**上边距必须一起改**：EP 自己那条是
+- **HTML / Excel 的弹窗按窗口给足宽度**：两档共走 `--wide` 的 class —— 宽度 `min(1680px, 100vw-32px)`
+  （由组件传 `width`，EP 落成 `--el-dialog-width`），**上边距压成标题栏那 36px、下边距 12px**
+  （样式在 global.css）。高度分两档：**HTML 按窗口铺满**（`calc(100vh - 标题栏 - 24px)`，整页别人的东西）；
+  **Excel 按内容长**（`--sheet`，height auto，表格往往只有几十行，铺满会在底下留一大片空白），
+  到上界 `min(900px, 100vh - 标题栏 - 24px)` 为止，超出由画面自己滚。**上边距必须一起改**：EP 自己那条是
   `margin: var(--el-dialog-margin-top, 15vh) auto 50px`，15vh + 整屏高 + 50px 一定撑破视口，对话框就成了「比窗口还高」
   那个 —— 页脚「关闭 / 另存为」要滚遮罩才看得见（2026-10-16 用户截图里就是这样）。上边距小于标题栏高度会被浮在遮罩
   之上的标题栏压住，所以取 `var(--h-titlebar)`。md / docx / pptx / pdf 四档照旧按文稿一页定宽 920px、EP 原边距。
-
 ### 上限与 PDF 画法
 
 - **大小上限两侧同源**：发信 30 MB（`mime.ts` 的 `MAX_MESSAGE_BYTES` = Rust `mail.rs` 的 `MAX_MESSAGE_BYTES`，构建
@@ -149,6 +151,15 @@ WinRT FFI）、`apps/desktop/src/renderer/src/workbench/mail.ts`（适配）、
   版本库）：基址走 `import.meta.env.BASE_URL`，一条都不许指到外面（少了 cmaps 中文正文会空掉；少了 wasm 扫描件那几页
   只剩空白 —— pdf.js 自己的 JS 兜底解码器会接住，但慢）。**CSP 别为它开 `wasm-unsafe-eval`**：限制之下的
   `WebAssembly.instantiate` 抛错由 pdf.js 自己吞掉、退回 JS 解码（实测通）。密码保护的 PDF 打不开（就地说一句）。
+- **Excel 在页面里自己读**（`XlsxPreview.vue`，SheetJS / `xlsx`，与小慕预览栏共用这一份）：`xlsx` / `xlsm` / `xls`
+  都认（老 BIFF 也解），base64 → 字节 → workbook → 每个 sheet 一张表（首行表头、多个 sheet 给 tab 切），单个 sheet
+  **最多画 5000 行**、多出来的给一行说明。**合并单元格按 worksheet 的 `!merges` 还原**：左上角格带
+  `rowspan` / `colspan`、被覆盖格跳过不画，越出展示上限的部分按 5000 行裁掉；排版的纯逻辑抽在
+  `xlsx-sheet-plan.ts`（带单测），组件只管读工作簿与画表格。**动态引**，不用这个画法就不进首屏包。**老 xls 的中文 codepage 表
+  （`xlsx/dist/cpexcel`）随包带、显式 `set_cptable`**：SheetJS 默认会去 CDN 取那张表，必须堵死 —— 不配上老表整列
+  乱码（GBK / Big5）。**包从官方源 `https://cdn.sheetjs.com` 装**（npm registry 上没有 SheetJS；`apps/desktop/package.json`
+  钉 `0.20.3.tgz`，pnpm lock 记 integrity），只在**安装期**取一次，运行时零外部取数；库走 Vite 打进随包资源，
+  不碰全局 CSP（无 `eval` / `Function`，现有 CSP 足够）。
 
 ## 实现
 
@@ -193,13 +204,14 @@ WinRT FFI）、`apps/desktop/src/renderer/src/workbench/mail.ts`（适配）、
   `recipientAddress`）、「标记已读（未读）」（只在收件箱画），多账户时还标收自哪个邮箱 —— 回信默认从它发；附件一颗
   一片，按 `attachmentKind`（packages/mail）分三种打开方式：**能在应用里打开的，整片都是入口**（片子是「一颗内层按钮
   + 右端一颗另存图标」拼的 —— 按钮不能套按钮，另存留外层）—— 图进 EP 的 `el-image-viewer`（页面持一个实例：该封里
-  所有图左右切、滚轮缩放、Esc 或点外面关，`teleported` 才不会被子栏 overflow 裁掉）；**md / html / docx / pptx / pdf
+  所有图左右切、滚轮缩放、Esc 或点外面关，`teleported` 才不会被子栏 overflow 裁掉）；**md / html / docx / pptx / pdf / Excel
   进预览弹层**（MailAttachmentDialog：md 借 MarkdownView、html 借 sandbox iframe、docx 借 AiPreviewDoc、pptx 借
-  AiPreviewSlides、pdf 借 PdfPreview —— 五件都只吃 base64、都在浏览器里画、都不出网，pptx 的 pdf.js 兜底与外部媒体在那边显式
-  关着（`pdfjs: false` / `externalMedia: 'block'`））；应用里画不了的（压缩包 / 老式 .doc .ppt）整片点开就是「另存为」（pickSavePath 挑路径 + `mail_attachment_save`
+  AiPreviewSlides、pdf 借 PdfPreview、xlsx / xlsm / xls 借 XlsxPreview —— 六件都只吃 base64、都在浏览器里画、都不出网，
+  pptx 的 pdf.js 兜底与外部媒体在那边显式关着（`pdfjs: false` / `externalMedia: 'block'`））；应用里画不了的（压缩包 /
+  老式 .doc .ppt）整片点开就是「另存为」（pickSavePath 挑路径 + `mail_attachment_save`
   落盘，与 vault_key_export 同一个信任模型）。**html 那一档在弹层里是会跑的页面**（脚本放行，边界见「约束」），弹层
-  **按类型定尺寸**：html 近满屏、整页铺满（`--wide`），其余四档按文稿一页定宽 920px。片子的样子：左首一块**定宽小方块**
-  —— 图给缩略图、认得出的五种给一枚**按类型着色的图标**（PDF 红 / Word 蓝 / 幻灯片橙 / Markdown 紫 / 网页青，色阶只
+  **按类型定尺寸**：html 与 Excel 宽档（`--wide`），其余四档按文稿一页定宽 920px；html 整页铺满，Excel 按内容长到上限后自己滚。片子的样子：左首一块**定宽小方块**
+  —— 图给缩略图、认得出的六种给一枚**按类型着色的图标**（PDF 红 / Word 蓝 / 幻灯片橙 / Markdown 紫 / 网页青 / Excel 绿，色阶只
   出自 packages/mail 的 `attachmentTint`）、认不出的（zip / rar / 老式 .doc）给 `attachmentBadge` 出的扩展名角标，名字
   走 `--ink`、大小退到 `--ink-3`；图与缩略图都取 `attachmentDataUrl` —— 手里的 base64 拼 data URL，预览不落盘。
   **md 是唯一一处把邮件内容画进宿主 webview 的地方**（html 进的是沙箱 iframe）：走 markdown-it（`html: false`，原文
@@ -356,15 +368,22 @@ apps/desktop/src/renderer/src/components/MailSidebar.vue
 apps/desktop/src/renderer/src/components/MailReaderPane.vue
   右栏阅读区：未配置 / 拉正文骨架 / 未选中三态；HTML 正文走 sandbox iframe（文档按当前主题现场生成 ——
   暗色注入整页反色；外链图片照常显示，脚本全禁，链接经顶层导航转交系统浏览器）；附件片按 attachmentKind
-  分打开方式：图进 EP 查看器、md / html / docx / pptx / pdf 进 MailAttachmentDialog，其余点开另存为；
+  分打开方式：图进 EP 查看器、md / html / docx / pptx / pdf / Excel 进 MailAttachmentDialog，其余点开另存为；
   左首那块小方块按 attachmentTint 着色（唯一按文件类型着色的地方）
 apps/desktop/src/renderer/src/components/MailAttachmentDialog.vue
   附件预览弹层：md（MarkdownView）/ html（sandbox iframe，文档由 attachmentHtml 准备）/
-  docx（AiPreviewDoc）/ pptx（AiPreviewSlides）/ pdf（PdfPreview）在应用里看；
-  弹窗定高、宽度照 docx 一页（A4 794 / Letter 816）定的 920px —— html 那一档例外：
-  近满屏、整页铺满（`--wide`；脚本放行、沙箱给 allow-scripts 但不给 allow-same-origin），
-  其余四档页外不再堆一大片白，中间那块自己滚（global.css 的 .mail-preview-dialog 一组），
+  docx（AiPreviewDoc）/ pptx（AiPreviewSlides）/ pdf（PdfPreview）/ Excel（XlsxPreview）在应用里看；
+  弹窗定高、宽度照 docx 一页（A4 794 / Letter 816）定的 920px —— html 与 Excel 两档例外：
+  宽档（`--wide`；html 整页铺满、脚本放行但沙箱给 allow-scripts 不给 allow-same-origin，Excel 按内容长、到上限自滚、保留画面白边），
+  其余五档页外不再堆一大片白，中间那块自己滚（global.css 的 .mail-preview-dialog 一组），
   脚上一个「另存为」
+apps/desktop/src/renderer/src/components/XlsxPreview.vue
+  Excel 画法（与 AI 预览栏共用）：SheetJS 动态引，base64 → 字节 → workbook → 一张张表，
+  多个 sheet 给 tab 切、单表最多 5000 行；老 xls 中文的 codepage 表随包带、显式 set_cptable；
+  合并单元格按 !merges 还原成 rowspan / colspan
+apps/desktop/src/renderer/src/components/xlsx-sheet-plan.ts
+  合并单元格排版的纯逻辑（planSheet：输出要画的格子及 rowspan / colspan，裁掉越出展示上限的区域，
+  sheet_to_json 截短的行按合并区补齐列）；带单测
 apps/desktop/src/renderer/src/components/MailListRow.vue
   邮件清单行：一行一张小卡片（首字头像走 MailAvatar.vue / 发件人旁的来源账户 / 短日期 / 附件回形针）；
   收件箱清单、推广邮件段与发件箱共用一副；发件箱里第一行摆收件人，多选态才亮复选框

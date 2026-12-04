@@ -11,10 +11,10 @@
  */
 
 /**
- * 预览的画法：markdown 按正文渲染，html 走沙箱 iframe，docx / pptx 交给渲染库
+ * 预览的画法：markdown 按正文渲染，html 走沙箱 iframe，docx / pptx / sheet 交给渲染库
  * （二进制经 base64 进来），image 显示原图，其余文本走等宽原文。
  */
-export type AiPreviewKind = 'markdown' | 'text' | 'image' | 'html' | 'docx' | 'pptx'
+export type AiPreviewKind = 'markdown' | 'text' | 'image' | 'html' | 'docx' | 'pptx' | 'sheet'
 
 export interface AiPreviewTarget {
   /** 绝对路径（分隔符统一成反斜杠 —— 仅 Windows） */
@@ -39,7 +39,7 @@ export interface AiPreviewState {
   error: string
   /** markdown / html / text 的正文（image 与二进制画法时不给） */
   text: string
-  /** docx / pptx 的文件内容（base64，见 decodeBase64ToBuffer） */
+  /** docx / pptx / sheet 的文件内容（base64，见 decodeBase64ToBuffer） */
   binary: string
   /** 图片画法的 asset URL */
   imageUrl: string
@@ -67,7 +67,7 @@ const IMAGE_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'ico', 'a
 const HTML_EXT = new Set(['html', 'htm'])
 const DOCX_EXT = new Set(['docx'])
 const PPTX_EXT = new Set(['pptx'])
-/** 渲染库只认 OOXML（zip 容器），老二进制格式解不了；Excel 这轮不做预览 */
+/** SheetJS 认 OOXML（xlsx / xlsm）与老 BIFF（xls），三种都交给表格画法 */
 const SHEET_EXT = new Set(['xlsx', 'xlsm', 'xls'])
 const LEGACY_WORD_EXT = new Set(['doc'])
 const LEGACY_SLIDES_EXT = new Set(['ppt'])
@@ -88,6 +88,8 @@ function kindOf(path: string): AiPreviewKind {
     return 'docx'
   if (PPTX_EXT.has(ext))
     return 'pptx'
+  if (SHEET_EXT.has(ext))
+    return 'sheet'
   return 'text'
 }
 
@@ -151,11 +153,9 @@ export function resolveAiPreview(href: string, dir: string): AiPreviewResolution
   return settle(joinPath(dir, decoded))
 }
 
-/** 路径到手后的最后一道：老格式与 Excel 明确说「不支持」，别让它们掉进文本通道读出乱码 */
+/** 路径到手后的最后一道：老式 .doc / .ppt 明确说「不支持」，别让它们掉进文本通道读出乱码 */
 function settle(path: string): AiPreviewResolution {
   const ext = extOf(path)
-  if (SHEET_EXT.has(ext))
-    return { ok: false, reason: 'Excel 文件暂不支持预览' }
   if (LEGACY_WORD_EXT.has(ext))
     return { ok: false, reason: '旧版 .doc 暂不支持预览，另存为 .docx 再看' }
   if (LEGACY_SLIDES_EXT.has(ext))
@@ -164,7 +164,7 @@ function settle(path: string): AiPreviewResolution {
 }
 
 /**
- * base64 → 二进制：DOCX / PPTX 的渲染库吃 ArrayBuffer，二进制经 `fs_read_base64`
+ * base64 → 二进制：DOCX / PPTX / Excel 的渲染库吃 ArrayBuffer，二进制经 `fs_read_base64`
  * 过 IPC 后在这里解回去。坏串解不出（不太可能，编解码都在自己手里）返回 null。
  */
 export function decodeBase64ToBuffer(encoded: string): ArrayBuffer | null {

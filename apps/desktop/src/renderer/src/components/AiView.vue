@@ -170,7 +170,7 @@ function closePreview(key: string): void {
 }
 
 /**
- * 点开回答里的一个文件（站内链接或「写下 N 个文件」那行）：相对地址对到会话工作目录
+ * 点开回答里的一个文件（站内链接或结果区「产物」那行）：相对地址对到会话工作目录
  * （resolveAiPreview，解析口径都在那）。同一个文件已有 Tab 就摊开它并**重读一遍**
  * （内容可能被这轮对话改掉了）；没有就开一张新 Tab 再取内容 —— 取数见 loadInto，
  * 各 Tab 互不干扰，中途关掉的就让它留在半路。
@@ -230,8 +230,8 @@ async function loadInto(state: AiPreviewState, target: AiPreviewTarget, dir: str
     return
   }
 
-  // docx / pptx：zip 容器，文本通道读不了，走 base64 交渲染库解
-  if (target.kind === 'docx' || target.kind === 'pptx') {
+  // docx / pptx / Excel：zip 或 BIFF 容器，文本通道读不了，走 base64 交渲染库解
+  if (target.kind === 'docx' || target.kind === 'pptx' || target.kind === 'sheet') {
     const file = await window.workbench.readBinaryFile(target.path)
     if (!alive())
       return
@@ -510,6 +510,7 @@ const runningIds = computed(() =>
  * 右栏吃掉剩余宽度，两栏各自滚。外框的留白与笔记 / 视频页同一套（左右与下边距取卡片间距，
  * 顶边归 .shell 管）。栏间留白挪到左栏的 margin-right 上，不用 grid 的 gap ——
  * 收起时留白也要跟着收到 0，gap 做不到（与视频页同一套做法）。
+ * 右栏内部三行（对话 / 目录条 / composer）之间的间距在 .ai-view__main 上。
  */
 .ai-view {
   position: relative;
@@ -605,7 +606,8 @@ body.is-resizing-ai-tree .ai-view__side {
   position: relative;
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto auto;
-  gap: var(--sp-3);
+  /* 三行（对话 / 目录条 / composer）之间的缝取设置里的「卡片间距」，与列间距、外框留白同源 */
+  gap: var(--card-gap, 10px);
   min-width: 0;
   min-height: 0;
 }
@@ -628,11 +630,14 @@ body.is-resizing-ai-tree .ai-view__side {
 /**
  * 控制台那一行：对话与预览栏并排。预览栏的宽度长在它自己身上（AiView 里钳位，
  * 拖它左缘那条缝改），一张 Tab 都没有的时候这行只剩对话 —— 占满整行。
+ *
+ * 两栏间距取设置里的「卡片间距」（--card-gap，App.vue 写在 .app 上），和其他页的栏间缝同一档；
+ * 预览栏那条把手按这个间距落到缝线正中（见 AiPreviewPane 的 .pane__resizer）。
  */
 .ai-view__console {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: var(--sp-3);
+  gap: var(--card-gap, 10px);
   min-height: 0;
 }
 

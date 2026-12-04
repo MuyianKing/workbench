@@ -214,16 +214,23 @@ export function attachmentDataUrl(part: ParsedAttachment): string {
 }
 
 /**
- * 附件在应用里怎么打开：图给查看器，md / html / docx / pptx / pdf 进预览弹层，其余只能另存
- * （压缩包、老式 .doc / .ppt 这些应用里画不了；pdf 由 pdf.js 在页面里画，见 PdfPreview.vue；
- * html 与邮件正文同一道边界 —— 只进 sandbox 的 iframe，见 attachmentHtml）。
+ * 附件在应用里怎么打开：图给查看器，md / html / docx / pptx / pdf / Excel 进预览弹层，
+ * 其余只能另存（压缩包、老式 .doc / .ppt 这些应用里画不了；pdf 由 pdf.js 在页面里画，
+ * 见 PdfPreview.vue；Excel 由 SheetJS 读成表格，见 XlsxPreview.vue；html 与邮件正文
+ * 同一道边界 —— 只进 sandbox 的 iframe，见 attachmentHtml）。
  * 判据是**扩展名与 contentType 两条** —— 服务器转手时这两样都可能被改写或丢掉一样。
  */
-export type MailAttachmentKind = 'image' | 'markdown' | 'html' | 'docx' | 'pptx' | 'pdf' | 'file'
+export type MailAttachmentKind = 'image' | 'markdown' | 'html' | 'docx' | 'pptx' | 'pdf' | 'sheet' | 'file'
 
 const DOCX_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
 const PPTX_TYPE = 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
 const PDF_TYPE = 'application/pdf'
+/** Excel：OOXML 与老 BIFF 两种都收（SheetJS 都认，见 XlsxPreview.vue） */
+const SHEET_EXTS = new Set(['xlsx', 'xlsm', 'xls'])
+const SHEET_TYPES = new Set([
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/vnd.ms-excel',
+])
 const MARKDOWN_EXTS = new Set(['md', 'markdown', 'mdown', 'mkd'])
 const MARKDOWN_TYPES = new Set(['text/markdown', 'text/x-markdown'])
 const HTML_EXTS = new Set(['html', 'htm'])
@@ -246,6 +253,8 @@ export function attachmentKind(part: ParsedAttachment): MailAttachmentKind {
     return 'pptx'
   if (extension === 'pdf' || type === PDF_TYPE)
     return 'pdf'
+  if (SHEET_EXTS.has(extension) || SHEET_TYPES.has(type))
+    return 'sheet'
   if (MARKDOWN_EXTS.has(extension) || MARKDOWN_TYPES.has(type))
     return 'markdown'
   if (HTML_EXTS.has(extension) || HTML_TYPES.has(type))
@@ -261,8 +270,8 @@ export function attachmentKind(part: ParsedAttachment): MailAttachmentKind {
  * 附件那一行的名字与大小都是灰的，只有左首这枚小图标带色，几种文件一眼分得开。
  * **别把这套色阶扩到别处去**（也不要用它给整片附件上色）。
  *
- * 取的是各家品牌那一档色相（红 = PDF、蓝 = Word、橙 = 幻灯片、紫 = Markdown、青 = 网页），
- * 明暗两套主题下都按 500 档上下取：低饱和度的底 + 本色图标两边都读得清。
+ * 取的是各家品牌那一档色相（红 = PDF、蓝 = Word、橙 = 幻灯片、紫 = Markdown、青 = 网页、
+ * 绿 = Excel、翠绿 = 图片），明暗两套主题下都按 500 档上下取：低饱和度的底 + 本色图标两边都读得清。
  */
 export function attachmentTint(kind: MailAttachmentKind): string {
   switch (kind) {
@@ -276,6 +285,8 @@ export function attachmentTint(kind: MailAttachmentKind): string {
       return '#8b5cf6'
     case 'html':
       return '#0891b2'
+    case 'sheet':
+      return '#16a34a'
     case 'image':
       return '#10b981'
     default:
@@ -288,7 +299,7 @@ export function attachmentSizeText(base64: string): string {
   return formatMailSize(Math.floor((base64.length * 3) / 4))
 }
 
-/** 能在应用里打开的（图 / md / docx / pptx / pdf）：片子整片是一颗按钮，另存另给一颗图标按钮 */
+/** 能在应用里打开的（图 / md / docx / pptx / pdf / Excel）：片子整片是一颗按钮，另存另给一颗图标按钮 */
 export function attachmentOpenable(part: ParsedAttachment): boolean {
   return attachmentKind(part) !== 'file'
 }

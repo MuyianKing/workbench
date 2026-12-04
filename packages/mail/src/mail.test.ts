@@ -371,7 +371,7 @@ describe('附件在应用里怎么打开', () => {
   const part = (name: string, contentType = 'application/octet-stream'): ParsedAttachment =>
     ({ name, contentType, contentId: '', base64: 'AAA' })
 
-  it('图、md、html、docx、pptx、pdf 各归一类，其余是只能另存的普通文件', () => {
+  it('图、md、html、docx、pptx、pdf、Excel 各归一类，其余是只能另存的普通文件', () => {
     expect(attachmentKind(part('图.png', 'image/png'))).toBe('image')
     expect(attachmentKind(part('说明.md', 'text/markdown'))).toBe('markdown')
     // 服务器把类型改成八位字节流时还得靠扩展名认出来（两条判据互为兜底）
@@ -382,6 +382,9 @@ describe('附件在应用里怎么打开', () => {
     expect(attachmentKind(part('讲稿.pptx'))).toBe('pptx')
     expect(attachmentKind(part('合同.pdf'))).toBe('pdf')
     expect(attachmentKind(part('合同.PDF'))).toBe('pdf')
+    expect(attachmentKind(part('统计.xlsx'))).toBe('sheet')
+    expect(attachmentKind(part('统计.XLS'))).toBe('sheet')
+    expect(attachmentKind(part('统计.xlsm'))).toBe('sheet')
     expect(attachmentKind(part('老文档.doc'))).toBe('file')
     expect(attachmentKind(part('老讲稿.ppt'))).toBe('file')
     expect(attachmentKind(part('打包.zip'))).toBe('file')
@@ -394,12 +397,14 @@ describe('附件在应用里怎么打开', () => {
     expect(attachmentKind(part('未命名', 'application/vnd.openxmlformats-officedocument.presentationml.presentation'))).toBe('pptx')
     expect(attachmentKind(part('未命名', 'application/pdf'))).toBe('pdf')
     expect(attachmentKind(part('未命名', 'text/html'))).toBe('html')
+    expect(attachmentKind(part('未命名', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'))).toBe('sheet')
+    expect(attachmentKind(part('未命名', 'application/vnd.ms-excel'))).toBe('sheet')
   })
 
   it('每类给一个色（唯一按文件类型着色的一处，见 attachmentTint 的说明）', () => {
-    const kinds = ['pdf', 'docx', 'pptx', 'markdown', 'html', 'image', 'file'] as const
+    const kinds = ['pdf', 'docx', 'pptx', 'markdown', 'html', 'image', 'sheet', 'file'] as const
     const colors = kinds.map(kind => attachmentTint(kind))
-    // 七类各有各的色，认不出的那种是中性灰
+    // 八类各有各的色，认不出的那种是中性灰
     expect(new Set(colors).size).toBe(kinds.length)
     for (const color of colors) expect(color).toMatch(/^#[0-9a-f]{6}$/)
     expect(attachmentTint('file')).toBe('#8a8a8a')

@@ -64,20 +64,21 @@ describe('resolveAiPreview', () => {
     })
   })
 
-  it('画法按扩展名定：markdown / 图片 / html / docx / pptx / 其余文本', () => {
+  it('画法按扩展名定：markdown / 图片 / html / docx / pptx / Excel / 其余文本', () => {
     expect(resolveAiPreview('a.MD', DIR)).toMatchObject({ kind: 'markdown' })
     expect(resolveAiPreview('shots/界面.PNG', DIR)).toMatchObject({ kind: 'image' })
     expect(resolveAiPreview('页面.html', DIR)).toMatchObject({ kind: 'html' })
     expect(resolveAiPreview('页面.htm', DIR)).toMatchObject({ kind: 'html' })
     expect(resolveAiPreview('报告.docx', DIR)).toMatchObject({ kind: 'docx' })
     expect(resolveAiPreview('汇报.pptx', DIR)).toMatchObject({ kind: 'pptx' })
+    expect(resolveAiPreview('数据.xlsx', DIR)).toMatchObject({ kind: 'sheet' })
+    expect(resolveAiPreview('数据.xlsm', DIR)).toMatchObject({ kind: 'sheet' })
+    expect(resolveAiPreview('数据.XLS', DIR)).toMatchObject({ kind: 'sheet' })
     expect(resolveAiPreview('package.json', DIR)).toMatchObject({ kind: 'text' })
     expect(resolveAiPreview('README', DIR)).toMatchObject({ kind: 'text' })
   })
 
-  it('解不了的格式明确说不：Excel 与老二进制格式，不掉进文本通道读乱码', () => {
-    expect(resolveAiPreview('数据.xlsx', DIR)).toMatchObject({ ok: false })
-    expect(resolveAiPreview('数据.xls', DIR)).toMatchObject({ ok: false })
+  it('只有真解不了的老二进制格式明确说不，不掉进文本通道读乱码', () => {
     expect(resolveAiPreview('旧文档.doc', DIR)).toMatchObject({ ok: false })
     expect(resolveAiPreview('旧演示.ppt', DIR)).toMatchObject({ ok: false })
   })

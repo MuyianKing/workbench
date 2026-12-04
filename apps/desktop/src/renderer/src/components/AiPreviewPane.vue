@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { AiPreviewState } from '@workbench/ai'
 /**
- * AI 对话右侧的**预览栏**：回答里的文件链接（`[测试](../test.md)`）与轮尾「写下 N 个文件」
+ * AI 对话右侧的**预览栏**：回答里的文件链接（`[测试](../test.md)`）与轮尾「产物」行
  * 点开就摊在这里。
  *
  * 它是**页内的一个分栏面板，不是弹层**（AppDialog 那套规矩不适用）—— 读文件与继续看对话
@@ -17,10 +17,12 @@ import type { AiPreviewState } from '@workbench/ai'
  * 宽度定在卡片自己身上（`:style`），比写在列模板里直 —— 反正拖动时每帧都要改它。
  */
 import { Close } from '@element-plus/icons-vue'
+import { ref } from 'vue'
 import AiPreviewDoc from '@/components/AiPreviewDoc.vue'
 import AiPreviewHtml from '@/components/AiPreviewHtml.vue'
 import AiPreviewSlides from '@/components/AiPreviewSlides.vue'
 import MarkdownView from '@/components/MarkdownView.vue'
+import XlsxPreview from '@/components/XlsxPreview.vue'
 import { startPointerDrag } from '@/composables/use-pointer-drag'
 
 const props = defineProps<{
@@ -41,24 +43,38 @@ const emit = defineEmits<{
  * 左缘那条缝：以按下那一刻的宽度为基准，往左拖 = 变宽（与 PanelResizer 同一套做法 ——
  * 不能每帧拿 props.width 现算，钳位会让手感发飘）；拖动期间的光标与文本选择由
  * global.css 的 body.is-resizing-ai-preview 兜住。
+ *
+ * 这条是特例（拖右栏、方向相反、不落盘），但表现形式跟公共 PanelResizer 一致 ——
+ * 拖动期间把手一直亮着，指针滑出缝线也不灭，看着才像拖动没断。
  */
+const dragging = ref(false)
+
 function onResizeDown(event: PointerEvent): void {
   if (event.button !== 0)
     return
   event.preventDefault()
 
   const startWidth = props.width
+  dragging.value = true
   startPointerDrag({
     start: { x: event.clientX, y: event.clientY },
     bodyClass: 'is-resizing-ai-preview',
     onMove: (moveEvent, start) => emit('resize', startWidth + (start.x - moveEvent.clientX)),
+    onCleanup: () => {
+      dragging.value = false
+    },
   })
 }
 </script>
 
 <template>
   <aside class="pane panel" :style="{ width: `${width}px` }">
-    <span class="pane__resizer" title="拖动调整预览栏宽度" @pointerdown="onResizeDown" />
+    <span
+      class="pane__resizer"
+      :class="{ 'is-dragging': dragging }"
+      title="拖动调整预览栏宽度"
+      @pointerdown="onResizeDown"
+    />
 
     <header class="pane__tabs">
       <div class="pane__tablist" role="tablist">
@@ -107,6 +123,7 @@ function onResizeDown(event: PointerEvent): void {
           />
           <AiPreviewDoc v-else-if="state.kind === 'docx'" :binary="state.binary" />
           <AiPreviewSlides v-else-if="state.kind === 'pptx'" :binary="state.binary" />
+          <XlsxPreview v-else-if="state.kind === 'sheet'" :binary="state.binary" />
           <AiPreviewHtml
             v-else-if="state.kind === 'html'"
             :source="state.text"
@@ -133,17 +150,27 @@ function onResizeDown(event: PointerEvent): void {
   min-height: 0;
   min-width: 0;
   padding: var(--sp-3);
+  /* 公共 .panel 的 overflow:hidden 会把探出左缘半个身位的把手裁成残疾（只剩半截、没有圆角）——
+     这条缝和别的面板把手一样要完整显示，所以这里覆盖成 visible。裁切改由内部各自兜：
+     Tab 头 .pane__tabs 自己 overflow:hidden 接住圆角，正文 .pane__page 各自滚。 */
+  overflow: visible;
 }
 
 /**
- * 左缘的拖拽缝：通高 10px 热区，跨在缝线上（左缘外探一半），看得见的只有
- * 正中间那个小竖条 —— 与笔记 / 视频页那条分隔条同一副样子。
+ * 左缘的拖拽缝：通高 10px 热区，看得见的只有正中间那个小竖条 —— 样式与公共
+ * PanelResizer 一字不差：平时隐着，指针落到缝线上或正在拖时才填实（拖动中即使指针
+ * 滑出缝线也靠 is-dragging 保持填实，不像断）。
+ *
+ * 落点：缝线是预览栏与对话栏之间的那条 gap（宽度取设置里的 --card-gap，见 AiView 的
+ * .ai-view__console）。这条缝相对 .pane 的 padding box 定位：先退回面板的 1px 边框，
+ * 再往左半个 gap 到缝线中线，最后退半个把手宽让它的中心压在中线上。
+ * 这条的特例只在逻辑上：拖右栏、方向相反、不落盘 —— 表现形式与其他把手一致。
  */
 .pane__resizer {
   position: absolute;
   top: 0;
   bottom: 0;
-  left: -5px;
+  left: calc(-1px - var(--card-gap, 10px) / 2 - 5px);
   width: 10px;
   cursor: ew-resize;
   z-index: 10;
@@ -164,7 +191,8 @@ function onResizeDown(event: PointerEvent): void {
   transition: opacity 0.15s ease, background 0.15s ease;
 }
 
-.pane__resizer:hover::after {
+.pane__resizer:hover::after,
+.pane__resizer.is-dragging::after {
   background: var(--ink);
   opacity: 1;
 }
