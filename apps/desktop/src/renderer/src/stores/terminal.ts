@@ -720,6 +720,28 @@ export const useTerminalStore = defineStore('terminal', () => {
     return true
   }
 
+  /**
+   * 启动命令自己退出、按端口也没探到服务：把这次启动落成失败。
+   *
+   * 只由 projects store 在启动退出复核后调用（见 `verifyStartResult`）；端口探测失败（未知）
+   * 时不要用 —— 那可能是服务还没起来，不是启动失败。
+   */
+  function failStart(id: string): void {
+    const rt = runtimeOf(id)
+    rt.status = 'failed'
+    rt.external = false
+    rt.pid = undefined
+    rt.startedAt = undefined
+
+    for (const target of terminalsOfProject(id)) {
+      if (target.kind !== 'start')
+        continue
+      target.status = 'failed'
+      target.pid = undefined
+      target.startedAt = undefined
+    }
+  }
+
   // ---------- 事件订阅 ----------
 
   /** 后端推来的日志 / 状态 / 终端开关都归这里管（由 store 的 init 统一调用） */
@@ -798,5 +820,6 @@ export const useTerminalStore = defineStore('terminal', () => {
     ensurePortFree,
     detectTarget,
     stopTarget,
+    failStart,
   }
 })

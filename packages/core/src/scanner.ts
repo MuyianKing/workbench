@@ -1,3 +1,4 @@
+import type { ProjectType } from './project-type'
 import { TOOL_CONFIG_FILES } from './dev-port'
 /**
  * 项目目录扫描：读 package.json / 锁文件 / 构建配置，得出添加项目预览所需的一切。
@@ -8,6 +9,7 @@ import { TOOL_CONFIG_FILES } from './dev-port'
  *    能原样留在 vitest 里跑，不必为了换运行时把测试改成 Rust。
  */
 import { resolveWithinProject } from './project-path'
+import { scriptCommandFor } from './script-command'
 
 export type PackageManager = 'npm' | 'yarn' | 'pnpm'
 
@@ -17,16 +19,26 @@ export interface ScanResult {
   error?: string
   /** package.json 存在但内容损坏（没有可识别的 Node 脚本） */
   parseError?: boolean
-  /** 目录里没有 package.json（如 Rust / Tauri 项目） */
+  /** 目录里没有 package.json（如 Rust / Tauri / Java 后端项目） */
   missingPackageJson?: boolean
+  /** node = package.json；java = Maven / Gradle 后端；other = 都没识别到 */
+  projectType: ProjectType
   name: string
   version: string
   framework: string
+  /** 后端项目清单里的描述（pom.xml / build.gradle），仅用于展示 */
+  description?: string
   detectedPackageManager: PackageManager
   lockFile?: string
   serve?: string
   build: string[]
   allScripts: string[]
+  /** 后端项目建议的启动命令（整行原文，加入后挂成自定义命令） */
+  serveCommand?: string
+  /** 后端项目建议的打包命令（整行原文） */
+  buildCommand?: string
+  /** 后端配置里声明的监听端口（Spring Boot 的 server.port），仅 Java */
+  servePort?: number
   outputDir?: string
   /** package.json 的 engines.node，缺失时回退 .nvmrc */
   enginesNode?: string
@@ -226,10 +238,295 @@ async function detectNodeRequirement(
   return {}
 }
 
+// ---------- 后端项目（Java Maven / Gradle） ----------
+
+/** 根目录里能当作「启动脚本」的文件：start / run / boot / serve / dev 开头 */
+const START_SCRIPT_RE = /^(start|run|boot|serve|dev)([-_.]|$)/i
+
+/** 这些是构建包装器，不是项目自己的启动脚本 */
+const WRAPPER_FILES = new Set(['mvnw', 'mvnw.cmd', 'gradlew', 'gradlew.bat'])
+
+interface MavenMeta {
+  name?: string
+  version?: string
+  description?: string
+  modules: string[]
+  springBoot: boolean
+}
+
+interface GradleMeta {
+  name?: string
+  version?: string
+  description?: string
+  springBoot: boolean
+}
+
+/**
+ * 去掉 pom.xml 里可能抢先命中标签的嵌套块。
+ *
+ * `<parent>` 自带 version、`<dependencies>` 里每个依赖都有版本，不剥掉的话
+ * 顶层 `<version>` 会读到父 POM 或某个依赖的版本。只用「非贪婪 + 成对标签」这一条规则，
+ * 足够覆盖常见 pom；真遇到注释里写了 `</parent>` 这类极端写法，读到的元信息最多不准，不影响能不能加入。
+ */
+function stripXmlBlocks(xml: string): string {
+  return xml
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<parent>[\s\S]*?<\/parent>/gi, '')
+    .replace(/<dependencies>[\s\S]*?<\/dependencies>/gi, '')
+    .replace(/<dependencyManagement>[\s\S]*?<\/dependencyManagement>/gi, '')
+    .replace(/<build>[\s\S]*?<\/build>/gi, '')
+    .replace(/<profiles>[\s\S]*?<\/profiles>/gi, '')
+    .replace(/<reporting>[\s\S]*?<\/reporting>/gi, '')
+}
+
+/** 读第一个同名标签的文本；空文本当没有 */
+function firstTag(xml: string, tag: string): string | undefined {
+  const matched = xml.match(new RegExp(`<${tag}>\\s*([\\s\\S]*?)\\s*</${tag}>`, 'i'))
+  return matched?.[1]?.trim() || undefined
+}
+
+function parseMaven(xml: string): MavenMeta {
+  const cleaned = stripXmlBlocks(xml)
+  const modulesBlock = xml.match(/<modules>([\s\S]*?)<\/modules>/i)?.[1] ?? ''
+  const modules = [...modulesBlock.matchAll(/<module>\s*([^<]+?)\s*<\/module>/gi)].map(m => m[1])
+  return {
+    name: firstTag(cleaned, 'name') ?? firstTag(cleaned, 'artifactId'),
+    version: firstTag(cleaned, 'version'),
+    description: firstTag(cleaned, 'description'),
+    modules,
+    springBoot: /spring-boot/i.test(xml),
+  }
+}
+
+function parseGradle(settings: string | null, build: string): GradleMeta {
+  const name = settings?.match(/rootProject\.name\s*=\s*['"]([^'"]+)['"]/)?.[1]
+    ?? build.match(/rootProject\.name\s*=\s*['"]([^'"]+)['"]/)?.[1]
+  const version = build.match(/^\s*version\s*=\s*['"]([^'"]+)['"]/m)?.[1]
+  const description = build.match(/^\s*description\s*=\s*['"]([^'"]+)['"]/m)?.[1]
+  return {
+    name,
+    version,
+    description,
+    springBoot: /org\.springframework\.boot|spring-boot/i.test(build),
+  }
+}
+
+/**
+ * 根目录里认一个启动脚本：start* 最优先，其次 run / boot / serve / dev。
+ *
+ * 按扩展名交给 `scriptCommandFor` 决定执行方式（bat/cmd 直接跑、ps1 过 PowerShell、
+ * jar 过 java、sh 过 bash、exe 直接跑），返回的是可直接执行的整行命令。
+ */
+async function detectStartCommand(scan: ScanFs, root: string): Promise<string | undefined> {
+  const candidates = (await scan.listDir(root))
+    .filter(name => /\.(bat|cmd|ps1|sh|jar|exe)$/i.test(name))
+    .filter(name => !WRAPPER_FILES.has(name.toLowerCase()))
+    .filter(name => START_SCRIPT_RE.test(name))
+  if (!candidates.length)
+    return undefined
+
+  const priority = ['start', 'run', 'boot', 'serve', 'dev']
+  const rank = (name: string): number => {
+    const index = priority.findIndex(key => name.toLowerCase().startsWith(key))
+    return index === -1 ? priority.length : index
+  }
+  candidates.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
+  return scriptCommandFor(candidates[0]).command
+}
+
+async function detectMavenOutputDir(
+  scan: ScanFs,
+  root: string,
+  modules: string[],
+): Promise<string | undefined> {
+  if (await isNonEmptyDir(scan, joinPath(root, 'target')))
+    return 'target'
+  for (const module of modules) {
+    const dir = `${module}/target`
+    if (await isNonEmptyDir(scan, joinPath(root, dir)))
+      return dir
+  }
+  return undefined
+}
+
+async function detectGradleOutputDir(scan: ScanFs, root: string): Promise<string | undefined> {
+  if (await isNonEmptyDir(scan, joinPath(root, 'build/libs')))
+    return 'build/libs'
+  if (await isNonEmptyDir(scan, joinPath(root, 'build')))
+    return 'build'
+  return undefined
+}
+
+/** 有 Windows 包装器就用项目自带的，缺了才退回系统命令（需在 PATH） */
+async function buildWrapper(scan: ScanFs, root: string, wrapper: string, fallback: string): Promise<string> {
+  const names = await scan.listDir(root)
+  return names.some(name => name.toLowerCase() === wrapper) ? wrapper : fallback
+}
+
+/** Spring Boot 的配置文件在模块的 src/main/resources 下 */
+const SPRING_RESOURCE_DIR = 'src/main/resources'
+const SPRING_CONFIG_FILES = ['application.yml', 'application.yaml', 'application.properties']
+
+function toPort(raw: string): number | undefined {
+  const port = Number(raw)
+  return Number.isInteger(port) && port >= 1 && port <= 65535 ? port : undefined
+}
+
+/**
+ * 从 application.yml 里读 server.port。
+ *
+ * 只认顶层 `server:` 块下的 `port:`；遇到下一个顶层键（缩进回到 0）就停。
+ * 不引 YAML 解析器 —— 这里只需要一个数字，注释、空行按行剥掉即可。
+ */
+function parseYamlServerPort(text: string): number | undefined {
+  let inServer = false
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.replace(/#.*$/, '')
+    if (!line.trim())
+      continue
+    const indent = line.length - line.trimStart().length
+    if (!inServer) {
+      if (/^server:\s*$/.test(line))
+        inServer = true
+      continue
+    }
+    if (indent === 0)
+      break
+    const matched = line.match(/^\s+port:\s*['"]?(\d{1,5})['"]?\s*$/)
+    if (matched)
+      return toPort(matched[1])
+  }
+  return undefined
+}
+
+function parsePropertiesServerPort(text: string): number | undefined {
+  const matched = text.match(/^\s*server\.port\s*=\s*(\d{1,5})\s*$/m)
+  return matched ? toPort(matched[1]) : undefined
+}
+
+/**
+ * 读 Java 后端配置里声明的监听端口：先根目录，再各模块的 src/main/resources。
+ *
+ * 这是「日志还没出来之前」的期望端口；运行时从日志认出的实际端口仍然优先（见 dev-port.ts）。
+ * 读不到就返回 undefined，由用户手填或日志识别兜底。
+ */
+async function detectJavaServePort(
+  scan: ScanFs,
+  root: string,
+  modules: string[],
+): Promise<number | undefined> {
+  const bases = [root, ...modules.map(module => joinPath(root, module))]
+  for (const base of bases) {
+    for (const file of SPRING_CONFIG_FILES) {
+      const text = await scan.readText(joinPath(joinPath(base, SPRING_RESOURCE_DIR), file))
+      if (text === null)
+        continue
+      const port = file.endsWith('.properties')
+        ? parsePropertiesServerPort(text)
+        : parseYamlServerPort(text)
+      if (port)
+        return port
+    }
+  }
+  return undefined
+}
+
+async function scanMaven(scan: ScanFs, root: string, xml: string): Promise<ScanResult> {
+  const meta = parseMaven(xml)
+  const mvn = await buildWrapper(scan, root, 'mvnw.cmd', 'mvn')
+  const startCommand = await detectStartCommand(scan, root)
+  const multiModule = meta.modules.length > 0
+
+  // 多模块的启动入口不唯一，不猜 spring-boot:run；根目录有启动脚本（如 start-ruoyi.bat）就用它
+  let serveCommand: string | undefined
+  if (startCommand)
+    serveCommand = startCommand
+  else if (meta.springBoot && !multiModule)
+    serveCommand = `${mvn} spring-boot:run`
+
+  return {
+    ok: false,
+    missingPackageJson: true,
+    projectType: 'java',
+    name: meta.name || baseName(root),
+    version: meta.version || '0.0.0',
+    framework: meta.springBoot ? 'Spring Boot' : 'Maven',
+    description: meta.description,
+    detectedPackageManager: 'npm',
+    build: [],
+    allScripts: [],
+    serveCommand,
+    buildCommand: `${mvn} clean package -DskipTests`,
+    servePort: await detectJavaServePort(scan, root, meta.modules),
+    outputDir: await detectMavenOutputDir(scan, root, meta.modules),
+  }
+}
+
+async function scanGradle(
+  scan: ScanFs,
+  root: string,
+  build: string,
+  settings: string | null,
+): Promise<ScanResult> {
+  const meta = parseGradle(settings, build)
+  const gradle = await buildWrapper(scan, root, 'gradlew.bat', 'gradle')
+  const startCommand = await detectStartCommand(scan, root)
+  // settings.gradle 里有 include 就是多工程，同样不猜 bootRun
+  const multiModule = /(^|\n)\s*include\b/.test(settings ?? '')
+
+  let serveCommand: string | undefined
+  if (startCommand)
+    serveCommand = startCommand
+  else if (meta.springBoot && !multiModule)
+    serveCommand = `${gradle} bootRun`
+
+  return {
+    ok: false,
+    missingPackageJson: true,
+    projectType: 'java',
+    name: meta.name || baseName(root),
+    version: meta.version || '0.0.0',
+    framework: meta.springBoot ? 'Spring Boot' : 'Gradle',
+    description: meta.description,
+    detectedPackageManager: 'npm',
+    build: [],
+    allScripts: [],
+    serveCommand,
+    buildCommand: `${gradle} build -x test`,
+    servePort: await detectJavaServePort(scan, root, []),
+    outputDir: await detectGradleOutputDir(scan, root),
+  }
+}
+
+/**
+ * 没有 package.json 时，看看是不是 Java 后端。
+ *
+ * 只认根目录的清单：Maven 的 pom.xml、Gradle 的 build.gradle(.kts) / settings.gradle(.kts)。
+ * 命中就返回带类型与建议命令的结果；都不是则返回 null，由调用方走原来的 missingPackageJson 兜底。
+ */
+async function detectBackend(scan: ScanFs, root: string): Promise<ScanResult | null> {
+  const pom = await scan.readText(joinPath(root, 'pom.xml'))
+  if (pom !== null)
+    return scanMaven(scan, root, pom)
+
+  const gradleBuild
+    = (await scan.readText(joinPath(root, 'build.gradle')))
+      ?? (await scan.readText(joinPath(root, 'build.gradle.kts')))
+  if (gradleBuild !== null) {
+    const settings
+      = (await scan.readText(joinPath(root, 'settings.gradle')))
+        ?? (await scan.readText(joinPath(root, 'settings.gradle.kts')))
+    return scanGradle(scan, root, gradleBuild, settings)
+  }
+
+  return null
+}
+
 /** 读取并分析一个项目目录，得到可用于添加项目预览的结果 */
 export async function scanProject(scan: ScanFs, dirPath: string): Promise<ScanResult> {
   const empty: ScanResult = {
     ok: false,
+    projectType: 'other',
     name: '',
     version: '',
     framework: '',
@@ -244,8 +541,12 @@ export async function scanProject(scan: ScanFs, dirPath: string): Promise<ScanRe
 
   const raw = await scan.readText(joinPath(dirPath, 'package.json'))
   if (raw === null) {
-    // 没有 package.json 不再直接判死：Rust / Tauri 这类项目加入后，
-    // 可在详情抽屉里挂自定义命令（cargo tauri dev / cargo build）来启动打包。
+    // 没有 package.json 时先看是不是 Java 后端（pom.xml / build.gradle），
+    // 命中就带回类型与建议命令；都不是再走「没有可自动识别的命令」的兜底，
+    // 由用户在详情抽屉里挂自定义命令（cargo tauri dev / cargo build）。
+    const backend = await detectBackend(scan, dirPath)
+    if (backend)
+      return backend
     return {
       ...empty,
       missingPackageJson: true,
@@ -269,6 +570,7 @@ export async function scanProject(scan: ScanFs, dirPath: string): Promise<ScanRe
     // 解析失败不直接拒绝：没有可识别的脚本，但仍可加入后再配命令
     return {
       ...empty,
+      projectType: 'node',
       parseError: true,
       name: baseName(dirPath),
       error: 'package.json 解析失败，文件格式可能已损坏',
@@ -286,6 +588,7 @@ export async function scanProject(scan: ScanFs, dirPath: string): Promise<ScanRe
 
   return {
     ok: true,
+    projectType: 'node',
     name: pkg.name || baseName(dirPath),
     version: pkg.version || '0.0.0',
     framework: detectFramework(deps),

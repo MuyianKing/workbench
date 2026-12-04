@@ -1,5 +1,5 @@
-import type { AddProjectInput, CommandEntry, Project, ProjectGitPull, Result, TerminalKind, WorkbenchApi } from '@/types'
-import { fail, nextProjectColor, ok, samePath } from '@workbench/core'
+import type { AddProjectInput, CommandEntry, CustomCommand, Project, ProjectGitPull, ProjectScripts, Result, ScanResult, TerminalKind, WorkbenchApi } from '@/types'
+import { customRef, fail, nextProjectColor, ok, samePath } from '@workbench/core'
 import { openDialog } from './api-system'
 import { errorText, guard, invoke } from './bridge'
 import { emit } from './events'
@@ -30,6 +30,32 @@ function withCommand(
 ): Promise<Result<null>> {
   const entry = state.commandList().find(item => item.id === id)
   return entry ? task(entry) : Promise.resolve(fail('找不到该命令'))
+}
+
+/**
+ * 后端项目（Java）的启动 / 打包：识别到的是整行命令，挂成自定义命令再引用。
+ *
+ * `scripts.serve/build` 存的是 `@custom:<i>`，执行时按原文走 `cmd /C`，
+ * 不依赖 node / npm / nvm（见 session.ts 的 commandLineOf 与 stores/projects.ts 的 guardProject）。
+ */
+function backendScripts(scan: ScanResult): ProjectScripts {
+  const custom: CustomCommand[] = []
+  let serve: string | undefined
+  let build: string[] = []
+  let defaultBuild: string | undefined
+
+  if (scan.serveCommand) {
+    custom.push({ name: '启动', command: scan.serveCommand })
+    serve = customRef(custom.length - 1)
+  }
+  if (scan.buildCommand) {
+    custom.push({ name: '打包', command: scan.buildCommand })
+    const ref = customRef(custom.length - 1)
+    build = [ref]
+    defaultBuild = ref
+  }
+
+  return { serve, build, defaultBuild, custom: custom.length ? custom : undefined }
 }
 
 export const projectApi = {
@@ -71,6 +97,15 @@ export const projectApi = {
       return fail(scan.error ?? '项目扫描失败')
 
     const buildList = Array.isArray(input.build) ? input.build : scan.build
+    // 后端项目：识别到的是整行命令，挂成自定义命令；前端仍旧用 package.json 的脚本名
+    const scripts: ProjectScripts
+      = scan.projectType === 'java'
+        ? backendScripts(scan)
+        : {
+            serve: input.serve || scan.serve,
+            build: buildList,
+            defaultBuild: input.defaultBuild || buildList[0],
+          }
 
     const project: Project = {
       id: crypto.randomUUID(),
@@ -80,18 +115,18 @@ export const projectApi = {
       color: nextProjectColor(state.projects().map(item => item.color)),
       packageManager: 'auto',
       detectedPackageManager: scan.detectedPackageManager,
-      framework: scan.framework || 'Node',
+      framework: scan.framework || (scan.projectType === 'java' ? 'Java' : 'Node'),
+      projectType: scan.projectType,
+      description: scan.description,
       version: scan.version || '0.0.0',
-      scripts: {
-        serve: input.serve || scan.serve,
-        build: buildList,
-        defaultBuild: input.defaultBuild || buildList[0],
-      },
+      scripts,
       outputDir: scan.outputDir ?? '',
+      // Java 后端把配置里声明的 server.port 记成期望端口：日志识别不到时也能打开浏览器 / 检测 / 查占用
+      portOverride: scan.projectType === 'java' ? scan.servePort : undefined,
       nodeRequirement: scan.enginesNode,
       autoOpenExplorer: true,
       // 客观记下有没有 package.json，仅供「安装依赖」按钮判断；不作为项目分类展示
-      hasPackageJson: scan.ok || scan.parseError === true,
+      hasPackageJson: scan.projectType === 'node',
       // 首页展示：只有界面明确勾了才写 true —— 缺省与老项目都是不展示（见 Project.home）
       home: input.home === true || undefined,
       groupId: input.groupId,
@@ -159,6 +194,18 @@ export const projectApi = {
       title: '选择要启动的程序',
       filters: [
         { name: '程序', extensions: ['exe', 'lnk', 'bat', 'cmd'] },
+        { name: '全部文件', extensions: ['*'] },
+      ],
+    }),
+  /** 启动命令的「浏览」：从项目根打开文件对话框，挑一个可执行脚本 */
+  pickCommandFile: (defaultPath?: string) =>
+    openDialog({
+      directory: false,
+      multiple: false,
+      title: '选择要执行的脚本',
+      defaultPath,
+      filters: [
+        { name: '脚本 / 程序', extensions: ['bat', 'cmd', 'ps1', 'sh', 'jar', 'exe'] },
         { name: '全部文件', extensions: ['*'] },
       ],
     }),

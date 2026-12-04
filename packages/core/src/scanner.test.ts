@@ -251,6 +251,7 @@ describe('scanProject', () => {
     const scan = await scanProject(nodeFs, dir)
 
     expect(scan.ok).toBe(true)
+    expect(scan.projectType).toBe('node')
     expect(scan.name).toBe('admin-web')
     expect(scan.version).toBe('1.2.0')
     expect(scan.framework).toBe('Vite')
@@ -296,6 +297,7 @@ describe('scanProject', () => {
     const scan = await scanProject(nodeFs, dir)
 
     expect(scan.ok).toBe(false)
+    expect(scan.projectType).toBe('other')
     expect(scan.missingPackageJson).toBe(true)
     expect(scan.parseError).toBeUndefined()
     expect(scan.error).toContain('package.json')
@@ -308,9 +310,169 @@ describe('scanProject', () => {
     const scan = await scanProject(nodeFs, dir)
 
     expect(scan.ok).toBe(false)
+    expect(scan.projectType).toBe('node')
     expect(scan.parseError).toBe(true)
     expect(scan.error).toContain('解析失败')
     // 名字保底为目录名，加入后才有显示名
     expect(scan.name.length).toBeGreaterThan(0)
+  })
+})
+
+/** 一份多模块 Spring Boot 的根 pom，带嵌套的依赖版本，验证顶层元信息不会被读错 */
+const MAVEN_POM = `<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>com.ruoyi</groupId>
+  <artifactId>ruoyi</artifactId>
+  <version>3.9.2</version>
+  <name>ruoyi</name>
+  <description>若依管理系统</description>
+  <modules>
+    <module>ruoyi-admin</module>
+    <module>ruoyi-system</module>
+  </modules>
+  <dependencies>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-web</artifactId>
+      <version>3.0.0</version>
+    </dependency>
+  </dependencies>
+</project>`
+
+describe('scanProject 后端（Java Maven / Gradle）', () => {
+  it('maven 多模块 + start 脚本：识别类型、元信息与命令', async () => {
+    const dir = makeProject(undefined, {
+      'pom.xml': MAVEN_POM,
+      'start-ruoyi.bat': '@echo off',
+    })
+    // 交互式菜单脚本不能被当成启动命令
+    writeFileSync(join(dir, 'ry.bat'), '@echo off')
+
+    const scan = await scanProject(nodeFs, dir)
+
+    expect(scan.ok).toBe(false)
+    expect(scan.missingPackageJson).toBe(true)
+    expect(scan.projectType).toBe('java')
+    expect(scan.framework).toBe('Spring Boot')
+    expect(scan.name).toBe('ruoyi')
+    expect(scan.version).toBe('3.9.2')
+    expect(scan.description).toBe('若依管理系统')
+    // 顶层 version 不能被 dependencies 里的 3.0.0 抢走
+    expect(scan.version).not.toBe('3.0.0')
+    expect(scan.serveCommand).toBe('start-ruoyi.bat')
+    expect(scan.buildCommand).toBe('mvn clean package -DskipTests')
+  })
+
+  it('有 mvnw.cmd 时构建走项目自带包装器', async () => {
+    const dir = makeProject(undefined, {
+      'pom.xml': MAVEN_POM,
+      'mvnw.cmd': '@echo off',
+    })
+    const scan = await scanProject(nodeFs, dir)
+
+    expect(scan.buildCommand).toBe('mvnw.cmd clean package -DskipTests')
+  })
+
+  it('多模块没有启动脚本时不猜 spring-boot:run', async () => {
+    const dir = makeProject(undefined, { 'pom.xml': MAVEN_POM })
+    const scan = await scanProject(nodeFs, dir)
+
+    expect(scan.serveCommand).toBeUndefined()
+    expect(scan.buildCommand).toBe('mvn clean package -DskipTests')
+  })
+
+  it('单模块 Spring Boot 没有启动脚本时退回 spring-boot:run', async () => {
+    const single = MAVEN_POM.replace(/<modules>[\s\S]*?<\/modules>/, '')
+    const dir = makeProject(undefined, { 'pom.xml': single })
+    const scan = await scanProject(nodeFs, dir)
+
+    expect(scan.serveCommand).toBe('mvn spring-boot:run')
+  })
+
+  it('名字不像启动脚本的不选（ry.bat 这类交互脚本）', async () => {
+    const dir = makeProject(undefined, { 'pom.xml': MAVEN_POM, 'ry.bat': '@echo off' })
+    const scan = await scanProject(nodeFs, dir)
+
+    expect(scan.serveCommand).toBeUndefined()
+  })
+
+  it('ps1 启动脚本按 PowerShell 的方式执行', async () => {
+    const dir = makeProject(undefined, { 'pom.xml': MAVEN_POM, 'start-ruoyi.ps1': 'Write-Host hi' })
+    const scan = await scanProject(nodeFs, dir)
+
+    expect(scan.serveCommand).toBe('powershell -NoProfile -ExecutionPolicy Bypass -File start-ruoyi.ps1')
+  })
+
+  it('maven 产物目录优先根 target，其次模块 target', async () => {
+    const dir = makeProject(undefined, { 'pom.xml': MAVEN_POM })
+    mkdirSync(join(dir, 'ruoyi-admin', 'target'), { recursive: true })
+    writeFileSync(join(dir, 'ruoyi-admin', 'target', 'ruoyi-admin.jar'), 'jar')
+
+    const scan = await scanProject(nodeFs, dir)
+    expect(scan.outputDir).toBe('ruoyi-admin/target')
+  })
+
+  it('读 Spring Boot 的 application.yml 里的 server.port', async () => {
+    const dir = makeProject(undefined, {
+      'pom.xml': MAVEN_POM,
+      'ruoyi-admin/src/main/resources/application.yml': [
+        'server:',
+        '  # 服务器的HTTP端口',
+        '  port: 9000',
+        '  servlet:',
+        '    context-path: /',
+        'ruoyi:',
+        '  name: RuoYi',
+        '',
+      ].join('\n'),
+    })
+
+    const scan = await scanProject(nodeFs, dir)
+    expect(scan.servePort).toBe(9000)
+  })
+
+  it('application.properties 里的 server.port 也能读', async () => {
+    const dir = makeProject(undefined, {
+      'pom.xml': MAVEN_POM,
+      'ruoyi-admin/src/main/resources/application.properties': 'server.port=9090\n',
+    })
+
+    const scan = await scanProject(nodeFs, dir)
+    expect(scan.servePort).toBe(9090)
+  })
+
+  it('gradle：读取 settings/build 的名称版本并识别 Spring Boot', async () => {
+    const dir = makeProject(undefined, {
+      'build.gradle': [
+        'plugins {',
+        '  id \'org.springframework.boot\' version \'3.2.0\'',
+        '}',
+        'version = \'1.0.0\'',
+        'description = \'示例服务\'',
+        '',
+      ].join('\n'),
+      'settings.gradle': 'rootProject.name = \'demo\'\n',
+      'gradlew.bat': '@echo off',
+    })
+
+    const scan = await scanProject(nodeFs, dir)
+
+    expect(scan.projectType).toBe('java')
+    expect(scan.framework).toBe('Spring Boot')
+    expect(scan.name).toBe('demo')
+    expect(scan.version).toBe('1.0.0')
+    expect(scan.description).toBe('示例服务')
+    expect(scan.serveCommand).toBe('gradlew.bat bootRun')
+    expect(scan.buildCommand).toBe('gradlew.bat build -x test')
+  })
+
+  it('gradle 产物目录 build/libs 优先', async () => {
+    const dir = makeProject(undefined, { 'build.gradle': 'version = \'1.0.0\'\n' })
+    mkdirSync(join(dir, 'build', 'libs'), { recursive: true })
+    writeFileSync(join(dir, 'build', 'libs', 'demo.jar'), 'jar')
+
+    const scan = await scanProject(nodeFs, dir)
+    expect(scan.outputDir).toBe('build/libs')
   })
 })

@@ -30,15 +30,19 @@ export const TOOL_CONFIG_FILES: Record<BuildTool, string[]> = {
 }
 
 /**
- * 从 dev server 的启动输出里认出监听端口。
+ * 从启动输出里认出监听端口。
  *
- * 日志里的 `localhost:5173` 这类输出是端口唯一的线索：卡片上显示的端口、写回项目的值、
- * 以及「端口被占用」的检查都靠它。认不出的返回 undefined，调用方据此跳过占用检查。
+ * 前端工具的 `localhost:5173` 与 Spring Boot 的 `Tomcat started on port(s): 8080` 是两套写法，
+ * 这里各认一条。卡片上显示的端口、写回项目的值、以及「端口被占用」的检查都靠它；
+ * 认不出的返回 undefined，调用方据此跳过占用检查。
  */
 const LOG_PORT_RE = /(?:localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0)[:/](\d{2,5})/i
 
+/** Spring Boot（Tomcat / Netty / Undertow / Jetty）启动时打印的端口 */
+const SPRING_PORT_RE = /\b(?:Tomcat|Netty|Undertow|Jetty)\b[^\n]*?\bport(?:\(s\))?\s*[:=]?\s*(\d{2,5})/i
+
 export function parsePortFromLog(text: string): number | undefined {
-  const matched = LOG_PORT_RE.exec(text)
+  const matched = LOG_PORT_RE.exec(text) ?? SPRING_PORT_RE.exec(text)
   if (!matched)
     return undefined
 

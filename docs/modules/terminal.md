@@ -14,8 +14,10 @@
 - 子进程一律按**进程树**终止（`taskkill /T`）：`cmd /C pnpm run dev` 之下才是真正的 dev server，
   只杀 cmd 会留下占端口的孙进程；**超时清理走同一条路**，否则超时形同虚设。
 - 退出码只说明**那条命令自己**跑完了：启动类是包装链（`pnpm run dev` → `tauri dev` → `beforeDevCommand`），
-  包装层会吞掉子进程失败、退出码仍是 0 而服务没起来。状态灯的绿不能解读成「服务起来了」，
-  文案也别把启动说成成功（只有打包谈得上「打包成功」，见 `status.ts` 的 `statusLabel`）。
+  包装层会吞掉子进程失败、退出码仍是 0 而服务没起来。**启动命令正常退出后要按生效端口复核**：
+  端口在监听就把运行态接管成「运行中（外部）」（`start javaw` 这类起完就退出的脚本），约 15 秒内一直空闲
+  才落成「启动失败」；没有端口线索或探测失败时仍按中性的「已结束」处理。见 `stores/projects.ts` 的
+  `verifyStartResult` 与 `stores/terminal.ts` 的 `failStart`；文案在 `status.ts` 的 `statusLabel`。
 
 ## 实现
 

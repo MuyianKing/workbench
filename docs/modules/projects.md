@@ -13,8 +13,15 @@
   `.el-tag__content` 的 `overflow: hidden`。
 - **排序结果稳定**：按「最近使用」排序时，点启动不会让卡片跳到第一位；**排序方式本身被记住**（数据文件里的行为偏好），
   **分组筛选刻意不记**（临时的镜片）。
-- **监听端口不手填**：启动后从日志认出的实际端口写回 `Project.port`，停止时清空（应用直接退出、服务还在跑时保留到下次
-  启动）；界面只读展示，占用检查与外部探测都只认这一个值，别在抽屉 / 添加弹窗里再开一个输入口。
+- **项目类型只按目录里的清单判定**（`packages/core/src/project-type.ts`）：`package.json` → Node，
+  `pom.xml` / `build.gradle(.kts)` → Java，其余 → 其他；老数据缺 `projectType` 时用 `projectTypeOf` 按 `hasPackageJson`
+  兜底，不强制改写。Java 的启动 / 打包是**整行命令**，一律挂成 `scripts.custom` 再以 `@custom:<i>` 引用执行，
+  不另开一条执行通道；类型标签用中性灰，不占运行状态与项目标识色的颜色语义。
+- **监听端口：自动识别为主，允许手动兜底**：启动后从日志认出的实际端口写回 `Project.port`，停止时清空（应用直接退出、
+  服务还在跑时保留到下次启动）；用户可在详情抽屉里填 `Project.portOverride`（留空 = 自动），日志识别不到时（如 Java
+  服务的日志格式不认）就用它打开浏览器、检测运行状态与启动前查占用。**自动维护只动 `port`，不清手动值**；两者都在时
+  运行态的实际端口优先展示，检测 / 查占用优先用手动值。占用检查与外部探测都只认这个「生效端口」，别在添加弹窗里再开
+  第二个输入口。
   更新安装只杀应用本身、dev server 会活下来，下次启动**按这个端口把它接着认成「外部运行中」**（见下面「残留清理」）。
   **探测失败不能清端口**：`checkPort` 超时 / 通道出错时端口状态是未知的，`detect()` 只在确认空闲（`known && !running`）
   时清空。一次超时就把端口抹掉，下次启动的残留清理会把还在跑的 dev server 当残留 `killTree`（端口没了 = 无法接管）；
@@ -49,10 +56,34 @@
   与中间那张卡片里，独立成页后不再受栏宽限制。工具带的左右留白由外壳给（`--card-gap`，见 global.css 的 `.filter` 一节）——
   与下面第一张卡片的左缘、最后一张卡片的右缘同一条竖线，工具带贴死窗口边就是漏了这一段。
 - 选目录即自动读取 `package.json`：识别框架、版本、全部 scripts、锁文件与产物目录。
-- **没有 `package.json` 的目录（如 Rust / Tauri 项目，只有 `Cargo.toml`）也能加入**：扫描器用
+- **Java 后端（Maven / Gradle）也会自动识别**：根目录有 `pom.xml` → Maven，`build.gradle(.kts)` / `settings.gradle(.kts)`
+  → Gradle；类型记为 `java`，框架按是否含 `spring-boot` 记为 `Spring Boot`，否则 `Maven` / `Gradle`。从 pom 读
+  `<name>` / `<version>` / `<description>`（先剥掉 `<parent>`、`<dependencies>`、`<build>` 等嵌套块，避免读到父 POM 或
+  依赖的版本），从 Gradle 读 `rootProject.name` / `version` / `description`；`<modules>` 或 `settings.gradle` 的
+  `include` 视为多模块。还会读根目录与各模块 `src/main/resources/` 下的 `application.yml` / `.yaml` / `.properties`
+  里的 `server.port`，作为这个项目的**期望端口**（记进 `Project.portOverride`，日志识别不到时用它打开浏览器 /
+  检测运行状态 / 启动前查占用）。
+- **后端命令自动填入**：构建优先项目自带包装器（`mvnw.cmd` / `gradlew.bat`），没有才退回系统 `mvn` / `gradle`
+  （需在 PATH）。打包 = `mvn clean package -DskipTests` / `gradlew.bat build -x test`；启动优先根目录的启动脚本
+  （`*.bat` / `*.cmd` / `*.ps1` / `*.sh` / `*.jar` / `*.exe` 且名字以 `start` / `run` / `boot` / `serve` / `dev` 开头，
+  `start*` 最优先，排除 `mvnw.cmd` / `gradlew.bat`），如 RuoYi 的 `start-ruoyi.bat` 会被选中、交互式的 `ry.bat` 不会；
+  没有启动脚本时，只有单模块 Spring Boot 才退回 `spring-boot:run` / `bootRun`，多模块不猜。加入项目时这些命令挂成
+  自定义命令（`启动` / `打包`），`scripts.serve` / `build` 存 `@custom:<i>`。产物目录：Maven 根 `target` 或第一个
+  非空 `<module>/target`，Gradle `build/libs` / `build`。
+- **「启动命令」可以直接浏览选脚本**：抽屉里点「浏览」从项目根挑一个文件，按扩展名自动选执行方式
+  （`packages/core/src/script-command.ts`）：`.bat` / `.cmd` / `.exe` 直接执行，`.ps1` 走
+  `powershell -NoProfile -ExecutionPolicy Bypass -File`，`.jar` 走 `java -jar`，`.sh` 走 `bash`；路径含空格自动加引号。
+  选中的脚本挂成自定义命令并设为启动命令，项目内的文件记相对路径、项目外记绝对路径；同一条命令重复选会复用已有条目。
+  脚本内部需要键盘输入的（`set /p` 菜单类）不适合一键启动，请改写成非交互脚本。
+- **没有 `package.json`、也没有 Java 清单的目录（如 Rust / Tauri，只有 `Cargo.toml`）也能加入**：扫描器用
   `missingPackageJson` 标记（与「package.json 解析失败」的 `parseError` 一样只是「没有可自动识别的 Node 脚本」，
   不影响能否加入）。这类项目在详情抽屉里挂自定义命令即可启动 / 打包。客观记一个 `hasPackageJson` 供「安装依赖」
   按钮判断（没有就没有可装的东西）；不作为项目分类展示。目录不存在仍是普通失败。
+- **类型标签与筛选**：项目卡标题旁有一枚中性类型标签（Node / Java / 其他）；筛选栏「类型」下拉可按类型过滤，
+  与分组筛选同时生效，且和分组筛选一样是内存态、不落盘。老数据按 `hasPackageJson` 兜底归类。
+- **存量项目升级**：打开详情抽屉时扫描器会重新跑一次，把类型 / 框架 / 描述写回；Java 项目若还没有任何启动、打包或
+  自定义命令，就补上识别到的命令（**只填空，不覆盖**用户已配的），所以以前按「无 package.json 项目」加进来的 RuoYi
+  打开一次抽屉后就能一键启动。
 - 按命名约定预分类启动命令（`serve` > `dev` > `start` > 变体）与打包命令（`build` 及变体），可在界面上改。
 - 包管理器按锁文件判定（`pnpm` > `yarn` > `npm`），可手动覆盖；未安装时执行前拦截并说明原因。
 - 分组：新建 / 双击改名 / 删除；在**项目页的筛选栏**或「分组管理」弹窗里**拖动分组标签调整顺序**；把卡片拖到分组标签即完成
@@ -101,14 +132,17 @@
 - 打包成功后自动打开产物目录（探测顺序：手动配置 > 构建配置 `outDir` > `dist` 等常见目录 > 项目根目录），可项目级关闭；
   输出目录除了手填也能直接**选目录**：选项目内的会落成相对写法（如 `dist`），项目挪位置也不失效，选到项目外才记绝对路径，
   输入框下方始终显示拼好的实际路径。
-- **监听端口由应用自己维护**：启动日志里认出 `localhost` 端口就写回项目，卡片与详情抽屉显示的都是它（抽屉里只读，不能
-  编辑）；点「停止」时连同运行态一起清空，应用直接关掉、服务还在跑时保留到下次启动 —— 启动时的全量探测靠它认出「在
-  Workbench 之外还跑着」的服务，探测到端口已经空了也清掉。启动前若还记着端口，先查占用：被别的进程占着就提示占用者名称与
-  PID，可选择结束它后重试；首次启动（还没记下端口）不做占用检查，交给 Vite 这类工具自己换端口，日志里认出来再写回。
+- **监听端口以自动识别为主，也可手动填**：启动日志里认出 `localhost:端口` 或 Spring Boot 的
+  `Tomcat / Netty / Undertow / Jetty ... port(s): 端口` 就写回项目，卡片与详情抽屉显示的都是它；日志
+  识别不到时（如 Java 服务的启动日志），可在抽屉「监听端口」里直接填一个期望端口（`portOverride`），打开浏览器 / 检测
+  运行状态 / 启动前查占用都用它。点「停止」时自动端口连同运行态一起清空，**手动填的值保留**；应用直接关掉、服务还在跑时
+  自动端口保留到下次启动 —— 启动时的全量探测靠它认出「在 Workbench 之外还跑着」的服务，探测到端口已经空了也清掉。
+  启动前若还有端口（手动或自动），先查占用：被别的进程占着就提示占用者名称与 PID，可选择结束它后重试；首次启动（还没
+  记下端口）不做占用检查，交给 Vite 这类工具自己换端口，日志里认出来再写回。
 - **不代开浏览器，但给了手动入口**：项目跑着时，卡片**右上角**多一颗分享图标（状态胶囊右边），点它用系统默认浏览器打开
   `http://localhost:<端口>/`。**只在跑着、且端口已知时画** —— 端口先取运行态里那个（卡片上显示的同一个，来自启动日志认出
-  的实际监听端口），没有才退回上次运行记下的，两个都没有就不画（端口被占时 Vite 这类会自己往上找一个，所以实际认出的那个
-  更可信）。**项目跑起来时应用自己不会弹浏览器**，那一条交给项目脚本（如 Vite 的 `server.open`）；地址的拼法只有一处
+  的实际监听端口），没有才退回手动配置的 / 上次运行记下的，都没有就不画（端口被占时 Vite 这类会自己往上找一个，所以实际
+  认出的那个更可信）。**项目跑起来时应用自己不会弹浏览器**，那一条交给项目脚本（如 Vite 的 `server.open`）；地址的拼法只有一处
   （`devServerUrl()`，`packages/core/src/dev-port.ts`），它解释了两件事：为什么写 `localhost` 而不是 `127.0.0.1`、为什么
   结尾那个 `/` 不能省。
 - 自定义命令（名称 + 命令行）挂在项目上，卡片「⋯」菜单里一键运行。
@@ -120,8 +154,12 @@
   start / build（状态灯、端口识别、活跃度、最近使用的语义不变）。普通脚本名分支照旧拼 `<pm> run <name>` 并过
   `isValidScriptName`。`guardProject(id, { commandOnly: true })` 对自定义命令跳过 nvm / 包管理器检查（那些是 Node 生态
   的前提，不该拦 cargo 这类命令）；「安装依赖」走严格守卫，按钮按 `hasPackageJson` 判断有无可装的东西。
+  **Java 后端自动识别出的 `启动` / `打包` 走的也是这条通道**（`mvnw.cmd` / `gradlew.bat` / `start-*.bat` 等整行原文），
+  因此同样不以 Node 为前提。
 - 状态机与指示灯：灰=空闲、黄=运行/安装/打包中、绿=命令正常退出（只有打包才显示成「打包成功」，其余按「已结束」）、
-  红=失败。
+  红=失败。**启动命令正常退出后会按生效端口复核**：端口在监听就接管成「运行中（外部）」（`start javaw` 这类起完
+  服务自己退出的脚本，如 RuoYi 的 `ry.bat`），约 15 秒内一直空闲才落成「启动失败」；没有端口线索或探测失败时仍按
+  「已结束」处理（见 `stores/projects.ts` 的 `verifyStartResult`）。
 - 用户点一次「启动」或「打包」记一次活跃度（按下的当天），首页贡献图里那一格就有这一笔；安装依赖、自定义命令、停止与启动
   失败都不算 —— 计数落在适配层 `recordActivity('run')`，**不在 Rust 侧**（Electron 迁 Tauri 时漏过一次，症状是贡献图的
   格子不再变深）。
@@ -174,6 +212,10 @@
     projects.ts          项目、分组、筛选排序、抽屉；也是启动编排的落点（init）（stores/）
     environment.ts       包管理器、nvm、nrm、数据目录（stores/）
 ```
+
+扫描与类型的纯逻辑在 `packages/core/src/scanner.ts`（含 Maven / Gradle 识别与命令建议）、
+`packages/core/src/project-type.ts`（类型、标签、老数据回退）与 `packages/core/src/script-command.ts`
+（脚本按扩展名选执行方式、项目内外路径收敛），都配 vitest 用例。
 
 项目详情抽屉按区块拆开（`components/`）：`ProjectDrawer.vue` 只是壳（开关动画 + 共用表单样式 +
 危险操作），内容在 `ProjectDrawerHeader.vue`（头部与主操作）与五个 `Project*Section.vue`

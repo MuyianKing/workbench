@@ -250,7 +250,20 @@ export function updateProject(id: string, patch: ProjectPatch): Project | null {
   const target = data.projects.find(project => project.id === id)
   if (!target)
     return null
-  Object.assign(target, patch)
+
+  // 端口这两项用 null 表示「清空」，落盘口径统一成「没有这个字段」——
+  // 与命令端口同一条规则，别留一个 null 在数据文件里
+  const { port, portOverride, ...rest } = patch
+  Object.assign(target, rest)
+  if (port === null)
+    delete target.port
+  else if (port !== undefined)
+    target.port = port
+  if (portOverride === null)
+    delete target.portOverride
+  else if (portOverride !== undefined)
+    target.portOverride = portOverride
+
   persist()
   return copy(target)
 }

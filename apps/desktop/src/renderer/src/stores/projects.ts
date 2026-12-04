@@ -1,8 +1,8 @@
 import type { ProjectSort } from '@workbench/core'
 import type { ProcessTarget } from './terminal'
 
-import type { ActivityBreakdown, ActivityCounts, ActivityView, AddProjectInput, PackageManager, ProcessStatusEvent, Project, ProjectGroup, ProjectPatch } from '@/types'
-import { backfillProjectColors as backfillColors, customRefIndex, devServerUrl, reorderById, sanitizeProjectSort } from '@workbench/core'
+import type { ActivityBreakdown, ActivityCounts, ActivityView, AddProjectInput, CustomCommand, PackageManager, ProcessStatusEvent, Project, ProjectGroup, ProjectPatch, ProjectType, ScanResult } from '@/types'
+import { backfillProjectColors as backfillColors, customRef, customRefIndex, delay, devServerUrl, projectTypeOf, reorderById, sanitizeProjectSort } from '@workbench/core'
 import { RUNNING_STATUS } from '@workbench/terminal'
 
 import { sanitizeDeviceIds } from '@workbench/work-log'
@@ -57,6 +57,11 @@ export const useProjectsStore = defineStore('projects', () => {
   const activityDays = ref<ActivityBreakdown>({})
 
   const groupFilter = ref<string>('all')
+  /**
+   * 类型筛选（内存态，不落盘）：和分组筛选一样是临时的镜片，不是「记住的偏好」。
+   * `all` 不按类型筛；老数据用 `projectTypeOf` 兜底推断。
+   */
+  const typeFilter = ref<'all' | ProjectType>('all')
 
   /**
    * 排序方式（行为记忆）：初值来自设置，之后跟着设置走。
@@ -78,6 +83,10 @@ export const useProjectsStore = defineStore('projects', () => {
   /** 筛选/排序状态只经 action 变更，模板里不再直接赋值，非法值也无从写进来 */
   function setGroupFilter(value: string): void {
     groupFilter.value = value
+  }
+
+  function setTypeFilter(value: 'all' | ProjectType): void {
+    typeFilter.value = value
   }
 
   /**
@@ -310,6 +319,51 @@ export const useProjectsStore = defineStore('projects', () => {
   }
 
   /**
+   * 把一次重新扫描的结果用回已有项目。
+   *
+   * 开抽屉时顺手升级存量项目：更新类型 / 框架 / 描述；若是 Java 后端且当前启动、打包、
+   * 自定义命令都还空着，就把识别到的命令挂上。**只填空，不覆盖**用户已配的命令 ——
+   * 用户改过的命令不会因为打开一次抽屉被冲掉。
+   */
+  function applyScan(id: string, scan: ScanResult): void {
+    const project = findProject(id)
+    if (!project)
+      return
+
+    project.projectType = scan.projectType
+    if (scan.framework)
+      project.framework = scan.framework
+    if (scan.description !== undefined)
+      project.description = scan.description
+
+    if (scan.projectType !== 'java')
+      return
+    // 配置里声明了端口（Spring Boot 的 server.port）且用户还没手填过，就记成期望端口
+    if (scan.servePort && !project.portOverride)
+      project.portOverride = scan.servePort
+    // 已经有任何启动 / 打包 / 自定义命令就保持不动
+    if (project.scripts.serve || project.scripts.build.length || project.scripts.custom?.length)
+      return
+    if (!scan.serveCommand && !scan.buildCommand)
+      return
+
+    const custom: CustomCommand[] = []
+    if (scan.serveCommand) {
+      custom.push({ name: '启动', command: scan.serveCommand })
+      project.scripts.serve = customRef(custom.length - 1)
+    }
+    if (scan.buildCommand) {
+      custom.push({ name: '打包', command: scan.buildCommand })
+      const ref = customRef(custom.length - 1)
+      project.scripts.build = [ref]
+      project.scripts.defaultBuild = ref
+    }
+    project.scripts.custom = custom
+    if (scan.outputDir && !project.outputDir)
+      project.outputDir = scan.outputDir
+  }
+
+  /**
    * 移除项目。确认框在这里而不是调用方：项目卡与详情抽屉两个入口共用同一句话，
    * 各写一遍迟早会分叉（原先就是两份逐字重复的确认框）。
    */
@@ -407,6 +461,10 @@ export const useProjectsStore = defineStore('projects', () => {
     return {
       name: project.name,
       packageManager: project.packageManager,
+      // 重新识别会更新这三项；不放进投影的话，升级结果只留在内存里、重启就回退
+      projectType: project.projectType,
+      framework: project.framework,
+      description: project.description,
       scripts: {
         serve: project.scripts.serve,
         build: [...project.scripts.build],
@@ -421,6 +479,8 @@ export const useProjectsStore = defineStore('projects', () => {
       // 未选择时送空串而不是 undefined：结构化克隆后键仍在，主进程才能识别「清空」
       nodeVersion: project.nodeVersion ?? '',
       port: project.port ?? null,
+      // 手动配置的端口：null = 清空（与 port 同一条落盘口径）
+      portOverride: project.portOverride ?? null,
       groupId: project.groupId,
       // 归属设备：收敛成去重后的非空 id 列表；空数组也带上，主进程才能识别「清空」
       deviceIds: sanitizeDeviceIds(project.deviceIds),
@@ -566,9 +626,14 @@ export const useProjectsStore = defineStore('projects', () => {
       notifyError(result.error ?? '安装依赖失败')
   }
 
-  // ---------- 端口：应用自己维护 ----------
+  // ---------- 端口：自动识别为主，手动配置兜底 ----------
 
-  /** 改端口只走这里：上面那条「配置变更自动落盘」的 watch 会把它写进数据文件 */
+  /** 生效端口：手动配置优先，其次自动识别到的那个 */
+  function portOf(project: Project): number | undefined {
+    return project.portOverride ?? project.port
+  }
+
+  /** 改自动端口只走这里：上面那条「配置变更自动落盘」的 watch 会把它写进数据文件 */
   function setProjectPort(id: string, port: number | undefined): void {
     const project = findProject(id)
     if (!project || project.port === port)
@@ -577,15 +642,20 @@ export const useProjectsStore = defineStore('projects', () => {
   }
 
   /**
-   * 开发服务的端口由应用自己维护，用户不再手填。
+   * 自动识别到的端口由应用自己维护；用户手动填的那个走 `Project.portOverride`，两边互不覆盖。
    *
-   * 只认「启动」那条会话：日志里认出监听端口就写回项目，那条会话结束（停止 / 自己退出 /
+   * 只认「启动」那条会话：日志里认出监听端口就写回 `port`，那条会话结束（停止 / 自己退出 /
    * 启动失败）就清空。应用直接关掉时走不到这里，端口会留到下次启动 ——
    * detectAll 靠它认出「在 Workbench 之外还跑着」的服务（见 docs/modules/projects.md）。
    */
   function onProjectStatus(event: ProcessStatusEvent): void {
     if (terminal.terminalOf(event.terminal)?.kind !== 'start')
       return
+
+    // 先记住端口：成功退出后下面会清掉自动端口，复核时还要用它。
+    // 复核优先用自动识别到的实际端口，其次才是手动配置的期望端口。
+    const project = findProject(event.projectId)
+    const expected = project ? (project.port ?? project.portOverride) : undefined
 
     if (event.port !== undefined) {
       setProjectPort(event.projectId, event.port)
@@ -594,6 +664,55 @@ export const useProjectsStore = defineStore('projects', () => {
 
     if (!RUNNING_STATUS.includes(event.status))
       setProjectPort(event.projectId, undefined)
+
+    // 启动命令自己退出了：按端口复核这次启动到底成没成（包装脚本可能起完服务就退出）
+    if (event.status === 'success' && expected)
+      void verifyStartResult(event.projectId, expected)
+  }
+
+  /** 启动退出复核的轮询节奏：约 15 秒内端口一直空闲才判失败（Spring Boot 冷启动可能要 10 秒以上） */
+  const START_VERIFY_ATTEMPTS = 16
+  const START_VERIFY_INTERVAL_MS = 1000
+
+  /**
+   * 启动命令正常退出后的复核。
+   *
+   * 很多启动命令是个包装脚本（RuoYi 的 `ry.bat` 会用 `start javaw` 起服务后自己退出），
+   * 退出码 0 既不代表服务起来了、也不代表没起来。这里按「生效端口」再探几次：
+   * 端口在监听就接管成「运行中（外部）」；一直空闲就落成「启动失败」。
+   * 探测本身失败（未知）时不改判 —— 那可能只是服务还没起来。
+   *
+   * 复核期间用户又点了启动 / 停止时直接退出，不覆盖新的状态。
+   */
+  async function verifyStartResult(id: string, port: number): Promise<void> {
+    const project = findProject(id)
+    if (!project)
+      return
+
+    for (let attempt = 0; attempt < START_VERIFY_ATTEMPTS; attempt++) {
+      if (attempt > 0)
+        await delay(START_VERIFY_INTERVAL_MS)
+
+      const rt = terminal.runtimeOf(id)
+      if (rt.kind !== 'start' || rt.status !== 'success')
+        return
+
+      const result = await terminal.detectTarget({ ...targetOf(project), port }, { silent: true })
+      if (result.running) {
+        // detectTarget 已接管成「外部运行中」；把实际端口记回项目，下次启动的探测还能接着用它
+        setProjectPort(id, port)
+        return
+      }
+      if (!result.known)
+        return // 探测失败，端口状态未知，保持原样
+    }
+
+    const rt = terminal.runtimeOf(id)
+    if (rt.kind !== 'start' || rt.status !== 'success')
+      return
+
+    terminal.failStart(id)
+    notifyError(`启动命令已退出，端口 ${port} 一直没有被监听，判定启动失败`)
   }
 
   async function start(id: string): Promise<void> {
@@ -612,10 +731,10 @@ export const useProjectsStore = defineStore('projects', () => {
       }
     }
 
-    // 先看项目上一次记下的端口，其次用本次会话里从启动日志识别到的那个。
-    // 两个都没有就静默跳过 —— 不知道端口就无从检测占用。
+    // 先看手动配置 / 上一次记下的端口，其次用本次会话里从启动日志识别到的那个。
+    // 都没有就静默跳过 —— 不知道端口就无从检测占用。
     const rt = terminal.runtimeOf(id)
-    if (!(await terminal.ensurePortFree(project.port ?? rt.port, rt)))
+    if (!(await terminal.ensurePortFree(portOf(project) ?? rt.port, rt)))
       return
 
     terminal.focusTerminal(id, 'start')
@@ -667,14 +786,16 @@ export const useProjectsStore = defineStore('projects', () => {
     if (!project)
       return false
 
-    const result = await terminal.detectTarget({ ...targetOf(project), port: project.port }, options)
-    // 只有确认端口空闲才清掉记着的端口 —— 探测失败（超时 / 通道出错）时端口状态是未知的，
+    const port = portOf(project)
+    const result = await terminal.detectTarget({ ...targetOf(project), port }, options)
+    // 只有确认端口空闲才清掉自动记着的端口 —— 探测失败（超时 / 通道出错）时端口状态是未知的，
     // 清了下次启动的残留清理会把还在跑的 dev server 当残留杀掉（见 terminal.detectTarget / orphan）。
-    if (result.known && !result.running) {
+    // 手动配置的 portOverride 不清：那是用户的期望值，不是自动识别的结果。
+    if (result.known && !result.running && project.port !== undefined) {
       // 记下「哪次把哪个端口判成空闲并清掉」：Rust 侧把 connect 超时映射成 inUse=false，
       // 这种假空闲在日志里和真空闲长得一样，只有在这里留痕才能在下次「项目被关」时倒查。
       void window.workbench.logError(
-        `[端口探测] 项目「${project.name}」端口 ${project.port} 判为空闲，已清空端口记录（下次启动将不再按此端口保留残留进程）`,
+        `[端口探测] 项目「${project.name}」端口 ${port} 判为空闲，已清空端口记录（下次启动将不再按此端口保留残留进程）`,
       )
       setProjectPort(id, undefined)
     }
@@ -683,7 +804,7 @@ export const useProjectsStore = defineStore('projects', () => {
 
   /** 启动应用后做一次全量检测：项目可能是在 Workbench 之外启动、至今还跑着的 */
   async function detectAll(): Promise<void> {
-    const targets = projects.value.filter(project => project.port)
+    const targets = projects.value.filter(project => portOf(project))
     await Promise.all(targets.map(project => detect(project.id, { silent: true })))
   }
 
@@ -776,11 +897,12 @@ export const useProjectsStore = defineStore('projects', () => {
    * 把开发服务交给系统默认浏览器打开（用户点卡片上那颗分享图标才走这里，
    * 不会因为「项目跑起来了」自己弹窗 —— 见 docs/modules/projects.md）。
    *
-   * 端口与卡片上显示的那个同源：先取运行态里认出来的实际端口，没有才退回上次运行记下的。
-   * 两者都没有时什么也不做 —— 入口本来就不该画出来。
+   * 端口与卡片上显示的那个同源：先取运行态里认出来的实际端口，没有才退入手动配置 / 上次运行记下的。
+   * 都没有时什么也不做 —— 入口本来就不该画出来。
    */
   async function openInBrowser(id: string): Promise<void> {
-    const port = terminal.runtimeOf(id).port ?? findProject(id)?.port
+    const project = findProject(id)
+    const port = terminal.runtimeOf(id).port ?? (project ? portOf(project) : undefined)
     if (!port)
       return
     const result = await window.workbench.openExternal(devServerUrl(port))
@@ -869,8 +991,11 @@ export const useProjectsStore = defineStore('projects', () => {
     () => projects.value.filter(p => terminal.runtimes[p.id]?.status === 'running').length,
   )
 
-  /** 分组筛选：「全部」不筛；其余按运行状态或所属分组归拣 */
+  /** 分组 + 类型两个维度一起筛：类型是另一枚镜片，与分组筛选同时生效 */
   function matchesFilter(project: Project): boolean {
+    if (typeFilter.value !== 'all' && projectTypeOf(project) !== typeFilter.value)
+      return false
+
     if (groupFilter.value === 'all')
       return true
     if (groupFilter.value === 'running')
@@ -944,8 +1069,10 @@ export const useProjectsStore = defineStore('projects', () => {
     activity,
     activityDays,
     groupFilter,
+    typeFilter,
     sortBy,
     setGroupFilter,
+    setTypeFilter,
     setSortBy,
     filteredProjects,
     orderedProjects,
@@ -959,6 +1086,7 @@ export const useProjectsStore = defineStore('projects', () => {
     init,
     findProject,
     addProject,
+    applyScan,
     removeProject,
     assignGroup,
     setHome,

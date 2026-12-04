@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Project, ProjectStatus } from '@/types'
 import { Box, Download, MoreFilled, Refresh, Search, Share, VideoPause, VideoPlay } from '@element-plus/icons-vue'
-import { commandLabel, devServerUrl, projectColorVar, sanitizeProjectColor } from '@workbench/core'
+import { commandLabel, devServerUrl, PROJECT_TYPE_LABELS, projectColorVar, projectTypeOf, sanitizeProjectColor } from '@workbench/core'
 import { computed, ref } from 'vue'
 import { useWallClock } from '@/composables/use-wall-clock'
 import { DRAG_MIME } from '@/drag-mime'
@@ -27,6 +27,11 @@ const meta = computed(() =>
     : { label: '路径无效', tone: 'fail' },
 )
 const pm = computed(() => store.resolvedPm(props.project))
+/** 项目类型：老数据按 hasPackageJson 兜底（见 core 的 projectTypeOf） */
+const projectType = computed(() => projectTypeOf(props.project))
+const typeLabel = computed(() => PROJECT_TYPE_LABELS[projectType.value])
+/** Java 后端没有 npm 那一套，元信息里改展示构建框架（Maven / Gradle / Spring Boot） */
+const isJava = computed(() => projectType.value === 'java')
 /** 打包下拉：自定义引用显示成「自定义：名称」，而不是 @custom:0 这种内部编码 */
 const buildOptions = computed(() =>
   props.project.scripts.build.map(name => ({
@@ -76,10 +81,12 @@ const elapsedLabel = computed(() => (status.value === 'success' ? '耗时' : '�
  * （端口被占时 Vite 这类会自己往上找一个）。两个都没有就没什么可打开的，入口不画。
  * **只画给跑着的项目**：这是地址，不是「这个项目在哪」。
  */
+const displayPort = computed(() => runtime.value?.port ?? props.project.portOverride ?? props.project.port)
+
 const devUrl = computed(() => {
   if (!isRunning.value)
     return ''
-  const port = runtime.value?.port ?? props.project.port
+  const port = displayPort.value
   return port ? devServerUrl(port) : ''
 })
 
@@ -170,6 +177,8 @@ function onMore(command: string): void {
       <h3 class="card__name truncate" :title="project.name">
         {{ project.name }}
       </h3>
+      <!-- 类型标签：只分 Node / Java / 其他，中性灰，不占运行状态与项目标识色 -->
+      <span class="card__type">{{ typeLabel }}</span>
       <span
         class="state"
         :title="runtime?.external ? '由 Workbench 之外启动的服务' : undefined"
@@ -198,12 +207,17 @@ function onMore(command: string): void {
     </div>
 
     <ul class="card__meta mono">
-      <li>{{ pm }}</li>
-      <li v-if="project.nodeVersion" class="card__node">
+      <li v-if="isJava">
+        {{ project.framework || 'Java' }}
+      </li>
+      <li v-else>
+        {{ pm }}
+      </li>
+      <li v-if="!isJava && project.nodeVersion" class="card__node">
         node {{ project.nodeVersion }}
       </li>
-      <li v-if="runtime?.port">
-        :{{ runtime.port }}
+      <li v-if="displayPort">
+        :{{ displayPort }}
       </li>
     </ul>
 
@@ -489,6 +503,20 @@ function onMore(command: string): void {
   font-weight: 600;
   letter-spacing: -0.01em;
   color: var(--ink);
+}
+
+/* 类型标签：中性灰描边胶囊，与运行状态（彩色）和项目标识色区分开 */
+.card__type {
+  flex-shrink: 0;
+  height: 18px;
+  padding: 0 7px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  background: var(--bg-subtle);
+  color: var(--ink-3);
+  font-size: var(--fs-micro);
+  font-weight: 500;
+  line-height: 16px;
 }
 
 .state {

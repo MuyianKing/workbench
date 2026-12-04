@@ -24,14 +24,17 @@ export const STATUS_META: Record<ProjectStatus, { label: string, tone: string }>
 /**
  * 状态文案。
  *
- * 只有**打包**正常退出才叫「打包成功」。启动 / 安装 / 自定义命令退出码同样是 0 时，
- * 只说明那条命令自己跑完了 —— 启动的往往还是个包装命令（`npm run dev` 之下还有
- * `tauri dev`、`beforeDevCommand`），dev server 有没有起来它答不了，说成「打包成功」
- * 既不对又误导。`kind` 缺省时按中性文案走（老运行态、外部探测出来的运行态都没有它）。
+ * 只有**打包**正常退出才叫「打包成功」。启动命令退出码 0 只说明那条命令自己跑完了 ——
+ * 它可能是个起完服务就退出的包装脚本，所以启动场景会再按端口复核（见 stores/projects.ts
+ * 的 verifyStartResult）：端口在监听就接管成「运行中」，一段时间内一直空闲才落成「启动失败」。
+ * 没有端口线索时仍按中性的「已结束」走。`kind` 缺省时按中性文案走（老运行态、外部探测出来的
+ * 运行态都没有它）。
  */
 export function statusLabel(status: ProjectStatus, kind?: TerminalKind): string {
   if (status === 'success' && kind === 'build')
     return '打包成功'
+  if (status === 'failed' && kind === 'start')
+    return '启动失败'
   return STATUS_META[status].label
 }
 

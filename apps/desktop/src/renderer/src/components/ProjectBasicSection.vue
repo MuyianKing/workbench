@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { ProjectColorPreset } from '@workbench/core'
 import { FolderOpened } from '@element-plus/icons-vue'
-import { isProjectColorPreset, PROJECT_COLOR_LABELS, PROJECT_COLOR_PRESETS, projectColorVar, sanitizeProjectColor } from '@workbench/core'
+import { isProjectColorPreset, PROJECT_COLOR_LABELS, PROJECT_COLOR_PRESETS, PROJECT_TYPE_LABELS, projectColorVar, projectTypeOf, sanitizeProjectColor } from '@workbench/core'
 import { sanitizeDeviceIds, workLogDeviceLabel, workLogDevices } from '@workbench/work-log'
 import { computed, onMounted } from 'vue'
 import { useDraftField } from '@/composables/use-draft-field'
@@ -21,6 +21,17 @@ const workLog = useWorkLogStore()
 
 const project = computed(() => store.drawerProject)
 const pathValid = computed(() => (project.value ? store.isPathValid(project.value.id) : true))
+
+/** 只读类型行：Java 项目带上构建框架（Maven / Gradle / Spring Boot），其余只显示类型 */
+const typeText = computed(() => {
+  const current = project.value
+  if (!current)
+    return ''
+  const type = projectTypeOf(current)
+  return type === 'java'
+    ? `Java · ${current.framework || 'Maven'}`
+    : PROJECT_TYPE_LABELS[type]
+})
 
 // 归属设备的选项与工作页切换器、生成弹窗同一份口径（本机 + 同步拉到的设备）。
 // 设备清单是会话内共享单例，这里只补一次本机标识（便宜；拿不到就只剩本机这项）。
@@ -164,6 +175,13 @@ async function relocate(): Promise<void> {
     </div>
 
     <div class="field">
+      <label class="field__label">类型</label>
+      <p class="type-text mono">
+        {{ typeText }}
+      </p>
+    </div>
+
+    <div class="field">
       <label class="field__label">分组</label>
       <el-select
         v-model="project.groupId"
@@ -276,6 +294,13 @@ async function relocate(): Promise<void> {
 </template>
 
 <style scoped>
+/* 只读类型行：与输入框同字号，颜色略淡 */
+.type-text {
+  margin: 0;
+  font-size: var(--fs-body);
+  color: var(--ink-2);
+}
+
 /* 标识色那一行：下拉吃剩余宽度，选了自定义时右边多一个取色器 */
 .color-row {
   display: flex;

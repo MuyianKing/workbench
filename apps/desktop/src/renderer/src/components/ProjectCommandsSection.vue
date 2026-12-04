@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { Close, Operation, Plus, VideoPlay } from '@element-plus/icons-vue'
-import { commandLabel, customRef } from '@workbench/core'
+import { Close, FolderOpened, Operation, Plus, VideoPlay } from '@element-plus/icons-vue'
+import { commandLabel, customRef, scriptCommandFor, scriptPathFor } from '@workbench/core'
 import { ElMessage } from 'element-plus'
 import { computed, ref, watch } from 'vue'
 import { isBusyStatus } from '@/status'
@@ -37,6 +37,9 @@ watch(
     const result = await window.workbench.scanProject(current.path)
     const scan = result.ok ? result.data : undefined
     allScripts.value = scan?.ok ? scan.allScripts : []
+    // 顺手升级存量项目：补类型 / 框架，Java 项目如果还没配任何命令，挂上识别到的启动 / 打包
+    if (scan && project.value?.id === id)
+      store.applyScan(id, scan)
   },
   { immediate: true },
 )
@@ -77,15 +80,41 @@ const defaultBuildOptions = computed<CommandOption[]>(() =>
 
 // ---------- 监听端口 ----------
 
-/**
- * 端口由应用自己维护（启动后从日志写回、停止时清空），这里只读：
- * 运行态里那个是本次认出的；没有运行态还留着值，就是上次运行留下的。
- */
-const portText = computed(() => {
-  const port = runtime.value?.port ?? project.value?.port
-  if (!port)
-    return '未识别'
-  return runtime.value?.port ? `:${port}` : `:${port}（上次运行）`
+/** 手动配置的端口：留空 = 自动识别。只收 1–65535 的数字，其余字符直接忽略。 */
+const portInput = computed({
+  get: () => {
+    const value = project.value?.portOverride
+    return value ? String(value) : ''
+  },
+  set: (raw: string) => {
+    const current = project.value
+    if (!current)
+      return
+    const digits = raw.replace(/\D/g, '')
+    if (!digits) {
+      current.portOverride = undefined
+      return
+    }
+    const port = Number(digits)
+    if (port >= 1 && port <= 65535)
+      current.portOverride = port
+  },
+})
+
+/** 端口提示：运行态识别到的优先展示，其次自动记录 / 手动配置 */
+const portHint = computed(() => {
+  const current = project.value
+  if (!current)
+    return ''
+  const live = runtime.value?.port
+  const override = current.portOverride
+  if (live)
+    return override && override !== live ? `当前运行 :${live}（配置为 :${override}）` : `当前运行 :${live}`
+  if (override)
+    return `将按 :${override} 打开浏览器 / 检测运行状态 / 启动前查占用`
+  if (current.port)
+    return `上次运行识别到 :${current.port}`
+  return '留空则从启动日志自动识别'
 })
 
 // ---------- 自定义命令（F-2.6） ----------
@@ -125,6 +154,41 @@ function runCustom(index: number): void {
   if (current)
     void store.runCustom(current.id, index)
 }
+
+/**
+ * 「启动命令」的浏览：选一个脚本文件，按扩展名自动包成可执行命令，挂成自定义命令并选中。
+ *
+ * `.bat` / `.cmd` 直接跑，`.ps1` 过 PowerShell，`.jar` 过 java，`.sh` 过 bash，`.exe` 直接跑
+ * （见 `@workbench/core` 的 scriptCommandFor）。项目内的文件记相对路径，项目外的记绝对路径。
+ */
+async function browseServe(): Promise<void> {
+  const current = project.value
+  if (!current)
+    return
+
+  const picked = await window.workbench.pickCommandFile(current.path)
+  if (!picked)
+    return
+
+  const path = scriptPathFor(picked, current.path)
+  const { name, command } = scriptCommandFor(path)
+  const list = [...(current.scripts.custom ?? [])]
+
+  // 同一条命令已经在列表里就复用，避免重复点「浏览」堆出一串一样的条目
+  let index = list.findIndex(item => item.command === command)
+  if (index === -1) {
+    let unique = name
+    let suffix = 2
+    while (list.some(item => item.name === unique))
+      unique = `${name} (${suffix++})`
+    index = list.length
+    list.push({ name: unique, command })
+    current.scripts.custom = list
+  }
+
+  current.scripts.serve = customRef(index)
+  ElMessage.success(`已设为启动命令：${command}`)
+}
 </script>
 
 <template>
@@ -135,24 +199,37 @@ function runCustom(index: number): void {
 
     <div class="field">
       <label class="field__label">启动命令</label>
-      <el-select
-        v-model="project.scripts.serve"
-        size="small"
-        placeholder="未配置"
-        clearable
-        style="width: 100%"
-      >
-        <el-option v-for="opt in serveOptions" :key="opt.value" :label="opt.label" :value="opt.value" />
-      </el-select>
+      <div class="field__row">
+        <el-select
+          v-model="project.scripts.serve"
+          size="small"
+          placeholder="未配置"
+          clearable
+        >
+          <el-option v-for="opt in serveOptions" :key="opt.value" :label="opt.label" :value="opt.value" />
+        </el-select>
+        <el-button size="small" :icon="FolderOpened" @click="browseServe">
+          浏览
+        </el-button>
+      </div>
       <p class="field__hint">
-        来自 package.json 的 scripts，或下方添加的自定义命令（原始命令行，不依赖 node）。
+        来自 package.json 的 scripts、下方自定义命令，或点「浏览」选一个脚本（按扩展名自动选执行方式）；
+        Java 后端的 Maven / Gradle / 启动脚本也走这里。
       </p>
     </div>
 
     <div class="field">
       <label class="field__label">监听端口</label>
-      <p class="port mono" :class="{ 'port--empty': portText === '未识别' }">
-        {{ portText }}
+      <el-input
+        v-model="portInput"
+        class="port-input"
+        size="small"
+        inputmode="numeric"
+        maxlength="5"
+        placeholder="自动识别，可手填"
+      />
+      <p class="field__hint">
+        {{ portHint }}
       </p>
     </div>
 
@@ -250,15 +327,20 @@ function runCustom(index: number): void {
 </template>
 
 <style scoped>
-/* 监听端口只读展示：应用自己写回 / 清空，不提供输入框（见 docs/modules/projects.md） */
-.port {
-  margin: 0;
-  font-size: var(--fs-body);
-  color: var(--ink-2);
+/* 下拉吃剩余宽度，「浏览」按钮按自身宽度站右边 */
+.field__row {
+  display: flex;
+  gap: var(--sp-2);
 }
 
-.port--empty {
-  color: var(--ink-3);
+.field__row :deep(.el-select) {
+  flex: 1;
+  min-width: 0;
+}
+
+/* 监听端口：输入框占满整行，自动识别 / 上次运行的信息放在下方提示里 */
+.port-input {
+  width: 100%;
 }
 
 /* ---------- 自定义命令 ---------- */

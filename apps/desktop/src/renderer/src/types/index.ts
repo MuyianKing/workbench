@@ -10,7 +10,7 @@
 import type { AiImagePayload, AiSkillRef } from '@workbench/ai'
 import type { EffectiveTheme, ThemeConfig } from '@workbench/appearance'
 import type { AccountProfile, AuthProvider } from '@workbench/auth'
-import type { ActiveSession, ActivityBreakdown, CommandEntry, IconCacheEntry, PackageManager, ProjectColor, QuickApp } from '@workbench/core'
+import type { ActiveSession, ActivityBreakdown, CommandEntry, IconCacheEntry, PackageManager, ProjectColor, ProjectType, QuickApp } from '@workbench/core'
 import type { VaultRecord } from '@workbench/vault'
 import type { VideoSource } from '@workbench/video'
 import type { AuthStatusWire } from './contract.generated'
@@ -76,6 +76,7 @@ export type {
   CommandEntry,
   IconCacheEntry,
   PackageManager,
+  ProjectType,
   QuickApp,
   Result,
   ScanResult,
@@ -208,6 +209,13 @@ export interface Project {
   detectedPackageManager: PackageManager
   /** 从依赖中识别出的框架，仅用于展示 */
   framework: string
+  /**
+   * 项目类型：node（package.json）/ java（Maven、Gradle）/ other。
+   * 老数据没有这个字段，展示与筛选用 `projectTypeOf` 按 hasPackageJson 兜底。
+   */
+  projectType?: ProjectType
+  /** 后端项目清单里的描述（pom.xml / build.gradle），仅用于展示 */
+  description?: string
   version: string
   scripts: ProjectScripts
   outputDir?: string
@@ -224,6 +232,13 @@ export interface Project {
    * （见 packages/core/src/dev-port.ts）。
    */
   port?: number
+  /**
+   * 用户手动配置的期望端口（可选）。
+   *
+   * 与自动维护的 `port` 分开：日志识别不到时（如 Java 服务的日志格式不认），
+   * 就用它打开浏览器、检测运行状态与启动前查占用。自动写回 / 停止清空都不会动它。
+   */
+  portOverride?: number
   /**
    * 该项目执行命令时使用的 nvm Node 版本（如 20.20.2）。
    * 留空表示跟随系统 PATH 里的 node；只影响本项目的子进程，不修改全局软链。
@@ -481,12 +496,20 @@ export interface AddProjectInput {
 export interface ProjectPatch {
   name?: string
   packageManager?: PackageManagerSetting
+  /** 项目类型（见 Project.projectType）；重新识别后写回 */
+  projectType?: ProjectType
+  /** 展示用的框架标签（Maven / Gradle / Spring Boot 等）；重新识别后写回 */
+  framework?: string
+  /** 后端项目描述；重新识别后写回 */
+  description?: string
   scripts?: ProjectScripts
   outputDir?: string
   autoOpenExplorer?: boolean
   nodeVersion?: string
   /** 监听端口由应用自己维护（启动时写回、停止时清空）；null 表示清空 */
   port?: number | null
+  /** 手动配置的监听端口（见 Project.portOverride）；null 表示清空 */
+  portOverride?: number | null
   groupId?: string
   /** 归属设备 id 列表（见 Project.deviceIds） */
   deviceIds?: string[]

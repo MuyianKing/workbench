@@ -204,7 +204,7 @@ async function submit(): Promise<void> {
         <div class="field__row">
           <el-input
             v-model="form.path"
-            placeholder="选择项目根目录（没有 package.json 也可加入）"
+            placeholder="选择项目根目录（支持前端 / Java 后端）"
             spellcheck="false"
             @keydown.enter="runScan(form.path)"
           />
@@ -313,6 +313,50 @@ async function submit(): Promise<void> {
             </div>
           </el-form-item>
         </div>
+
+        <!-- Java 后端：识别到的是整行命令，加入后自动挂成自定义命令 -->
+        <div v-else-if="scan.projectType === 'java'" class="scan">
+          <div class="scan__head">
+            <span class="eyebrow">后端项目</span>
+            <span class="scan__pm mono">{{ scan.framework || 'Java' }}</span>
+          </div>
+
+          <ul class="scan__facts mono">
+            <li>{{ scan.framework || 'Java' }}</li>
+            <li>v{{ scan.version }}</li>
+            <li v-if="scan.servePort">
+              端口 {{ scan.servePort }}
+            </li>
+            <li v-if="scan.description">
+              {{ scan.description }}
+            </li>
+            <li v-if="scan.outputDir">
+              产物 {{ scan.outputDir }}
+            </li>
+            <li v-else>
+              未探测到产物目录
+            </li>
+          </ul>
+
+          <div class="backend-cmds">
+            <p class="backend-cmds__row">
+              <span class="backend-cmds__label">启动</span>
+              <span class="backend-cmds__cmd mono">
+                {{ scan.serveCommand || '未识别到启动命令' }}
+              </span>
+            </p>
+            <p class="backend-cmds__row">
+              <span class="backend-cmds__label">打包</span>
+              <span class="backend-cmds__cmd mono">
+                {{ scan.buildCommand || '未识别到打包命令' }}
+              </span>
+            </p>
+          </div>
+
+          <p class="field__hint">
+            已自动识别为自定义命令，加入后可在详情抽屉「命令配置」里调整。
+          </p>
+        </div>
       </template>
     </el-form>
 
@@ -400,5 +444,32 @@ async function submit(): Promise<void> {
   content: '·';
   margin-right: var(--sp-2);
   color: var(--border-strong);
+}
+
+/* 后端识别到的命令：两行「标签 + 整行命令」，命令可能很长，允许换行 */
+.backend-cmds {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.backend-cmds__row {
+  display: flex;
+  gap: var(--sp-2);
+  margin: 0;
+  align-items: baseline;
+}
+
+.backend-cmds__label {
+  flex-shrink: 0;
+  width: 2.5em;
+  font-size: var(--fs-micro);
+  color: var(--ink-3);
+}
+
+.backend-cmds__cmd {
+  font-size: var(--fs-micro);
+  color: var(--ink-2);
+  word-break: break-all;
 }
 </style>

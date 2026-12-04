@@ -10,6 +10,13 @@ describe('parsePortFromLog', () => {
     expect(parsePortFromLog('server started http://[::1]:5200')).toBe(5200)
   })
 
+  it('认得 Spring Boot 的启动输出', () => {
+    expect(parsePortFromLog('Tomcat started on port(s): 8080 (http) with context path \'\'')).toBe(8080)
+    expect(parsePortFromLog('Tomcat initialized with port(s): 9000 (http)')).toBe(9000)
+    expect(parsePortFromLog('Netty started on port 8081')).toBe(8081)
+    expect(parsePortFromLog('Undertow started on port(s) 8082')).toBe(8082)
+  })
+
   it('同一行里只取第一个端口', () => {
     expect(parsePortFromLog('proxying localhost:5173 -> localhost:9000')).toBe(5173)
   })

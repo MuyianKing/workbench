@@ -16,6 +16,7 @@ const store = useProjectsStore()
 
 function clearFilter(): void {
   store.setGroupFilter('all')
+  store.setTypeFilter('all')
 }
 </script>
 
@@ -42,10 +43,10 @@ function clearFilter(): void {
           <Search />
         </el-icon>
         <p class="nomatch__title">
-          这个分组下没有项目
+          当前筛选下没有项目
         </p>
         <p class="nomatch__desc">
-          切回「全部」分组，或先给项目归类。
+          清除分组 / 类型筛选后再看，或先给项目归类。
         </p>
         <el-button size="small" @click="clearFilter">
           清除筛选条件

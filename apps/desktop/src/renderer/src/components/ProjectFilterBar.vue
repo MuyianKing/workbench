@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import type { ProjectSort } from '@workbench/core'
+import type { ProjectSort, ProjectType } from '@workbench/core'
 import { ArrowDown, FolderOpened } from '@element-plus/icons-vue'
-import { isProjectSort, moveToPosition } from '@workbench/core'
+import { isProjectSort, isProjectType, moveToPosition, PROJECT_TYPE_LABELS } from '@workbench/core'
 
 /**
  * 项目页的工具条：左边是分组筛选标签，右边是分组管理与排序。
@@ -28,6 +28,11 @@ const sortLabels: Record<ProjectSort, string> = {
   recent: '最近使用',
   name: '项目名称',
   created: '添加时间',
+}
+
+const typeLabels: Record<'all' | ProjectType, string> = {
+  all: '全部类型',
+  ...PROJECT_TYPE_LABELS,
 }
 
 const ungroupedCount = computed(() => store.projects.filter(p => !p.groupId).length)
@@ -131,6 +136,14 @@ function pickSort(key: string): void {
   if (isProjectSort(key))
     store.setSortBy(key)
 }
+
+function pickType(key: string): void {
+  // 同上：类型也经 store action 变更，非法值写不进来
+  if (key === 'all')
+    store.setTypeFilter('all')
+  else if (isProjectType(key))
+    store.setTypeFilter(key)
+}
 </script>
 
 <template>
@@ -172,6 +185,28 @@ function pickSort(key: string): void {
         </el-icon>
         <span class="sort__value">分组管理</span>
       </button>
+
+      <el-dropdown trigger="click" placement="bottom-end" @command="pickType">
+        <button class="sort" type="button">
+          <span class="sort__label">类型</span>
+          <span class="sort__value">{{ typeLabels[store.typeFilter] }}</span>
+          <el-icon class="sort__caret">
+            <ArrowDown />
+          </el-icon>
+        </button>
+        <template #dropdown>
+          <el-dropdown-menu>
+            <el-dropdown-item
+              v-for="(label, key) in typeLabels"
+              :key="key"
+              :command="key"
+              :class="{ 'is-current': store.typeFilter === key }"
+            >
+              {{ label }}
+            </el-dropdown-item>
+          </el-dropdown-menu>
+        </template>
+      </el-dropdown>
 
       <el-dropdown trigger="click" placement="bottom-end" @command="pickSort">
         <button class="sort" type="button">

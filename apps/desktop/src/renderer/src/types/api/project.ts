@@ -58,6 +58,12 @@ export interface ProjectChannel {
   /** 挑一个要启动的程序（.exe / 快捷方式…），取消返回 null */
   pickQuickTarget: () => Promise<string | null>
 
+  /**
+   * 挑一个「启动命令」要执行的脚本（.bat / .cmd / .ps1 / .jar / .exe…），
+   * 对话框从项目根打开；取消返回 null。
+   */
+  pickCommandFile: (defaultPath?: string) => Promise<string | null>
+
   addQuickApp: (input: QuickAppInput) => Promise<Result<QuickApp>>
 
   updateQuickApp: (id: string, patch: QuickAppPatch) => Promise<Result<QuickApp>>
