@@ -137,40 +137,83 @@ function barTitle(item: { bucket: string, totalTokens: number, requests: number 
   return `${item.bucket}:00 · ${formatCompactTokens(item.totalTokens)} token · ${item.requests} 次`
 }
 
+/**
+ * 明细表排序：点表头按「降序 → 升序 → 取消」循环，轮询刷新后仍按同一列排。
+ * 用 custom 而不是 EP 内置排序，是为了让账号按显示名排、让积分缺样本的行始终沉底。
+ */
+type DetailSortKey = 'key' | 'requests' | 'failed' | 'promptTokens' | 'completionTokens' | 'totalTokens' | 'avgTtftMs' | 'tokensPerSec' | 'credits' | 'creditTokens' | 'creditsPer1MTokens' | 'cacheHitPct'
+const sortKey = ref<DetailSortKey | null>(null)
+const sortOrder = ref<'ascending' | 'descending' | null>(null)
+
+function onSortChange({ prop, order }: { prop: string | null, order: 'ascending' | 'descending' | null }): void {
+  sortKey.value = prop as DetailSortKey | null
+  sortOrder.value = order
+}
+
+/** 排序取值：合计是两截 token 之和；账号按显示名 */
+function sortValue(row: DetailRow, key: DetailSortKey): number | string {
+  if (key === 'key')
+    return dimension.value === 'account' ? nameOf(row.key) : row.key
+  if (key === 'totalTokens')
+    return row.promptTokens + row.completionTokens
+  return row[key]
+}
+
+/** 积分三项缺样本的行没有可比值，排序时恒沉底 */
+function noSample(row: DetailRow, key: DetailSortKey): boolean {
+  return (key === 'credits' || key === 'creditTokens' || key === 'creditsPer1MTokens') && row.creditSamples <= 0
+}
+
 const detailRows = computed<DetailRow[]>(() => {
   const data = summary.value
   if (!data)
     return []
-  if (dimension.value === 'model') {
-    return data.byModel.map(item => ({
-      key: item.model,
-      requests: item.requests,
-      failed: item.failed,
-      promptTokens: item.promptTokens,
-      completionTokens: item.completionTokens,
-      avgTtftMs: item.avgTtftMs,
-      tokensPerSec: item.tokensPerSec,
-      credits: item.credits,
-      creditSamples: item.creditSamples,
-      creditTokens: item.creditTokens,
-      creditsPer1MTokens: item.creditsPer1MTokens,
-      cacheHitPct: item.cacheHitPct,
-    }))
-  }
-  return data.byAccount.map(item => ({
-    key: item.uid,
-    requests: item.requests,
-    failed: item.failed,
-    promptTokens: item.promptTokens,
-    completionTokens: item.completionTokens,
-    avgTtftMs: item.avgTtftMs,
-    tokensPerSec: item.tokensPerSec,
-    credits: item.credits,
-    creditSamples: item.creditSamples,
-    creditTokens: item.creditTokens,
-    creditsPer1MTokens: item.creditsPer1MTokens,
-    cacheHitPct: item.cacheHitPct,
-  }))
+  const base: DetailRow[] = dimension.value === 'model'
+    ? data.byModel.map(item => ({
+        key: item.model,
+        requests: item.requests,
+        failed: item.failed,
+        promptTokens: item.promptTokens,
+        completionTokens: item.completionTokens,
+        avgTtftMs: item.avgTtftMs,
+        tokensPerSec: item.tokensPerSec,
+        credits: item.credits,
+        creditSamples: item.creditSamples,
+        creditTokens: item.creditTokens,
+        creditsPer1MTokens: item.creditsPer1MTokens,
+        cacheHitPct: item.cacheHitPct,
+      }))
+    : data.byAccount.map(item => ({
+        key: item.uid,
+        requests: item.requests,
+        failed: item.failed,
+        promptTokens: item.promptTokens,
+        completionTokens: item.completionTokens,
+        avgTtftMs: item.avgTtftMs,
+        tokensPerSec: item.tokensPerSec,
+        credits: item.credits,
+        creditSamples: item.creditSamples,
+        creditTokens: item.creditTokens,
+        creditsPer1MTokens: item.creditsPer1MTokens,
+        cacheHitPct: item.cacheHitPct,
+      }))
+  const key = sortKey.value
+  const order = sortOrder.value
+  if (!key || !order)
+    return base
+  const factor = order === 'ascending' ? 1 : -1
+  return [...base].sort((a, b) => {
+    const av = sortValue(a, key)
+    const bv = sortValue(b, key)
+    // 缺积分样本的行一律沉底，不跟着升降序翻到顶上
+    const aMissing = noSample(a, key)
+    const bMissing = noSample(b, key)
+    if (aMissing !== bMissing)
+      return aMissing ? 1 : -1
+    if (typeof av === 'number' && typeof bv === 'number')
+      return (av - bv) * factor
+    return String(av).localeCompare(String(bv)) * factor
+  })
 })
 
 /** 没有有效积分样本的模型数：有 token、但 credit 缺失或为 0 —— 这部分不参与折算，也不该显示成 0 */
@@ -412,7 +455,10 @@ onBeforeUnmount(() => {
     <section class="panel usage__section">
       <div class="usage__section-head">
         <h3>用量明细</h3>
-        <el-segmented v-model="dimension" :options="DIMENSIONS" size="small" />
+        <div class="usage__section-actions">
+          <span class="usage__dim">表头可排序</span>
+          <el-segmented v-model="dimension" :options="DIMENSIONS" size="small" />
+        </div>
       </div>
 
       <!-- 列宽交给内容（table-layout="auto"）：不再写死每列的像素宽 -->
@@ -421,8 +467,9 @@ onBeforeUnmount(() => {
         :data="detailRows"
         row-key="key"
         flat
+        @sort-change="onSortChange"
       >
-        <el-table-column :label="dimension === 'account' ? '账号' : '模型'" align="center">
+        <el-table-column :label="dimension === 'account' ? '账号' : '模型'" prop="key" sortable="custom" :sort-orders="['descending', 'ascending', null]" align="center">
           <template #default="{ row }">
             <template v-if="dimension === 'account'">
               <span class="usage__cell-name">{{ nameOf(row.key) }}</span>
@@ -431,57 +478,57 @@ onBeforeUnmount(() => {
             <span v-else class="usage__mono" :title="row.key">{{ row.key }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="请求" align="center" class-name="gw-num" label-class-name="gw-num">
+        <el-table-column label="请求" prop="requests" sortable="custom" :sort-orders="['descending', 'ascending', null]" align="center" class-name="gw-num" label-class-name="gw-num">
           <template #default="{ row }">
             {{ row.requests }}
           </template>
         </el-table-column>
-        <el-table-column label="失败" align="center" class-name="gw-num" label-class-name="gw-num">
+        <el-table-column label="失败" prop="failed" sortable="custom" :sort-orders="['descending', 'ascending', null]" align="center" class-name="gw-num" label-class-name="gw-num">
           <template #default="{ row }">
             <span :class="{ usage__fail: row.failed > 0 }">{{ row.failed || '—' }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="输入" align="center" class-name="gw-num" label-class-name="gw-num">
+        <el-table-column label="输入" prop="promptTokens" sortable="custom" :sort-orders="['descending', 'ascending', null]" align="center" class-name="gw-num" label-class-name="gw-num">
           <template #default="{ row }">
             {{ formatCompactTokens(row.promptTokens) }}
           </template>
         </el-table-column>
-        <el-table-column label="输出" align="center" class-name="gw-num" label-class-name="gw-num">
+        <el-table-column label="输出" prop="completionTokens" sortable="custom" :sort-orders="['descending', 'ascending', null]" align="center" class-name="gw-num" label-class-name="gw-num">
           <template #default="{ row }">
             {{ formatCompactTokens(row.completionTokens) }}
           </template>
         </el-table-column>
-        <el-table-column label="合计" align="center" class-name="gw-num" label-class-name="gw-num">
+        <el-table-column label="合计" prop="totalTokens" sortable="custom" :sort-orders="['descending', 'ascending', null]" align="center" class-name="gw-num" label-class-name="gw-num">
           <template #default="{ row }">
             {{ formatCompactTokens(row.promptTokens + row.completionTokens) }}
           </template>
         </el-table-column>
-        <el-table-column label="均延迟" align="center" class-name="gw-num" label-class-name="gw-num">
+        <el-table-column label="均延迟" prop="avgTtftMs" sortable="custom" :sort-orders="['descending', 'ascending', null]" align="center" class-name="gw-num" label-class-name="gw-num">
           <template #default="{ row }">
             {{ (row.avgTtftMs / 1000).toFixed(2) }}s
           </template>
         </el-table-column>
-        <el-table-column label="均速率" align="center" class-name="gw-num" label-class-name="gw-num">
+        <el-table-column label="均速率" prop="tokensPerSec" sortable="custom" :sort-orders="['descending', 'ascending', null]" align="center" class-name="gw-num" label-class-name="gw-num">
           <template #default="{ row }">
             {{ row.tokensPerSec.toFixed(1) }} tok/s
           </template>
         </el-table-column>
-        <el-table-column label="扣除积分" align="center" class-name="gw-num" label-class-name="gw-num">
+        <el-table-column label="扣除积分" prop="credits" sortable="custom" :sort-orders="['descending', 'ascending', null]" align="center" class-name="gw-num" label-class-name="gw-num">
           <template #default="{ row }">
             {{ row.creditSamples > 0 ? credit(row.credits) : '未记录' }}
           </template>
         </el-table-column>
-        <el-table-column label="匹配 Token" align="center" class-name="gw-num" label-class-name="gw-num">
+        <el-table-column label="匹配 Token" prop="creditTokens" sortable="custom" :sort-orders="['descending', 'ascending', null]" align="center" class-name="gw-num" label-class-name="gw-num">
           <template #default="{ row }">
             {{ row.creditSamples > 0 ? formatCompactTokens(row.creditTokens) : '—' }}
           </template>
         </el-table-column>
-        <el-table-column label="积分 / 1M Token" align="center" class-name="gw-num" label-class-name="gw-num">
+        <el-table-column label="积分 / 1M Token" prop="creditsPer1MTokens" sortable="custom" :sort-orders="['descending', 'ascending', null]" align="center" class-name="gw-num" label-class-name="gw-num">
           <template #default="{ row }">
             {{ creditRatio(row.creditsPer1MTokens, row.creditSamples) }}
           </template>
         </el-table-column>
-        <el-table-column label="缓存命中率" align="center" class-name="gw-num" label-class-name="gw-num">
+        <el-table-column label="缓存命中率" prop="cacheHitPct" sortable="custom" :sort-orders="['descending', 'ascending', null]" align="center" class-name="gw-num" label-class-name="gw-num">
           <template #default="{ row }">
             <span :class="hitClass(row.cacheHitPct)">{{ percent(row.cacheHitPct) }}</span>
           </template>
@@ -684,6 +731,12 @@ onBeforeUnmount(() => {
   font-size: var(--gw-fs-meta);
   font-weight: 600;
   color: var(--ink);
+}
+
+.usage__section-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
 }
 
 .usage__dim {
