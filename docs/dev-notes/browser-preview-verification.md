@@ -125,6 +125,34 @@ cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
 **要顺手看一眼真数据时**，别改成临时 `main`：把待验的入参做成测试用例，用 `-- --nocapture`
 打印中间值，或者按 [tauri-app-verification.md](tauri-app-verification.md) 连真应用的 CDP 求值。
 
+### 四、重截 README 那几张图
+
+`docs/assets/*.png` 是 README 的功能图，用上面这套浏览器预览 + 无头 Edge 重截最省事。踩过的几处：
+
+- **端口必须随机，且起浏览器前按 `--user-data-dir` 前缀清残留**：端口写死会连上上一轮没杀干净的
+  无头 Edge，它带着**旧的桩**，于是一整轮「改了 stub 却没生效」。收尾 `taskkill /F /T` 之后还要
+  等一会儿再查端口，别只 rely 子进程退出。
+- **装了 `window.__TAURI__` 之后，`installTauriWorkbench()` 会用真适配层覆盖你的 `window.workbench` 桩**。
+  AI 页、邮箱、工作日志的设备号走的是直连 `invoke()`，这几页需要 `__TAURI__.core.invoke` 的桩；
+  想同时保住 `window.workbench` 桩，用 `Object.defineProperty(window,'workbench',{get,set(){}})` 把赋值吞掉。
+- **桩里别用后面才 `const` 定义的值**（如 `now`）：整个 IIFE 会因 TDZ 挂掉，症状是「`window.workbench`
+  是 undefined、页面一片默认外观」——看着像桩没注入，其实是桩自己抛了。
+- **首页卡片缺几张，多半是组件报错被 Vue 的 `errorHandler` 吞了**：把 `logError` 桩改成往
+  `window.__WB_ERRORS__` 里 push，一眼看到 `e.scripts.build is not iterable` 这类堆栈。项目卡的
+  `scripts` 是 `{serve, build:[], defaultBuild, custom:[]}` 对象不是数组。
+- **首页布局**：`sanitizeTheme` 只有在 `columns` 为空（判定为默认骨架）时才把缺省的卡片按默认行补回；
+  给了 `columns` 而 `cards` 的 `row` 对不上就会丢卡。桩里 `columns` 与 `cards` **都给空**、走默认布局最稳。
+- **通道都是 `Result` 包着**（`{ok,data}`），少数直连 `invoke` 的返回裸值。几个形状容易写错：
+  `listQuickApps` → `{apps,missing}`；`refreshAiNews` → `{view,refreshed,notes}`；
+  `getTokenUsage().data` → `{version,updatedAt,sources:{工具:{days,projects}}}`；
+  `mail_list` → `MailSummary[]`（`date` 要能被 `Date.parse`）；`mail_fetch_body` → **base64 的整封 MIME 报文**
+  （不是 HTML）；`gatewayUsageRows` 每行要 `promptTokens/completionTokens/cachedTokens/ttftMs/durationMs/...`。
+- **壁纸**：`loadBackground` 的 `url` 用**绝对路径** `/backgrounds/…`（`./` 会按 CSS 基准解析成
+  `/assets/…` 直接 404）；壁纸文件自己拷进 `dist/backgrounds/`。
+- **要「有内容」才好看**：邮箱 `mail.openMail(mail.list[0])`、笔记 `notes.select(rel)`、
+  Git `git.selectCommit(commits[0])` 再 `git.selectFile(...)`；否则截到的是空态。
+- `AI 助手`起始屏（`aiSessions: []`）比硬造一段会话省事，也确实是新用户的真实样子。
+
 ## 真应用里那一套
 
 - 拉起真应用、CDP 驱动、无头截图、调试探针：[tauri-app-verification.md](tauri-app-verification.md)

@@ -3,11 +3,15 @@
 一个跑在 Windows 上的本地开发工作台：管项目、记工作、写笔记、看 AI 用量。
 数据都在本机。Tauri 2 + Vue 3 + Rust 写成。
 
-| 首页 —— 可自由布局的工作台 | 项目 —— 一键启停与打包 |
+| 首页 —— 可自由布局的工作台 | 工作 —— 按天分组的工作日志 |
 |---|---|
-| ![首页](docs/assets/首页.png) | ![项目](docs/assets/项目.png) |
-| 工作 —— 按天分组的工作日志 | 设置 —— 外观 / 菜单 / 通用 / 关于 |
-| ![工作](docs/assets/工作.png) | ![设置](docs/assets/设置.png) |
+| ![首页](docs/assets/首页.png) | ![工作](docs/assets/工作.png) |
+| 笔记 —— Markdown 编辑与素材管理 | AI 助手 —— 内置 Agent 到目录干活 |
+| ![笔记](docs/assets/笔记.png) | ![AI助手](docs/assets/AI助手.png) |
+| TBuddy —— AI 用量与网关账号 | Git —— 只读浏览提交与差异 |
+| ![TBuddy](docs/assets/TBuddy.png) | ![Git](docs/assets/Git.png) |
+| 邮箱 —— 收发信与通讯录 | |
+| ![邮箱](docs/assets/邮箱.png) | |
 
 ## 能做什么
 
