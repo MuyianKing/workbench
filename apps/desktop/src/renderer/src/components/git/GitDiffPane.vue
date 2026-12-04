@@ -42,6 +42,30 @@ const activeFile = computed(() =>
   store.activeFiles.find(file => file.path === store.selectedFile) ?? null,
 )
 
+/** 并排 diff 左右两侧的版本：对比用两头的提交，单个提交用「第一父提交 → 当前提交」。
+ * 单独提交时父提交只有短号与时间（baseTime，根提交为 0），从详情里取。 */
+const oldVersion = computed(() => {
+  if (store.compare) {
+    return store.compareBase
+      ? { hash: store.compareBase.hash, time: store.compareBase.time }
+      : { hash: store.compare.base, time: 0 }
+  }
+  const detail = store.detail
+  return detail && detail.base
+    ? { hash: detail.base, time: detail.baseTime }
+    : null
+})
+
+const newVersion = computed(() => {
+  if (store.compare) {
+    return store.compareTarget
+      ? { hash: store.compareTarget.hash, time: store.compareTarget.time }
+      : { hash: store.compare.target, time: 0 }
+  }
+  const detail = store.detail
+  return detail ? { hash: detail.hash, time: detail.time } : null
+})
+
 /** 提交说明的正文部分（去掉第一行标题）：标题已经单独显示了，正文块里不重复 */
 const bodyRest = computed(() => {
   const detail = store.detail
@@ -272,6 +296,8 @@ onDeactivated(() => {
               :loading="store.patchLoading"
               :error="store.patchError"
               :full="patchFull"
+              :old-version="oldVersion"
+              :new-version="newVersion"
               @toggle-full="togglePatchFull"
               @select="store.selectFile"
             />

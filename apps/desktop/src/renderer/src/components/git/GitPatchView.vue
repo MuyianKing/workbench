@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import type { GitChangedFile, GitPatch, ParsedPatch, PatchRow, SplitRow } from '@workbench/git'
 import { ArrowDown, Close, Document, FullScreen, Warning } from '@element-plus/icons-vue'
-import { buildSplitRows, parsePatch } from '@workbench/git'
+import { buildSplitRows, parsePatch, shortHash } from '@workbench/git'
 import { computed } from 'vue'
 import EmptyState from '@/components/EmptyState.vue'
+import { formatTimestamp } from '@/format'
 /**
  * 单文件补丁：把 `git diff -U3` 的原文拆成可读的差异表。
  *
@@ -37,6 +38,10 @@ const props = defineProps<{
   files?: GitChangedFile[]
   /** 代码区是否处于全屏（开关的图标跟它变，状态在宿主） */
   full?: boolean
+  /** 左侧（旧版）是哪个提交：短号 + 作者时间（毫秒）；根提交没有父提交时为 null */
+  oldVersion?: { hash: string, time: number } | null
+  /** 右侧（新版）是哪个提交：短号 + 作者时间（毫秒） */
+  newVersion?: { hash: string, time: number } | null
 }>()
 
 const emit = defineEmits<{
@@ -95,6 +100,14 @@ function markOf(row: PatchRow): string {
   if (row.type === 'del')
     return '-'
   return ''
+}
+
+/** 版本标签：短号 + 作者时间（毫秒），没有时间时只留短号 */
+function versionLabel(version?: { hash: string, time: number } | null): string {
+  if (!version)
+    return ''
+  const hash = shortHash(version.hash)
+  return version.time > 0 ? `${hash} · ${formatTimestamp(version.time)}` : hash
 }
 </script>
 
@@ -206,6 +219,18 @@ function markOf(row: PatchRow): string {
             <col class="split__col-no">
             <col>
           </colgroup>
+          <thead v-if="props.oldVersion || props.newVersion">
+            <tr class="split__versions">
+              <td colspan="2" class="split__version split__version--old">
+                <span class="split__version-tag">旧版</span>
+                <span class="split__version-info mono truncate">{{ versionLabel(props.oldVersion) || '无父提交' }}</span>
+              </td>
+              <td colspan="2" class="split__version split__version--new">
+                <span class="split__version-tag">新版</span>
+                <span class="split__version-info mono truncate">{{ versionLabel(props.newVersion) }}</span>
+              </td>
+            </tr>
+          </thead>
           <tbody>
             <template v-for="(row, index) in splitRows" :key="index">
               <tr v-if="row.type === 'hunk'" class="is-hunk">
@@ -485,6 +510,52 @@ tr.is-del .patch__mark {
 
 tr.is-del .patch__no {
   background: color-mix(in srgb, var(--st-fail) 13%, var(--bg-inset));
+}
+
+/* 版本头：并排视图左右各标一个版本 —— 旧版红、新版绿，与时间一起把「谁新」说清 */
+.split__versions td {
+  padding: 4px var(--sp-2);
+  border-bottom: 1px solid var(--border);
+  font-family: var(--font-ui);
+  font-size: var(--fs-micro);
+  cursor: default;
+}
+
+.split__version {
+  display: table-cell;
+  width: 50%;
+  white-space: nowrap;
+}
+
+.split__version--old {
+  background: color-mix(in srgb, var(--st-fail) 13%, var(--bg-inset));
+  color: var(--st-fail);
+  border-right: 1px solid var(--border);
+}
+
+.split__version--new {
+  background: color-mix(in srgb, var(--st-ok) 13%, var(--bg-inset));
+  color: var(--st-ok);
+}
+
+.split__version-tag {
+  display: inline-block;
+  margin-right: var(--sp-2);
+  padding: 0 6px;
+  border-radius: var(--r-pill);
+  font-weight: 600;
+}
+
+.split__version--old .split__version-tag {
+  background: color-mix(in srgb, var(--st-fail) 20%, transparent);
+}
+
+.split__version--new .split__version-tag {
+  background: color-mix(in srgb, var(--st-ok) 20%, transparent);
+}
+
+.split__version-info {
+  font-variant-numeric: tabular-nums;
 }
 
 /* ---------- 并排视图：左旧右新，空着的一侧用浅底 ---------- */

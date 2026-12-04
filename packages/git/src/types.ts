@@ -94,6 +94,8 @@ export interface GitChangedFile {
 export interface GitCommitDetail {
   hash: string
   time: number
+  /** 第一父提交的时间（毫秒）；根提交没有父提交，为 0 */
+  baseTime: number
   author: string
   authorEmail: string
   parents: string[]

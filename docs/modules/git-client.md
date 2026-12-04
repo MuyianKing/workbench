@@ -102,6 +102,12 @@
   显示），配对口径在 `packages/git/src/patch.ts` 的 `buildSplitRows`（有单测）；**统一** 是 Git 原生的一列排布，顺着看大段
   上下文更省横向空间。两者共用同一份 `parsePatch` 行模型。所选视图住在 store 的 `patchView` 里（不是补丁组件内部）：切提交时
   右栏会短暂清空、补丁组件被卸载重建，状态放组件里会弹回默认；换文件 / 换仓库 / 换页也保持，重启应用才回到并排。
+- **并排视图顶部标左右两侧的版本时间**：一行「旧版 / 新版」各占一半，旧版红（`--st-fail`）、新版绿（`--st-ok`），
+  与下面差异行的着色语义一致，不然左右两列分不出谁是新的。每个版本写短号 + `formatTimestamp`（作者时间，`MM-DD HH:mm`）。
+  单个提交时右侧是所选提交（`detail.time`），左侧是第一父提交 —— 宿主在 `commit` 里额外用 `git show -s --format=%at`
+  取父提交时间作 `baseTime`（毫秒；根提交没有父，为 0，界面显示「无父提交」），收敛在 `GitCommitDetail.baseTime`；
+  对比时两侧直接取 `compareBase` / `compareTarget`（完整 `GitCommit`，自带 `time`）。版本标签只在并排视图渲染，
+  统一视图没有左右两列，不标。
 - 提交列表可按**日期范围 + 作者**筛：标题下是**两个日期框**（开始 / 结束，`el-date-picker type=date`；固定窄宽 104px 并排、中间一个
   「至」（与 daterange 的读法一致，不占窄宽、换行时留在上一行末尾），中栏放不下才换行，日期不会像 daterange 那样被裁掉半边，
   也不占满一整行；可以只填一侧）和一颗**作者下拉**（`el-select clearable filterable`：选项取自当前分支的提交作者

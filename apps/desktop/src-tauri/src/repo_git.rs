@@ -451,6 +451,20 @@ pub fn tree(root: &str, dir: Option<&str>, rev: Option<&str>) -> Result<Value, S
     }))
 }
 
+/// 取一个提交的作者时间（毫秒）。`commit` 用它补出父提交的时间 —— 并排 diff 左侧是
+/// 父提交那一版，没有时间就分不清左右谁新。取不到按 0 回（根提交没有父，渲染层据此
+/// 显示「无父提交」），不把整笔提交详情带崩。
+fn commit_time_ms(root: &Path, hash: &str) -> u64 {
+    let text = run_ok(
+        &["show", "-s", "--no-color", "--format=%at", hash],
+        root,
+        "show base time",
+    )
+    .ok()
+    .and_then(|text| text.trim().parse::<u64>().ok());
+    text.unwrap_or(0).saturating_mul(1000)
+}
+
 /// 一个提交的元信息 + 改动文件清单。
 ///
 /// `base` 是第一个父提交；根提交的 `base` 是空串、`isRoot: true`。
@@ -492,6 +506,13 @@ pub fn commit(root: &str, hash: &str) -> Result<Value, String> {
         .collect();
     let is_root = parents.is_empty();
     let base = parents.first().cloned().unwrap_or_default();
+    // 并排 diff 左侧是父提交那一版：带上它的时间，界面才能标出左右各自的版本时间。
+    // 根提交没有父提交，留 0（渲染层据此显示「无父提交」）。
+    let base_time = if base.is_empty() {
+        0
+    } else {
+        commit_time_ms(&root, &base)
+    };
     let (files, files_truncated) = diff_files(&root, &base, &hash, is_root)?;
 
     let body = body.trim().to_string();
@@ -500,6 +521,8 @@ pub fn commit(root: &str, hash: &str) -> Result<Value, String> {
     Ok(json!({
         "hash": actual.trim(),
         "time": seconds.saturating_mul(1000),
+        // 第一父提交的时间（毫秒）；根提交为 0
+        "baseTime": base_time,
         "author": author.trim(),
         "authorEmail": email.trim(),
         "parents": parents,
@@ -1230,6 +1253,8 @@ mod tests {
         let detail = commit(&root, &first).unwrap();
         assert_eq!(detail["isRoot"], json!(true));
         assert_eq!(detail["base"], json!(""));
+        // 根提交没有父提交，baseTime 为 0
+        assert_eq!(detail["baseTime"], json!(0));
         let files = detail["files"].as_array().unwrap();
         assert_eq!(files.len(), 1);
         assert_eq!(files[0]["status"], json!("A"));
@@ -1239,6 +1264,9 @@ mod tests {
 
         let detail = commit(&root, &second).unwrap();
         assert_eq!(detail["base"], json!(first));
+        // 非根提交：第一父提交的时间 > 0，且早于（或等于）当前提交
+        assert!(detail["baseTime"].as_u64().unwrap() > 0);
+        assert!(detail["baseTime"].as_u64().unwrap() <= detail["time"].as_u64().unwrap());
         let files = detail["files"].as_array().unwrap();
         assert!(files.iter().any(|file| file["path"] == json!("a.txt")
             && file["status"] == json!("M")

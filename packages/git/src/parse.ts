@@ -238,6 +238,8 @@ export function parseCommitDetail(raw: unknown): GitCommitDetail | null {
   return {
     ...commit,
     body: body || commit.subject,
+    // 第一父提交的时间；根提交为 0。与 time 同轴（毫秒），取不到按 0 收
+    baseTime: asNumber(value.baseTime),
     subject: asText(value.subject) || commit.subject || body.split('\n')[0]?.trim() || '',
     isMerge: asBool(value.isMerge) || parents.length > 1,
     isRoot: asBool(value.isRoot) || parents.length === 0,

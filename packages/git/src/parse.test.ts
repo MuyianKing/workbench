@@ -166,6 +166,18 @@ describe('parseCommitDetail', () => {
     expect(detail?.isMerge).toBe(true)
     expect(detail?.base).toBe(OTHER)
   })
+
+  it('带上第一父提交的时间，根提交没有父提交时为 0', () => {
+    const detail = parseCommitDetail({
+      hash: HASH,
+      time: 1,
+      baseTime: 999,
+      parents: [OTHER],
+      files: [],
+    })
+    expect(detail?.baseTime).toBe(999)
+    expect(parseCommitDetail({ hash: HASH, time: 1, files: [] })?.baseTime).toBe(0)
+  })
 })
 
 describe('parseCompare / parseGitPatch / statusLabel', () => {
