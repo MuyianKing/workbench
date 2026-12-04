@@ -10,7 +10,8 @@ WebSocket V2**（`wss://asr.cloud.tencent.com/asr/v2/<appid>`），是唯一用 
 
 - 默认关闭；开关存 `settings.asrEnabled`（`false`），只有开了才把 `asrHotkey` 注册成全局热键（与其它两条一起整批注册）。
 - 凭据（AppID / SecretId / SecretKey）**从 `oauth.local.json` 的 `asr` 段读**（`build.rs` 编译期内嵌、同禅道个人凭据那条机制，
-  见 oauth.rs 的 `AsrConfig`）：`appid` / `secretId` / `secretKey`，可选 `engine`（默认 `16k_zh`）。不写数据文件、不进仓库、
+  见 oauth.rs 的 `AsrConfig`）：`appid` / `secretId` / `secretKey`，可选 `engine`（默认 `16k_zh`）、可选 `hotwords`（热词数组，
+  格式与规则见「凭据与签名」）。不写数据文件、不进仓库、
   不随包分发、不回渲染层、不读密码库里那条「腾讯语音识别」。缺项或为空则热键不生效、弹通知让填 `oauth.local.json` 的 `asr`。
   填完必须**重新构建**才生效（`oauth.local.json` 是 build script 的输入，cargo 会检测到变更重编）。
 - 录音采集与 WSS 全在 Rust：**触发时窗口可能在后台**，渲染层 `getUserMedia` 用不了；也不改 CSP `connect-src`。
@@ -40,8 +41,8 @@ WebSocket V2**（`wss://asr.cloud.tencent.com/asr/v2/<appid>`），是唯一用 
    回调每 40ms 把 PCM 经 mpsc 送出。**WAVEHDR 数组必须在 prepare 前用 `Box<[WAVEHDR]>` 固定住地址**：winmm 记住的是
    header 的指针，早先版本用循环里的栈变量，回调里 `waveInAddBuffer` 解引用失效栈地址会直接把进程搞崩
    （native 访问违规，不进 panic.log，表现为「点一下程序就退出」）——踩过一次，别改回去。
-3. 开 WSS：`build_url` 生成 voice_id（UUID）、timestamp（当前秒）、expired（+1 小时）、nonce（UUID 低 30 位）、
-   按字典序拼签名原文并 HMAC-SHA1+Base64，`&signature=<urlencoded>` 附在查询串末尾。
+3. 开 WSS：`build_url` 生成 voice_id（UUID）、timestamp（当前秒）、expired（+1 小时）、nonce（UUID 低 30 位），
+   配了热词再带 `hotword_list`；按字典序拼签名原文并 HMAC-SHA1+Base64，`&signature=<urlencoded>` 附在查询串末尾。
 4. 单线程循环持有 WebSocket：底层 TCP 设 100ms 读超时，读超时返回时回去把 mpsc 里攒的音频帧发完；
    收到文本帧解析 JSON——**标准引擎 `16k_zh` 的结果是 `result.voice_text_str`（从句子开头到当前的累积文本）+
    `result.index`（句号）+ `result.slice_type`（0 开始 / 1 中间 / 2 结束带标点）**；说话人分离引擎才是
@@ -92,10 +93,23 @@ WebSocket V2**（`wss://asr.cloud.tencent.com/asr/v2/<appid>`），是唯一用 
 ## 凭据与签名
 
 - `oauth.local.json` 里 `asr` 段缺项 / 值为空时 `asr_config_state` 返回 `ready:false` 与原因，设置页「语音 → 凭据」如实显示。
-- 签名原文（去掉 `wss://` 前缀）：`asr.cloud.tencent.com/asr/v2/<appid>?<字典序参数>`；HMAC-SHA1 用的是 SecretKey，
-  结果做标准 Base64 后再 URL 编码（`+`→`%2B`、`/`→`%2F`、`=`→`%3D`）拼进 URL。
-- `engine_model_type` 默认 `16k_zh`（标准版，兼容性最好）；大模型 2.0（`16k_zh_en_2.0`）需单独计费方案，用
-  `asr.engine` 自行指定。
+- 签名原文（去掉 `wss://` 前缀）：`asr.cloud.tencent.com/asr/v2/<appid>?<字典序参数>`，**参数值用原始值**（热词里的中文 / `,` / `|`
+  不编码）；HMAC-SHA1 用的是 SecretKey，结果做标准 Base64 后再 URL 编码（`+`→`%2B`、`/`→`%2F`、`=`→`%3D`）拼进 URL。
+  **query 里每个参数值都要 `urlencode`**，否则热词那串会被握手截断、与签名对不上
+  （单测 `build_url_encodes_hotwords_but_signs_raw_values` 钉住这两侧）。
+- **热词**（`asr.hotwords`，可选字符串数组，如 `["node", "pnpm|11"]`）：`build_url` 拼成 V2 的 `hotword_list` 参数。
+  腾讯硬规则：最多 128 个、单条 ≤30 个字符（按 UTF-8 计，即最多 10 个汉字）且不能含空格、权重只能 1~11（11 = 超级热词）
+  或 100（同音强制替换，仅 `8k_zh` / `16k_zh`）；不带 `|权重` 的按普通热词 10 处理，不合规条目直接丢掉
+  （一个坏条目会让整次识别报错）。热词不额外计费。它治的是「node / pnpm / typescript 被识别成中文」这类专有词，
+  **不解决跨句上下文修正**。
+- `engine_model_type` 默认 `16k_zh`（标准版，兼容性最好）。可选引擎与计费（[计费概述](https://cloud.tencent.com/document/product/1093/35686) 口径）：
+  - `16k_zh`：标准引擎，**每月 5 小时免费额度只给它**。
+  - 大模型 1.0：中英 `16k_zh_en`、电话 `8k_zh_large`、多语种 `16k_multi_lang`、英文 `16k_en_large`；
+    **无免费额度**，实时识别预付费 4.5 元/小时（60 小时包 270 元）。
+  - 大模型 2.0：`Hy-ASR-3.0-preview`（中英 + 20 种方言，官方写明带上下文感知；限制单次 5 分钟以内、仅 16k 单声道 PCM）；
+    **无免费额度**，实时识别预付费 1 元/小时（60 小时包 60 元）。带 preview 字样，命名与可用性可能变，别写死。
+  - 早先文档写的 `16k_zh_en_2.0` 在现行接口文档里**不存在**，照填会直接报错。
+  - 后付费默认关闭：不开后付费又没买资源包时，切大模型引擎会调不通。
 
 ## 通道与事件
 
@@ -114,8 +128,8 @@ WebSocket V2**（`wss://asr.cloud.tencent.com/asr/v2/<appid>`），是唯一用 
 
 ## 涉及文件
 
-- `apps/desktop/src-tauri/src/asr.rs`：配置读取、签名、WSS 会话、热键切换、命令与事件；`AsrState` 的
-  `mode`/`live_text`/`copied`/`generation` 字段与 `asr_indicator_state` 快照命令；同文件 `#[cfg(test)]` 有签名单测。
+- `apps/desktop/src-tauri/src/asr.rs`：配置读取（含热词规整 `hotword_list`）、签名、WSS 会话、热键切换、命令与事件；`AsrState` 的
+  `mode`/`live_text`/`copied`/`generation` 字段与 `asr_indicator_state` 快照命令；同文件 `#[cfg(test)]` 有签名 / 热词 / URL 单测。
 - `apps/desktop/src-tauri/src/asr_audio.rs`：waveIn 采集（`Capture`）。
 - `apps/desktop/src-tauri/src/asr_typing.rs`：增量计算（`typing_step`）与 SendInput 实时输入（`type_text`），只在模式 0 调用。
 - `apps/desktop/src-tauri/src/asr_focus.rs`：焦点判定（UIA + 类名回退，`class_is_edit` 有单测）与模式 0 的 Enter 轮询（`enter_just_pressed`，`GetAsyncKeyState` 上升沿）。
@@ -137,7 +151,9 @@ WebSocket V2**（`wss://asr.cloud.tencent.com/asr/v2/<appid>`），是唯一用 
   WebView2 对不可见窗口挂起渲染与推送，vite 热更新到不了它——改完要重启应用
   （touch `src-tauri/build.rs` 触发 dev 监视器重启即可，增量编译几十秒）。
   真机踩过：灵敏度改了三轮全靠 HMR，用户测的始终是启动时加载的旧版。
-- `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml` 跑签名单测（字典序、确定性、HMAC-SHA1 输出长度、句子合并去重）。
+- `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml` 跑签名单测（字典序、确定性、HMAC-SHA1 输出长度、句子合并去重）、
+  热词规整（权重补全 / 非法条目丢弃 / 128 条与 30 字符上限）与握手指令 URL（热词逐值 urlencode、签名用原始值）三条。
+- 配了 `hotwords` 后真机说「node」「pnpm」→ 看是否出英文而不是音译中文；不出就调权重到 11（超级热词）再试，别一次塞满。
 - `oauth.local.json` 里 `asr` 段留空（模板状态）启动 → 按热键弹「请填写 oauth.local.json 的 asr 并重新构建」；设置里显示未就绪。
 - 填一组无效凭据并重新构建 → WSS 握手被腾讯云拒（`code:4002`）或连接失败，证明请求到达且签名解析正常；真实凭据不写进任何工具调用。
 - 真实端到端由用户在 `oauth.local.json` 填好 asr 并重新构建、启动应用：按热键说一句中文 → `asr:text` 陆续回字 → 再按停止 → 剪贴板得到完整文本。

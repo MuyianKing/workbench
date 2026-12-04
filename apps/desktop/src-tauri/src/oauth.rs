@@ -165,7 +165,8 @@ pub(crate) fn zentao_config() -> Result<ZentaoConfig, String> {
 }
 
 /// 腾讯云 ASR 的凭据（asr.rs 用）。与禅道同一套：编译期从 oauth.local.json 内嵌，
-/// 只驻 Rust 内存，不回渲染层、不写数据文件。engine 缺省用 16k_zh。
+/// 只驻 Rust 内存，不回渲染层、不写数据文件。engine 缺省用 16k_zh；
+/// hotwords 是可选热词数组（"node" 或 "node|11"），asr.rs 负责规整成 hotword_list。
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
 pub(crate) struct AsrConfig {
@@ -173,6 +174,7 @@ pub(crate) struct AsrConfig {
     pub secret_id: String,
     pub secret_key: String,
     pub engine: String,
+    pub hotwords: Vec<String>,
 }
 
 impl AsrConfig {

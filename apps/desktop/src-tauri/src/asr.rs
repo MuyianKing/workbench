@@ -125,6 +125,8 @@ pub struct Config {
     pub secret_id: String,
     pub secret_key: String,
     pub engine: String,
+    /// 已规整成腾讯要求的 `热词|权重,热词|权重`；None 表示不带热词参数。
+    pub hotwords: Option<String>,
 }
 
 impl Config {
@@ -135,8 +137,42 @@ impl Config {
             secret_id: cfg.secret_id,
             secret_key: cfg.secret_key,
             engine: cfg.engine,
+            hotwords: hotword_list(&cfg.hotwords),
         })
     }
+}
+
+/// 把 `oauth.local.json` 里 `asr.hotwords` 的数组规整成腾讯 V2 的 `hotword_list` 值。
+/// 腾讯的硬规则：最多 128 个，单个热词不超过 30 个字符（按 UTF-8 计，即最多 10 个汉字）且不能含空格，
+/// 权重只能 1~11（11 = 超级热词）或 100（同音强制替换，仅 8k_zh/16k_zh）。不带 `|权重` 的条目按普通热词 10 处理；
+/// 不合规的条目直接丢掉 —— 一个坏条目会把整次识别打成错误码，宁可少几个热词。
+fn hotword_list(words: &[String]) -> Option<String> {
+    let mut out: Vec<String> = Vec::new();
+    for raw in words {
+        let entry = raw.trim();
+        if entry.is_empty() {
+            continue;
+        }
+        let (word, weight) = match entry.split_once('|') {
+            Some((w, weight)) => (w.trim(), weight.trim()),
+            None => (entry, "10"),
+        };
+        if word.is_empty() || word.len() > 30 || word.contains(char::is_whitespace) {
+            continue;
+        }
+        let weight_ok = weight
+            .parse::<u32>()
+            .map(|n| (1..=11).contains(&n) || n == 100)
+            .unwrap_or(false);
+        if !weight_ok {
+            continue;
+        }
+        out.push(format!("{word}|{weight}"));
+        if out.len() >= 128 {
+            break;
+        }
+    }
+    if out.is_empty() { None } else { Some(out.join(",")) }
 }
 
 /// 签名原文：不含协议的地址 + 除 signature 外所有参数按字典序拼接。
@@ -173,7 +209,7 @@ fn urlencode(s: &str) -> String {
 /// 握手 URL：timestamp 用当前秒，expired 取 +1 小时（必须 > timestamp 且差 < 90 天）。
 fn build_url(cfg: &Config, voice_id: &str, timestamp: u64, nonce: u64) -> String {
     let expired = timestamp + 3600;
-    let params = [
+    let mut params = vec![
         ("engine_model_type", cfg.engine.clone()),
         ("expired", expired.to_string()),
         ("needvad", "1".to_string()),
@@ -183,11 +219,16 @@ fn build_url(cfg: &Config, voice_id: &str, timestamp: u64, nonce: u64) -> String
         ("voice_format", "1".to_string()), // 1 = pcm
         ("voice_id", voice_id.to_string()),
     ];
+    if let Some(hotwords) = &cfg.hotwords {
+        params.push(("hotword_list", hotwords.clone()));
+    }
     let raw = signature_string(&cfg.appid, &params);
     let signature = sign(&cfg.secret_key, &raw);
+    // 签名原文用**原始值**（腾讯示例如此）；query 里每个值都要 urlencode ——
+    // 热词带中文 / `,` / `|`，不编码会被握手截断、与签名对不上。
     let query = params
         .iter()
-        .map(|(k, v)| format!("{k}={v}"))
+        .map(|(k, v)| format!("{k}={}", urlencode(v)))
         .collect::<Vec<_>>()
         .join("&");
     format!(
@@ -611,6 +652,58 @@ mod tests {
     #[test]
     fn urlencode_encodes_base64_specials() {
         assert_eq!(urlencode("abc+/="), "abc%2B%2F%3D");
+    }
+
+    #[test]
+    fn hotword_list_normalizes_weights_and_drops_invalid() {
+        let words: Vec<String> = [
+            " node ",
+            "pnpm|11",
+            "vue|100",
+            "type script", // 含空格：腾讯明确不允许，丢掉
+            "café|0",      // 权重越界
+            "|5",          // 空热词
+            "typescript|", // 权重缺失
+        ]
+        .iter()
+        .map(|s| (*s).to_string())
+        .collect();
+        assert_eq!(
+            hotword_list(&words).as_deref(),
+            Some("node|10,pnpm|11,vue|100")
+        );
+        assert_eq!(hotword_list(&[]), None);
+        assert_eq!(hotword_list(&["  ".to_string()]), None);
+    }
+
+    #[test]
+    fn hotword_list_caps_at_128_entries_and_30_chars() {
+        let mut words = vec!["a".repeat(31)]; // 超过 30 字符：丢掉
+        words.extend((0..200).map(|i| format!("w{i}")));
+        let value = hotword_list(&words).expect("有热词");
+        let parts: Vec<&str> = value.split(',').collect();
+        assert_eq!(parts.len(), 128);
+        assert_eq!(parts[0], "w0|10");
+        assert!(!value.contains(&"a".repeat(31)));
+    }
+
+    #[test]
+    fn build_url_encodes_hotwords_but_signs_raw_values() {
+        let cfg = Config {
+            appid: "1259220000".to_string(),
+            secret_id: "AKIDTEST".to_string(),
+            secret_key: "SECRETKEY123".to_string(),
+            engine: "16k_zh".to_string(),
+            hotwords: Some("node|11,语音识别|10".to_string()),
+        };
+        let url = build_url(&cfg, "abc", 1673408372, 1673408372);
+        // query 里热词按 UTF-8 百分号编码（`,` / `|` / 中文都不能裸着）。
+        assert!(url.contains(
+            "hotword_list=node%7C11%2C%E8%AF%AD%E9%9F%B3%E8%AF%86%E5%88%AB%7C10"
+        ));
+        // 签名原文仍是原始值：按同一串参数重算出来的签名必须出现在 URL 里。
+        let raw = "asr.cloud.tencent.com/asr/v2/1259220000?engine_model_type=16k_zh&expired=1673411972&hotword_list=node|11,语音识别|10&needvad=1&nonce=1673408372&secretid=AKIDTEST&timestamp=1673408372&voice_format=1&voice_id=abc";
+        assert!(url.contains(&format!("&signature={}", urlencode(&sign("SECRETKEY123", raw)))));
     }
 
     #[test]
