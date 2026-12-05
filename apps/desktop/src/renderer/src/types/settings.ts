@@ -11,6 +11,7 @@
 import type { AiProvider, AiSession } from '@workbench/ai'
 import type { AccentInkMode, AppearanceSettingKey, ThemeSource, TopBarStyle, ViewId } from '@workbench/appearance'
 import type { ProjectSort } from '@workbench/core'
+import type { EnvServiceId } from '@workbench/environment'
 import type { KbSourceLink } from '@workbench/kb'
 import type { MailAccount, MailContact } from '@workbench/mail'
 import type { NotePageSize } from '@workbench/notes'
@@ -437,6 +438,17 @@ export interface AppSettings {
    */
   videoLastRel: string
   /**
+   * **固定到首页的本机服务**（MySQL / Redis，见 packages/environment 的 `ENV_SERVICE_IDS`）。
+   *
+   * 环境配置页的每张服务卡上都有一个「固定到首页」的按钮：固定的服务会出现在首页的
+   * 「本地服务」卡片里，停止状态也在（于是可以从首页一键启动）；没固定的不画。
+   * 默认空清单 = 一个都没固定，首页那张卡片给「去固定一个」的空态。
+   *
+   * 与上面几项同一批：本机成立、进数据文件、不参与外观同步（换台机器服务装在不同位置，
+   * 「哪些服务想放首页」也可能不同）。收敛由 `sanitizeEnvHomeServices` 保证只认这两个 id。
+   */
+  envHomeServices: EnvServiceId[]
+  /**
    * 密码页**用户拖出来的分组顺序**（「分组设置」弹窗里那一行行的先后）。
    *
    * 与上面那几项同一批行为记忆：住数据文件、不进 theme.json（那是会整份同步的「这台机器该长成
@@ -533,6 +545,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   videoDirs: [],
   videoTreeExpanded: [],
   videoLastRel: '',
+  // 固定到首页的服务：默认一个都不固定（环境配置页里点「固定到首页」才进来）
+  envHomeServices: [],
   // 密码页：没拖过顺序（按名字排）、一组都不藏
   vaultGroupOrder: [],
   vaultHiddenGroups: [],

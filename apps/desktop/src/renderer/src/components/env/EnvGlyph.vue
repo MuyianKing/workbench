@@ -2,10 +2,10 @@
 import type { EnvRuntimeId, EnvServiceId } from '@workbench/environment'
 
 /**
- * 环境页的身份图标：五个手画的单色线稿。
+ * 环境页 / 首页「本地服务」的身份图标：五个手画的单色线稿。
  *
  * 不用 Element Plus 图标，是因为它没有 Node / Java / Python / MySQL / Redis 这几个品牌字形；
- * 也不用彩色 logo —— 颜色归卡片的身份色（见 EnvView 的 --env-accent），图标只取 currentColor，
+ * 也不用彩色 logo —— 颜色归卡片的身份色（见 global.css 的 --env-accent），图标只取 currentColor，
  * 换主题 / 换身份色时它自己跟着走。
  */
 defineProps<{ kind: EnvRuntimeId | EnvServiceId }>()

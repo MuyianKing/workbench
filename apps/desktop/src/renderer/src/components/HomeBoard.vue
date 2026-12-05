@@ -23,6 +23,7 @@ import BoardCard from '@/components/BoardCard.vue'
 import BoardRow from '@/components/BoardRow.vue'
 import CommandPanel from '@/components/CommandPanel.vue'
 import HomeProjectsPanel from '@/components/HomeProjectsPanel.vue'
+import LocalServicesPanel from '@/components/LocalServicesPanel.vue'
 import NewsPanel from '@/components/NewsPanel.vue'
 import QuickLaunch from '@/components/QuickLaunch.vue'
 import SystemPanel from '@/components/SystemPanel.vue'
@@ -35,7 +36,7 @@ import { useSettingsStore } from '@/stores/settings'
 const nav = useNavStore()
 const settings = useSettingsStore()
 
-/** 九块卡片各自画什么；名字取自 shared 的 HOME_CARD_LABELS（设置里的卡片清单也用它） */
+/** 十块卡片各自画什么；名字取自 shared 的 HOME_CARD_LABELS（设置里的卡片清单也用它） */
 const CARDS: Record<HomeCardId, Component> = {
   activity: ActivityGraph,
   token: TokenPanel,
@@ -46,6 +47,7 @@ const CARDS: Record<HomeCardId, Component> = {
   commands: CommandPanel,
   work: TodayWorkPanel,
   news: NewsPanel,
+  services: LocalServicesPanel,
 }
 
 const editing = computed(() => nav.layoutEditing)

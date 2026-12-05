@@ -17,6 +17,17 @@ export const ENV_SERVICE_IDS = ['mysql', 'redis'] as const
 export type EnvServiceId = (typeof ENV_SERVICE_IDS)[number]
 
 /**
+ * 「固定到首页」的服务清单（本机设置里那一项）。
+ *
+ * 只认这两个 id、去重、按 `ENV_SERVICE_IDS` 的声明顺序排：手改坏的数据或将来删掉的服务
+ * 在这里被丢掉，渲染层不必再逐处判类型。空清单 = 一个都没固定，首页那张卡片给空态。
+ */
+export function sanitizeEnvHomeServices(value: unknown): EnvServiceId[] {
+  const input = Array.isArray(value) ? value : []
+  return ENV_SERVICE_IDS.filter(id => input.includes(id))
+}
+
+/**
  * 服务状态：`running` / `stopped` 是探测结果，`missing` = 没找到程序，`conflict` = 端口被
  * 别的进程占着，`unknown` = 探测本身失败。界面上的「启动中 / 停止中」是动作态，由 store 叠加，
  * 不来自快照。

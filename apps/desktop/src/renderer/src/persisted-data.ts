@@ -18,6 +18,7 @@ import { clampTerminalButtonTop, pickAppearance, sanitizeAppearanceSettings, san
 import { sanitizeAccount } from '@workbench/auth'
 import { CAPTURE_HOTKEY_DEFAULT, sanitizeCaptureHotkey, sanitizeCaptureMagnifier, sanitizeCapturePinOpacity, sanitizeCaptureSaveDir } from '@workbench/capture'
 import { pruneDays, sanitizeActivity, sanitizeCommands, sanitizeIconCache, sanitizeProjectSort, sanitizeQuickApps } from '@workbench/core'
+import { sanitizeEnvHomeServices } from '@workbench/environment'
 import { sanitizeGitRepoRoot, sanitizeRepoHistory } from '@workbench/git'
 import { sanitizeKbSourceLinks } from '@workbench/kb'
 import { sanitizeMailAccounts, sanitizeMailBulkSenders, sanitizeMailContacts, sanitizeMailPollMinutes } from '@workbench/mail'
@@ -216,6 +217,9 @@ export function sanitizeSettings(raw: unknown): StoredSettings {
   value.videoDirs = sanitizeVideoHistory(value.videoDirs)
   value.videoTreeExpanded = sanitizeVideoTreeExpanded(value.videoTreeExpanded)
   value.videoLastRel = sanitizeVideoLastRel(value.videoLastRel)
+  // 固定到首页的服务：老数据文件里没有，默认一个都不固定；只认 mysql / redis、去重，
+  // 认不出的整条丢掉（它只是首页那张卡片的展示清单，不影响服务本身）
+  value.envHomeServices = sanitizeEnvHomeServices(value.envHomeServices)
   // 密码页那两样（拖出来的分组顺序 / 藏起来的分组）：老数据文件里都没有，默认空名单
   // （顺序没拖过就按名字排、一组都不藏）。**它们不参与外观同步** —— 与 projectSort 同一批行为记忆，
   // 也因此不进 vault.json 那份会跨设备合并的文件（那份只装条目本身）

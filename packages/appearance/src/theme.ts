@@ -8,7 +8,7 @@ import type { AppearanceSettings } from './appearance'
  * 栏宽要么是固定像素、要么是「自适应」（与其余自适应栏平分剩余宽度）；行高同样是这两种模式，
  * 固定的按像素、自适应的吃掉所在栏剩下的高度。
  *
- * 九块卡片各自落在某一行里（`CardPlacement.row`），行内按 order 从左往右排、宽度一律平分。
+ * 十块卡片各自落在某一行里（`CardPlacement.row`），行内按 order 从左往右排、宽度一律平分。
  * 行 id 与栏 id 一样是全局唯一、无语义的引用：卡片只认行，它在哪一栏由行反查
  * （见 columnOfRow）—— 拆一栏、收一栏都不会让别的卡片跟着换地方。
  * 一栏至少留一行（总得有个能往里头放卡片的地方）；一行里的卡片全被搬走之后这一行就没了
@@ -25,7 +25,7 @@ import type { AppearanceSettings } from './appearance'
 import { DEFAULT_APPEARANCE, sanitizeAppearanceSettings } from './appearance'
 import { clampVideoFloatHeight, clampVideoFloatPercent, clampVideoFloatWidth, VIDEO_FLOAT_SIZE_DEFAULT, VIDEO_FLOAT_X_DEFAULT, VIDEO_FLOAT_Y_DEFAULT } from './video-float'
 
-/** 首页九块卡片的稳定 id；数组顺序也是同栏同行时的兜底排序 */
+/** 首页十块卡片的稳定 id；数组顺序也是同栏同行时的兜底排序 */
 export const HOME_CARD_IDS = [
   'activity',
   'token',
@@ -36,6 +36,7 @@ export const HOME_CARD_IDS = [
   'commands',
   'work',
   'news',
+  'services',
 ] as const
 
 export type HomeCardId = (typeof HOME_CARD_IDS)[number]
@@ -56,6 +57,7 @@ export const HOME_CARD_LABELS: Record<HomeCardId, string> = {
   commands: '命令',
   work: '今日完成',
   news: 'AI 热点',
+  services: '本地服务',
 }
 
 /** 高度的两种模式（用在行上：一行一个高度，行里的卡片跟着这一行） */
@@ -246,7 +248,7 @@ export const COLUMN_COUNT_MAX = 6
 
 /**
  * 行高上限：只防离谱数据，正常拖拽够不着。
- * 行数不必另设上限：一行至少要有一块卡片，而卡片一共就九块，最多也就九行。
+ * 行数不必另设上限：一行至少要有一块卡片，而卡片一共就十块，最多也就十行。
  */
 export const ROW_HEIGHT_MAX = 4000
 
@@ -275,6 +277,8 @@ export const CARD_HEIGHT_MIN: Record<HomeCardId, number> = {
   work: 88,
   // AI 热点是名单卡：一条一行（标题 + 来源），太矮就只剩一行标题了
   news: 120,
+  // 本地服务两行（MySQL / Redis）各自要放下身份头、状态与启停入口，再矮就滚成一眼一条
+  services: 128,
 }
 
 /** 空行的下限：所有卡片下限里最小的那个（一行里没有卡片、没人挑高度时用它） */
@@ -325,11 +329,12 @@ export function clampWidth(field: WidthField, value: unknown): number {
  * 第一栏（左，441 固定）自上而下是活跃度、快捷启动、系统状态、快捷操作、命令五张定高卡，
  * 最底下是吃剩余高度的今日完成（条目数不确定，在卡内自己滚）；第二栏（中，自适应）整栏留给
  * 我的项目 —— 那张里排的是整张项目卡，宽度富余时读起来最舒服；第三栏（右，413 固定）上面是
- * 吃剩余高度的 Coding 用量，下面是固定高度的 AI 热点（名单卡，条目多了在卡内滚）。
+ * 吃剩余高度的 Coding 用量，下面是固定高度的 AI 热点（名单卡，条目多了在卡内滚）与本地服务
+ * （MySQL / Redis 一行一个，启停就在行上）。
  *
- * **行 id 是顺次编号的（row-1 … row-9），不是随手起的**：认不出的老文件整份回默认布局，
+ * **行 id 是顺次编号的（row-1 … row-10），不是随手起的**：认不出的老文件整份回默认布局，
  * 而那条路要先按「一张卡片一行」把老布局翻一遍（见 migrateLegacyLayout），翻出来的行 id
- * 就是这个顺序 —— 它是**按栏、再按行**顺次下来的（左栏六行、中栏一行、右栏两行）。
+ * 就是这个顺序 —— 它是**按栏、再按行**顺次下来的（左栏六行、中栏一行、右栏三行）。
  * 两边对不上，`sanitizeTheme(null)` 就不再等于这一份默认布局了（sanitizeTheme 那条用例盯着这件事）。
  */
 export const DEFAULT_THEME: ThemeConfig = {
@@ -365,6 +370,8 @@ export const DEFAULT_THEME: ThemeConfig = {
         { id: 'row-8', mode: 'flex', height: 727 },
         // AI 热点：名单卡，固定高度（条目多了在卡内滚）
         { id: 'row-9', mode: 'fixed', height: 345 },
+        // 本地服务：MySQL / Redis 各一行，固定高度（两行服务用不完，多出的空间不撑卡）
+        { id: 'row-10', mode: 'fixed', height: 160 },
       ],
     },
   ],
@@ -394,6 +401,7 @@ export const DEFAULT_THEME: ThemeConfig = {
     recent: { row: 'row-7', order: 0, hidden: false },
     token: { row: 'row-8', order: 0, hidden: false },
     news: { row: 'row-9', order: 0, hidden: false },
+    services: { row: 'row-10', order: 0, hidden: false },
   },
   // 外观的默认值只有一处口径（数据文件那份设置的默认值，见 appearance.ts）
   appearance: DEFAULT_APPEARANCE,

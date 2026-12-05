@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { EnvServiceId } from '@workbench/environment'
 import type { EnvService } from '@/types'
-import { Refresh, Setting, SwitchButton, VideoPlay } from '@element-plus/icons-vue'
+import { Refresh, Setting, Star, StarFilled, SwitchButton, VideoPlay } from '@element-plus/icons-vue'
 import { formatConnections, formatUptime } from '@workbench/environment'
 import { computed } from 'vue'
 import EnvGlyph from './EnvGlyph.vue'
@@ -16,13 +16,16 @@ import EnvGlyph from './EnvGlyph.vue'
 const props = defineProps<{
   service: EnvService
   action: 'starting' | 'stopping' | null
+  /** 是否已固定到首页（首页那张卡片只画固定的服务） */
+  home: boolean
 }>()
 
 const emit = defineEmits<{
-  start: []
-  stop: []
-  choose: []
-  refresh: []
+  'start': []
+  'stop': []
+  'choose': []
+  'refresh': []
+  'toggle-home': []
 }>()
 
 const stateKey = computed(() => {
@@ -146,6 +149,18 @@ const noteText = computed(() => {
       </div>
 
       <div class="service-card__actions">
+        <!-- 固定到首页：只影响首页那张卡片画不画这一行，与服务本身启不启无关 -->
+        <el-tooltip :content="home ? '取消固定到首页' : '固定到首页'" placement="top">
+          <el-button
+            size="small"
+            :icon="home ? StarFilled : Star"
+            :class="{ 'is-pinned': home }"
+            :disabled="isBusy"
+            :aria-label="home ? '取消固定到首页' : '固定到首页'"
+            @click="emit('toggle-home')"
+          />
+        </el-tooltip>
+
         <el-tooltip v-if="!isMissing" content="更换程序" placement="top">
           <el-button
             size="small"
@@ -421,6 +436,11 @@ const noteText = computed(() => {
   flex: none;
   align-items: center;
   gap: 6px;
+}
+
+/* 已固定：图标用主题色，一眼看出这颗星是按下的（身份色不参与这个状态） */
+.is-pinned {
+  color: var(--el-color-primary);
 }
 
 @media (max-width: 900px) {

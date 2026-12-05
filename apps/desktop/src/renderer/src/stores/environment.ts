@@ -1,3 +1,4 @@
+import type { EnvServiceId } from '@workbench/environment'
 import type { EnvService, EnvSnapshot, InstallableGlobalTool, InstallablePackageManager, NrmStatus, NvmStatus, PackageManagerStatus } from '@/types'
 import { defineStore } from 'pinia'
 /**
@@ -10,13 +11,15 @@ import { defineStore } from 'pinia'
  * 环境页那组（运行时快照 + MySQL / Redis 启停）也在这一份 store 里：它们同样描述本机环境，
  * 只是多了「动作态」—— 启动 / 停止期间 `envAction` 标住是哪一个服务，卡片据此画加载态。
  */
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { notifyError, notifySuccess } from '@/notify'
 import { startEnvironmentService, stopEnvironmentService } from '@/workbench/env'
+import { useSettingsStore } from './settings'
 import { SYSTEM_PM_TERMINAL, useTerminalStore } from './terminal'
 
 export const useEnvironmentStore = defineStore('environment', () => {
   const terminal = useTerminalStore()
+  const settings = useSettingsStore()
 
   const packageManagers = ref<PackageManagerStatus | null>(null)
   /** 正在通过 npm 全局安装的全局工具（包管理器 / nrm），null 表示空闲 */
@@ -37,6 +40,13 @@ export const useEnvironmentStore = defineStore('environment', () => {
   const envError = ref('')
   /** 正在启停的服务；卡片据此画「启动中 / 停止中」并禁按钮 */
   const envAction = ref<{ id: EnvService['id'], kind: 'starting' | 'stopping' } | null>(null)
+  /**
+   * 固定到首页的服务 id（本机设置项 `envHomeServices`，见 types/settings.ts）。
+   *
+   * 环境配置页每张服务卡上的「固定到首页」走 `toggleServiceHome`；首页那张卡片只画
+   * 清单里的服务 —— 停止的也在（所以能从首页一键启动），一个都没固定时给空态。
+   */
+  const homeServices = computed(() => settings.settings.envHomeServices)
   /**
    * 首屏那轮探测还在不在跑：三项都要起子进程 / 扫目录，几百毫秒到几秒才回来，
    * 期间「null」的意思是「还没问到」而不是「没装」—— 界面靠它把两种情况分开。
@@ -168,6 +178,20 @@ export const useEnvironmentStore = defineStore('environment', () => {
     finally {
       envAction.value = null
     }
+  }
+
+  /**
+   * 把某个服务固定到首页 / 从首页取消。
+   *
+   * 只是个本机展示清单，与探测、启停都无关：固定的服务即使停着也留在首页卡片上，
+   * 没固定的不画。落盘走设置（`envHomeServices`，不进外观同步）。
+   */
+  async function toggleServiceHome(id: EnvServiceId): Promise<boolean> {
+    const current = settings.settings.envHomeServices
+    const next = current.includes(id)
+      ? current.filter(item => item !== id)
+      : [...current, id]
+    return settings.updateSettings({ envHomeServices: next })
   }
 
   /**
@@ -342,6 +366,7 @@ export const useEnvironmentStore = defineStore('environment', () => {
     envAction,
     probing,
     dataDir,
+    homeServices,
     refreshPackageManagers,
     refreshNvm,
     refreshNrm,
@@ -349,6 +374,7 @@ export const useEnvironmentStore = defineStore('environment', () => {
     scanEnv,
     startService,
     stopService,
+    toggleServiceHome,
     chooseServiceExecutable,
     loadDataDir,
     installedNodeVersion,

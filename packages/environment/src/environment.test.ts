@@ -1,5 +1,18 @@
 import { describe, expect, it } from 'vitest'
-import { dirOf, formatConnections, formatUptime, serviceStartCommand, serviceStopCommand } from './environment'
+import { dirOf, formatConnections, formatUptime, sanitizeEnvHomeServices, serviceStartCommand, serviceStopCommand } from './environment'
+
+describe('sanitizeEnvHomeServices', () => {
+  it('只认 mysql / redis，去重并按声明顺序排', () => {
+    expect(sanitizeEnvHomeServices(['redis', 'mysql', 'redis'])).toEqual(['mysql', 'redis'])
+    expect(sanitizeEnvHomeServices(['mysql', 'node', 1, null])).toEqual(['mysql'])
+  })
+
+  it('不是数组 / 空清单时一个都不固定', () => {
+    expect(sanitizeEnvHomeServices(undefined)).toEqual([])
+    expect(sanitizeEnvHomeServices('mysql')).toEqual([])
+    expect(sanitizeEnvHomeServices([])).toEqual([])
+  })
+})
 
 describe('serviceStartCommand', () => {
   it('mySQL 有配置文件时走 --defaults-file，工作目录跟着安装目录', () => {

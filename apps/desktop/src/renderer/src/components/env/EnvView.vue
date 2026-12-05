@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { EnvServiceId } from '@workbench/environment'
 import { Cpu, Refresh } from '@element-plus/icons-vue'
 import { computed, onActivated, onMounted } from 'vue'
 import EmptyState from '@/components/EmptyState.vue'
@@ -13,8 +14,9 @@ import EnvServiceCard from './EnvServiceCard.vue'
  * 进页面扫一次；30 秒内来回切页不重扫（store 里拦）。首屏没有快照时给加载态，
  * 首次探测失败时给空态 —— 不把「还没问到」画成「没有装」。
  *
- * 身份色只在卡片根节点上声明（`.env-node` 等），子组件的 scoped 样式消费
- * `--env-accent*`；运行 / 停止 / 启动中仍走 `--st-*` 那套状态色，两套不混。
+ * 身份色只在卡片根节点上声明（`.env-node` 等，定义在 global.css，首页「本地服务」卡片
+ * 也共用那一套），子组件的 scoped 样式消费 `--env-accent*`；运行 / 停止 / 启动中仍走
+ * `--st-*` 那套状态色，两套不混。
  */
 const environment = useEnvironmentStore()
 
@@ -150,11 +152,13 @@ function actionOf(id: string): 'starting' | 'stopping' | null {
             :key="service.id"
             :service="service"
             :action="actionOf(service.id)"
+            :home="environment.homeServices.includes(service.id as EnvServiceId)"
             :class="`env-${service.id}`"
             @start="environment.startService(service.id)"
             @stop="environment.stopService(service.id)"
             @choose="environment.chooseServiceExecutable(service.id)"
             @refresh="refresh"
+            @toggle-home="environment.toggleServiceHome(service.id as EnvServiceId)"
           />
         </div>
       </section>
@@ -296,20 +300,7 @@ function actionOf(id: string): 'starting' | 'stopping' | null {
 .page-foot__time { margin-left: auto; font-variant-numeric: tabular-nums; }
 
 /* ---------- 环境身份色 ----------
- * 只落在图标、版本标签、卡片上沿与左上角色晕上；状态色不参与。
- * 暗色各提亮一档，避免在深底上发闷。 */
-.env-node { --env-accent: #3f8c2f; --env-accent-soft: rgba(63, 140, 47, 0.1); --env-accent-line: rgba(63, 140, 47, 0.55); }
-.env-java { --env-accent: #b8482a; --env-accent-soft: rgba(184, 72, 42, 0.1); --env-accent-line: rgba(184, 72, 42, 0.55); }
-.env-python { --env-accent: #1f7a66; --env-accent-soft: rgba(31, 122, 102, 0.1); --env-accent-line: rgba(31, 122, 102, 0.55); }
-.env-mysql { --env-accent: #286b90; --env-accent-soft: rgba(40, 107, 144, 0.1); --env-accent-line: rgba(40, 107, 144, 0.55); }
-.env-redis { --env-accent: #a8323f; --env-accent-soft: rgba(168, 50, 63, 0.1); --env-accent-line: rgba(168, 50, 63, 0.55); }
-
-:root[data-theme='dark'] .env-node { --env-accent: #8bd47a; --env-accent-soft: rgba(139, 212, 122, 0.13); --env-accent-line: rgba(139, 212, 122, 0.55); }
-:root[data-theme='dark'] .env-java { --env-accent: #f08a68; --env-accent-soft: rgba(240, 138, 104, 0.13); --env-accent-line: rgba(240, 138, 104, 0.55); }
-:root[data-theme='dark'] .env-python { --env-accent: #5fc7a0; --env-accent-soft: rgba(95, 199, 160, 0.13); --env-accent-line: rgba(95, 199, 160, 0.55); }
-:root[data-theme='dark'] .env-mysql { --env-accent: #6cb3d9; --env-accent-soft: rgba(108, 179, 217, 0.13); --env-accent-line: rgba(108, 179, 217, 0.55); }
-:root[data-theme='dark'] .env-redis { --env-accent: #ef8390; --env-accent-soft: rgba(239, 131, 144, 0.13); --env-accent-line: rgba(239, 131, 144, 0.55); }
-
+ * 定义在 global.css（首页「本地服务」卡片也用同一套）；状态色不参与。 */
 @media (max-width: 1120px) {
   .runtime-grid,
   .service-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }

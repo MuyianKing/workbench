@@ -1594,6 +1594,26 @@ body.is-resizing-video-float * {
   color: var(--el-color-primary);
 }
 
+/**
+ * 本机环境的身份色（Node / Java / Python / MySQL / Redis）。
+ *
+ * 从环境配置页挪到这里，是因为首页「本地服务」卡片也要用同一套：两处各写一份的话，
+ * 换一次配色总有一边忘。颜色只落在图标 / 版本标签 / 卡片上沿与左上角色晕上，
+ * 运行 / 停止等状态仍取 --st-*，两套不混（见 docs/modules/environment.md）。
+ * 暗色各提亮一档，避免在深底上发闷。
+ */
+.env-node { --env-accent: #3f8c2f; --env-accent-soft: rgba(63, 140, 47, 0.1); --env-accent-line: rgba(63, 140, 47, 0.55); }
+.env-java { --env-accent: #b8482a; --env-accent-soft: rgba(184, 72, 42, 0.1); --env-accent-line: rgba(184, 72, 42, 0.55); }
+.env-python { --env-accent: #1f7a66; --env-accent-soft: rgba(31, 122, 102, 0.1); --env-accent-line: rgba(31, 122, 102, 0.55); }
+.env-mysql { --env-accent: #286b90; --env-accent-soft: rgba(40, 107, 144, 0.1); --env-accent-line: rgba(40, 107, 144, 0.55); }
+.env-redis { --env-accent: #a8323f; --env-accent-soft: rgba(168, 50, 63, 0.1); --env-accent-line: rgba(168, 50, 63, 0.55); }
+
+:root[data-theme='dark'] .env-node { --env-accent: #8bd47a; --env-accent-soft: rgba(139, 212, 122, 0.13); --env-accent-line: rgba(139, 212, 122, 0.55); }
+:root[data-theme='dark'] .env-java { --env-accent: #f08a68; --env-accent-soft: rgba(240, 138, 104, 0.13); --env-accent-line: rgba(240, 138, 104, 0.55); }
+:root[data-theme='dark'] .env-python { --env-accent: #5fc7a0; --env-accent-soft: rgba(95, 199, 160, 0.13); --env-accent-line: rgba(95, 199, 160, 0.55); }
+:root[data-theme='dark'] .env-mysql { --env-accent: #6cb3d9; --env-accent-soft: rgba(108, 179, 217, 0.13); --env-accent-line: rgba(108, 179, 217, 0.55); }
+:root[data-theme='dark'] .env-redis { --env-accent: #ef8390; --env-accent-soft: rgba(239, 131, 144, 0.13); --env-accent-line: rgba(239, 131, 144, 0.55); }
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

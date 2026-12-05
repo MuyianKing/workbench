@@ -32,6 +32,7 @@ function sampleCards(): Record<HomeCardId, CardPlacement> {
     actions: { row: 'row-4', order: 0, hidden: false },
     work: { row: 'row-4', order: 1, hidden: false },
     news: { row: 'row-4', order: 2, hidden: false },
+    services: { row: 'row-4', order: 3, hidden: false },
   }
 }
 
@@ -95,7 +96,7 @@ describe('sanitizeCardMode', () => {
 })
 
 describe('sanitizeTheme', () => {
-  it('缺哪块补哪块，九块一定齐全', () => {
+  it('缺哪块补哪块，十块一定齐全', () => {
     const result = sanitizeTheme({
       version: THEME_VERSION,
       cards: { quick: { row: 'row-1', order: 0 } },
@@ -149,6 +150,7 @@ describe('sanitizeTheme', () => {
       { id: 'row-7', mode: 'flex', height: 727 },
       { id: 'row-8', mode: 'flex', height: 300 },
       { id: 'row-9', mode: 'fixed', height: 345 },
+      { id: 'row-10', mode: 'fixed', height: 160 },
     ])
     expect(result.cards.commands).toEqual({ row: 'row-8', order: 0, hidden: false })
   })
@@ -328,17 +330,20 @@ describe('sanitizeTheme', () => {
       'row-7',
       'row-8',
       'row-9',
+      'row-10',
     ])
     expect(cardIdsInRow(DEFAULT_THEME.cards, 'row-1')).toEqual(['activity'])
     expect(cardIdsInRow(DEFAULT_THEME.cards, 'row-7')).toEqual(['recent'])
     expect(cardIdsInRow(DEFAULT_THEME.cards, 'row-8')).toEqual(['token'])
     expect(cardIdsInRow(DEFAULT_THEME.cards, 'row-9')).toEqual(['news'])
+    expect(cardIdsInRow(DEFAULT_THEME.cards, 'row-10')).toEqual(['services'])
     // 左栏的今日完成、中栏的我的项目、右栏的 Token 用量各占一行 flex，吃掉所在栏剩余高度
     expect(rowOf(DEFAULT_THEME.columns, 'row-1')?.mode).toBe('fixed')
     expect(rowOf(DEFAULT_THEME.columns, 'row-6')?.mode).toBe('flex')
     expect(rowOf(DEFAULT_THEME.columns, 'row-7')?.mode).toBe('flex')
     expect(rowOf(DEFAULT_THEME.columns, 'row-8')?.mode).toBe('flex')
     expect(rowOf(DEFAULT_THEME.columns, 'row-9')?.mode).toBe('fixed')
+    expect(rowOf(DEFAULT_THEME.columns, 'row-10')?.mode).toBe('fixed')
   })
 })
 
@@ -428,7 +433,7 @@ describe('moveCard', () => {
     })
     expect(rowIds(second.columns)).not.toContain('row-1')
     // 两次都插在第 index 位上：先插进去的 activity 排在 actions 前面，token 又插到它后面
-    expect(cardIdsInRow(second.cards, 'row-4')).toEqual(['activity', 'token', 'actions', 'work', 'news'])
+    expect(cardIdsInRow(second.cards, 'row-4')).toEqual(['activity', 'token', 'actions', 'work', 'news', 'services'])
   })
 
   it('固定高度的行装不下这块卡片时，行高提到它的下限', () => {
@@ -513,7 +518,7 @@ describe('拆栏 / 收栏', () => {
 
     expect(columnIds(removed!.columns)).toEqual(['col-1', 'col-2'])
     expect(rowIds(removed!.columns)).toEqual(['row-1', 'row-2', 'row-3', 'row-4'])
-    expect(cardIdsInRow(removed!.cards, 'row-4')).toEqual(['actions', 'work', 'news'])
+    expect(cardIdsInRow(removed!.cards, 'row-4')).toEqual(['actions', 'work', 'news', 'services'])
     expect(rowOf(removed!.columns, 'row-4')).toEqual({ id: 'row-4', mode: 'fixed', height: 260 })
   })
 

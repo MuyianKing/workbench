@@ -15,7 +15,7 @@ Workbench 的文档按「通用 / 模块」分层：
 
 | 模块 | 文档（先读「约束」开头的红线） |
 | --- | --- |
-| 首页（画布与九块卡片） | [home.md](modules/home.md) |
+| 首页（画布与十块卡片） | [home.md](modules/home.md) |
 | 快捷启动（常用软件） | [quick-launch.md](modules/quick-launch.md) |
 | 项目（含一键操作、Node 清理、nrm） | [projects.md](modules/projects.md) |
 | 工作日志 | [work-log.md](modules/work-log.md) |
