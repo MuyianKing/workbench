@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { AccountCardView } from './AccountCards.vue'
 import type { GatewayAccess, GatewayAccount, GatewayCredits, GatewayStatus, GatewayUsageSummary } from '@/workbench/gateway'
-import { AlarmClock, CircleCheck, CircleClose, Coin, Download, Plus, Upload, User, Warning } from '@element-plus/icons-vue'
+import { AlarmClock, CircleCheck, CircleClose, Coin, Download, Plus, Refresh, Upload, User, Warning } from '@element-plus/icons-vue'
 import { gatewayBucketUnit, soonExpiryTotals, summarizeGatewayRows } from '@workbench/usage'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { computed, onActivated, onBeforeUnmount, onMounted, ref } from 'vue'
@@ -661,7 +661,7 @@ onBeforeUnmount(() => {
             aria-label="刷新积分"
             @click="queryAllCredits(true)"
           >
-            <el-icon><Coin /></el-icon>
+            <el-icon><Refresh /></el-icon>
           </button>
         </el-tooltip>
         <el-tooltip content="登录账号" placement="top">
