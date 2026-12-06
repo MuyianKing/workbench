@@ -41,7 +41,7 @@
     },
     "windows": {
       "nsis": {
-        "installMode": "currentUser",
+        "installMode": "perMachine",
         "installerIcon": "icon.ico",
         "uninstallerIcon": "icon.ico",
         "languages": ["SimpChinese", "English"]

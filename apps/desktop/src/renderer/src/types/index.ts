@@ -110,7 +110,7 @@ export type {
   KbSyncInput,
   KbSyncSummary,
 } from '@workbench/kb'
-export type { BallContext, NetCounters, NetRate } from '@workbench/net-meter'
+export type { BallAnchor, BallContext, BallPresent, NetCounters, NetRate, ProcessCounters, ProcessUsage, ProcessUsageState } from '@workbench/net-meter'
 export type {
   NoteChange,
   NoteCreateInput,

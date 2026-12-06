@@ -1,4 +1,4 @@
-import type { AsrConfigState, AsrIndicatorSnapshot, BallContext, CaptureContext, NetCounters, OcrLine, PinPatch, PinRecord, WindowState, WorkbenchApi } from '@/types'
+import type { AsrConfigState, AsrIndicatorSnapshot, BallContext, BallPresent, CaptureContext, NetCounters, OcrLine, PinPatch, PinRecord, ProcessUsage, WindowState, WorkbenchApi } from '@/types'
 import { ok } from '@workbench/core'
 import { hotkeyArgs } from './api-system'
 import { guard, invoke, listen, listenReady } from './bridge'
@@ -120,14 +120,16 @@ export const eventsApi = {
   ballApply: (visible: boolean) =>
     guard(invoke<null>('ball_apply', { visible }), '开悬浮球失败'),
   ballContext: () => guard(invoke<BallContext>('ball_context'), '取悬浮球状态失败'),
-  ballOpen: (open: boolean) =>
-    guard(invoke<BallContext>('ball_open', { open }), '收起 / 展开悬浮球失败'),
+  ballPresent: (present: BallPresent) =>
+    guard(invoke<BallContext>('ball_present', { present }), '切换悬浮球形态失败'),
   ballDrag: () => guard(invoke<BallContext>('ball_drag'), '拖动悬浮球失败'),
   ballOpenMain: () => {
     void invoke('ball_open_main')
     return Promise.resolve(ok(null))
   },
   netCounters: () => guard(invoke<NetCounters>('net_counters'), '取网速失败'),
+  netProcessUsage: () =>
+    guard(invoke<ProcessUsage>('net_process_usage'), '取程序流量排行失败'),
 
   applyHotkeys: () => guard(invoke<null>('apply_hotkeys', hotkeyArgs(state.settings())), '注册全局快捷键失败'),
   asrConfigState: () => guard(invoke<AsrConfigState>('asr_config_state'), '读取语音识别配置失败'),

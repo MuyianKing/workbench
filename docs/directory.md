@@ -45,8 +45,9 @@ apps/desktop/            桌面应用（自包含：渲染层 + Rust + 随包资
   src/asr_typing.rs      增量文本 SendInput 打到当前输入框 —— 注解见 modules/asr.md
   src/asr_indicator.rs   语音指示窗（预建/居中/显隐）—— 注解见 modules/asr.md
   src/pin.rs             钉图窗口与记账 —— 注解见 modules/screenshot.md
-  src/ball.rs            网速球窗口、收起 / 展开与贴边判定 —— 注解见 modules/float-ball.md
+  src/ball.rs            网速球窗口、三档形态（收起 / 展开 / 悬停排行卡片）与贴边判定 —— 注解见 modules/float-ball.md
   src/net.rs             网卡累计字节与链路速率（GetIfTable2，64 位计数器）—— 注解见 modules/float-ball.md
+  src/net_proc.rs        按进程的网络字节：ETW 内核网络事件 → PID 聚合（要求管理员）—— 注解见 modules/float-ball.md
   src/oauth.rs           账号登录 —— 注解见 modules/sync-and-auth.md
   src/http.rs            WinHTTP 极简 HTTP 客户端 —— 注解见 modules/ipc-and-state.md
   src/weather.rs         实时天气宿主侧 —— 注解见 modules/home.md
@@ -65,6 +66,7 @@ apps/desktop/            桌面应用（自包含：渲染层 + Rust + 随包资
   src/imaging.rs         图片解码校验与缩略（背景图核文件头、壁纸缩略图）—— 注解见 modules/ipc-and-state.md
   oauth.example.json     OAuth 应用凭据与禅道账号密码模板（真实凭据放 oauth.local.json，不入库）
   tauri.conf.json        窗口、打包、资源映射
+  app.manifest           应用清单：requireAdministrator（程序排行要管理员采 ETW）—— 注解见 modules/float-ball.md
   capabilities/          能力白名单
 
   src/renderer/           八个 HTML 入口：index.html（主界面）、capture.html（截图遮罩）、
@@ -144,7 +146,8 @@ packages/                按域拆出的 20 个 @workbench/* 包（TS 源码直�
   net-meter/             网速球的纯逻辑：累计字节 → 速率的换算与采样间隔的两条界、指数滑动平均、
                           单位进位（B/K/M/G，进位在取整之后复查一遍）、
                           表盘量程的自动换挡（1M / 2M / 4M / 8M…，换挡点是量程的一半）、
-                          刻度环表盘的几何与尺寸常量（与 ball.rs 必须一致的那几个），以及 IPC 契约（wire.ts）
+                          刻度环表盘的几何与尺寸常量（与 ball.rs 必须一致的那几个）、
+                          按程序合并 / 算速率 / 取前几行（process.ts），以及 IPC 契约（wire.ts）
   etf/                   ETF 资金流的纯逻辑：23 只宽基名单、沪深交易所 / 天天基金三个源的
                           解析、增量缓存的收敛与合并（含跨机 `mergeEtfCacheInto`）、五年回填规划、
                           净买卖计算（含折算置零）与窗口聚合（见 modules/etf.md）

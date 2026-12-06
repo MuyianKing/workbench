@@ -85,6 +85,12 @@ windows-sys = { version = "0.61", features = [
     # feature 下。用它是因为那套计数器是 64 位的 —— GetIfTable 的 dwInOctets 只有 32 位，
     # 100Mbps 下几分钟就在 4GB 处回绕（见 net.rs 文件头）。同样只是给已有的 windows-sys 加 feature
     "Win32_NetworkManagement_Ndis",
+    # 悬浮球的程序排行（net_proc.rs）：ETW 的 StartTraceW / EnableTraceEx2 / OpenTraceW /
+    # ProcessTrace 在 Etw 下；EVENT_TRACE_LOGFILEW 与 OpenTraceW 另外 gate 在 Win32_System_Time 下。
+    # 二者都只是给已在这里的 windows-sys 加 feature，不新增 crate。采样要求管理员权限，
+    # 普通权限下这条通道报 need-admin（见 docs/modules/float-ball.md）。
+    "Win32_System_Diagnostics_Etw",
+    "Win32_System_Time",
     "Win32_Networking_WinHttp",
     "Win32_Networking_WinSock",
     "Win32_Security",

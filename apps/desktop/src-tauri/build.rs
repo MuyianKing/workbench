@@ -1,6 +1,22 @@
 fn main() {
     inject_oauth_credentials();
-    tauri_build::build()
+
+    // 应用清单：release 档才注入 requireAdministrator（见 app.manifest 与 docs/modules/float-ball.md）。
+    // debug 不注入：`cargo test` 会把同一个 bin 目标编成测试进程，清单要是要求管理员，
+    // 那个测试进程在普通终端里就起不来；开发态要看排行，用管理员终端跑 dev 即可。
+    //
+    // **app.manifest 里只许有 ASCII**：RC 编资源时按系统 ANSI 代码页转码，中文注释会变成 GBK
+    // 字节，而清单声明还是 UTF-8 —— Windows 解析清单失败，exe 直接报「并行配置不正确」
+    // （0x8007000D 风格，实测 14001，2026-12-06 踩过）。说明写在这里或文档里，别写进清单。
+    println!("cargo:rerun-if-changed=app.manifest");
+    let release = std::env::var("PROFILE").map(|profile| profile == "release").unwrap_or(false);
+    let windows = if release {
+        tauri_build::WindowsAttributes::new().app_manifest(include_str!("app.manifest"))
+    } else {
+        tauri_build::WindowsAttributes::new()
+    };
+    let attributes = tauri_build::Attributes::new().windows_attributes(windows);
+    tauri_build::try_build(attributes).expect("tauri-build 失败");
 }
 
 /// 把 OAuth 应用凭据送进编译产物（见 oauth.rs）。

@@ -6,7 +6,9 @@
 import type { Result } from '@workbench/core'
 import type {
   BallContext,
+  BallPresent,
   NetCounters,
+  ProcessUsage,
 } from '../index'
 
 export interface BallChannel {
@@ -16,11 +18,14 @@ export interface BallChannel {
    */
   ballApply: (visible: boolean) => Promise<Result<null>>
 
-  /** 球窗口问自己贴着哪一侧、收起还是展开（side 为空 = 浮在桌面上） */
+  /** 球窗口问自己贴着哪一侧、收起 / 展开 / 卡片 */
   ballContext: () => Promise<Result<BallContext>>
 
-  /** 收起 / 展开（意图与防抖在渲染层，窗口尺寸与位置在 Rust） */
-  ballOpen: (open: boolean) => Promise<Result<BallContext>>
+  /**
+   * 换一副形态：贴边竖条 / 整颗球 / 悬停排行卡片。
+   * 意图与防抖在渲染层，窗口尺寸与位置在 Rust —— 卡片是以球为锚、往屏内展开的那一张。
+   */
+  ballPresent: (present: BallPresent) => Promise<Result<BallContext>>
 
   /**
    * 按住球开始拖：**跑到松手才返回**，回包是落定之后的状态（贴边收起 / 浮着摊开）。
@@ -37,4 +42,12 @@ export interface BallChannel {
    * @workbench/net-meter 里算，这一条只取原始数。
    */
   netCounters: () => Promise<Result<NetCounters>>
+
+  /**
+   * 读一次各 PID 的累计字节（卡片打开时一秒一次）。
+   *
+   * 只有应用以管理员身份运行才有数据；否则 `state` 是 `need-admin`，
+   * 界面据此提示，而不是把「没有数据」画成「没有流量」。
+   */
+  netProcessUsage: () => Promise<Result<ProcessUsage>>
 }

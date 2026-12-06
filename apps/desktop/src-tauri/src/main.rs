@@ -35,6 +35,7 @@ mod mail;
 mod mail_watch;
 mod md_window;
 mod net;
+mod net_proc;
 mod nrm;
 mod notes;
 mod notify;
@@ -838,10 +839,11 @@ fn main() {
             wb_gateway::wb_gateway_perks_auto_run,
             ball::ball_apply,
             ball::ball_context,
-            ball::ball_open,
+            ball::ball_present,
             ball::ball_open_main,
             ball::ball_drag,
             net::net_counters,
+            net_proc::net_process_usage,
         ])
         .setup(|app| {
             let handle = app.handle().clone();

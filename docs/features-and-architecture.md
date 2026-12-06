@@ -146,7 +146,9 @@ pnpm run dist         # 产出 NSIS 安装包
   （同一个 publisher 值），不受此影响；要给安装包也补上得自备 `bundle.windows.nsis.template`，代价是那份模板要一直跟着
   Tauri 升级，暂时不做。仓库根是 MIT（`LICENSE`，2026 muyian）。
 
-安装包为单用户、可选安装目录，卸载时保留 `workbench-data.json`，不会连带删掉项目列表。
+安装包为**按机器安装**（`perMachine`，安装时要求管理员；可选安装目录）、卸载时保留 `workbench-data.json`，不会连带删掉
+项目列表。可执行文件清单是 `requireAdministrator`（`app.manifest`）：整个应用以管理员运行（图标带盾牌），这是程序排行
+读 ETW 内核网络事件的前提；代价与取舍见 [modules/float-ball.md](modules/float-ball.md)。
 
 ## 数据与隐私
 

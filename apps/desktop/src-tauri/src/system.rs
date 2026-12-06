@@ -160,7 +160,7 @@ pub fn established_connections(port: u16) -> Result<u32, String> {
 }
 
 /// 进程的映像文件名（不带目录）。用完即关句柄，不给 GDI / 内核句柄留下泄漏。
-fn process_name_of(pid: u32) -> Option<String> {
+pub(crate) fn process_name_of(pid: u32) -> Option<String> {
     process_image_path(pid)?
         .rsplit(['\\', '/'])
         .next()

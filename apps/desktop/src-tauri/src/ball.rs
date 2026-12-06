@@ -59,6 +59,14 @@ const TUCKED_W: f64 = 6.0;
 const TUCKED_H: f64 = 48.0;
 /// 展开态：整颗球（逻辑像素）
 const OPEN_D: f64 = 76.0;
+/// 悬停卡片：**球和卡片是分开的两块**，球在上一角、卡片在下面（逻辑像素）。
+/// 窗口高度 = 球 + 空隙 + 卡片；两者不许叠在一起，也不许让卡片垫在球底下。
+const CARD_W: f64 = 232.0;
+const CARD_H: f64 = 216.0;
+/// 球与卡片之间留的缝隙：两块物件之间要有可见的间隔，不是贴在球底下的一个底
+const CARD_GAP: f64 = 8.0;
+/// 卡片态的窗口高度（球 + 空隙 + 卡片）
+const CARD_WINDOW_H: f64 = OPEN_D + CARD_GAP + CARD_H;
 
 /// 贴哪一侧
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -66,6 +74,33 @@ const OPEN_D: f64 = 76.0;
 pub enum BallSide {
     Left,
     Right,
+}
+
+/// 卡片里球靠哪一侧（另一边排程序排行）
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BallAnchor {
+    Left,
+    Right,
+}
+
+/// 球现在的三副样子。收起 / 展开由鼠标进出推，卡片态是「悬停看排行」。
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Present {
+    Tucked,
+    Open,
+    Card,
+}
+
+impl Present {
+    fn is_open(self) -> bool {
+        !matches!(self, Present::Tucked)
+    }
+
+    fn is_card(self) -> bool {
+        matches!(self, Present::Card)
+    }
 }
 
 /// 记账。字段名走 camelCase 出到渲染层，落盘也是这一份。
@@ -77,7 +112,7 @@ pub struct BallRecord {
     pub x: i32,
     /// 窗口上沿的 y（物理像素）
     pub y: i32,
-    /// 贴着屏幕哪一侧。`None` = 浮在桌面上 —— 这时鼠标移开也不收起（见 `set_open`）
+    /// 贴着屏幕哪一侧。`None` = 浮在桌面上 —— 这时鼠标移开也不收起（见 `set_present`）
     pub side: Option<BallSide>,
 }
 
@@ -90,6 +125,10 @@ pub struct BallContext {
     pub y: i32,
     /// 展开（整颗球）还是收起（贴边那条竖条）
     pub open: bool,
+    /// 鼠标悬停展开的排行卡片（卡片态下 `open` 必为真）
+    pub card: bool,
+    /// 卡片里球靠哪一侧：`left` 时球在左、排行在右
+    pub anchor: BallAnchor,
 }
 
 /// 松手之后多久落定（判贴没贴边 + 摆位）。
@@ -164,6 +203,9 @@ pub(crate) fn hang_probe(app: &AppHandle) -> Vec<String> {
 pub struct BallState {
     record: Mutex<Option<BallRecord>>,
     open: AtomicBool,
+    /// 悬停卡片开着（排行面板）。卡片态下窗口是两百多像素宽的一张卡，
+    /// 拖动 / 松手落定之前必须先收回整颗球（见 `ball_drag`）。
+    card: AtomicBool,
     /// 正在程序化地改尺寸 / 位置（收起 / 展开那一瞬间）。
     ///
     /// 这一小段里的 `Moved` / `Resized` **不参与落定**：事件是异步派发的，
@@ -194,22 +236,10 @@ pub struct Placement {
     pub height: i32,
 }
 
-/// 算一次摆位。**纯函数**：屏幕尺寸、DPI、贴没贴边、四个方向的夹取都能单独测。
-///
-/// 宽度按 `scale` 折成物理像素再算 x 与夹取 —— 尺寸本身给的是逻辑像素（DPI 变了系统自己跟着缩放），
-/// 但位置是物理像素，两者混着算就会在缩放屏上错位（与遮罩窗口同一条口径）。
-///
-/// **贴边那一档的 x 由那条边算出来**（左：工作区左沿；右：右沿减窗口宽）。收起 6 宽、展开 76 宽，
-/// 要是照搬记账里的 x，换个状态就会露一条缝或者伸出屏幕外；另外贴边不留缝还有一条老原因 ——
-/// 鼠标甩到屏幕边时会被系统钳在最后一个像素上，那一像素落在缝里就是「不在窗口内」，
-/// 展开态的球收不到 hover，于是「收起 → 指针落回竖条 → 展开」每两秒来回抖一次。
-///
-/// **浮着那一档的 x 就是记账里那个**，只夹进工作区 —— 让球待在屏幕外等于把它弄丢。
-fn place(work: WorkArea, record: BallRecord, open: bool, scale: f64) -> Placement {
-    let logical_w = if open { OPEN_D } else { TUCKED_W };
-    let logical_h = if open { OPEN_D } else { TUCKED_H };
-    let width = (logical_w * scale).round() as i32;
-    let height = (logical_h * scale).round() as i32;
+/// 整颗球（76×76）的摆位：贴边时由那条边算 x，浮着时用记账里的位置，两个方向都夹进工作区。
+fn open_placement(work: WorkArea, record: BallRecord, scale: f64) -> Placement {
+    let width = (OPEN_D * scale).round() as i32;
+    let height = (OPEN_D * scale).round() as i32;
 
     let max_x = (work.right - width).max(work.left);
     let x = match record.side {
@@ -225,6 +255,79 @@ fn place(work: WorkArea, record: BallRecord, open: bool, scale: f64) -> Placemen
         y: record.y.clamp(work.top, max_y),
         width,
         height,
+    }
+}
+
+/// 卡片里球靠哪一侧：贴左 / 贴右跟着那条边；浮着的球按它在屏幕中线哪边算 ——
+/// 卡片总是往屏内那一侧展开，不往屏幕外长。
+fn anchor_of(work: WorkArea, record: BallRecord, scale: f64) -> BallAnchor {
+    match record.side {
+        Some(BallSide::Left) => BallAnchor::Left,
+        Some(BallSide::Right) => BallAnchor::Right,
+        None => {
+            let at = open_placement(work, record, scale);
+            if at.x + at.width / 2 <= (work.left + work.right) / 2 {
+                BallAnchor::Left
+            } else {
+                BallAnchor::Right
+            }
+        }
+    }
+}
+
+/// 算一次摆位。**纯函数**：屏幕尺寸、DPI、贴没贴边、四个方向的夹取都能单独测。
+///
+/// 宽度按 `scale` 折成物理像素再算 x 与夹取 —— 尺寸本身给的是逻辑像素（DPI 变了系统自己跟着缩放），
+/// 但位置是物理像素，两者混着算就会在缩放屏上错位（与遮罩窗口同一条口径）。
+///
+/// **贴边那一档的 x 由那条边算出来**（左：工作区左沿；右：右沿减窗口宽）。收起 6 宽、展开 76 宽，
+/// 要是照搬记账里的 x，换个状态就会露一条缝或者伸出屏幕外；另外贴边不留缝还有一条老原因 ——
+/// 鼠标甩到屏幕边时会被系统钳在最后一个像素上，那一像素落在缝里就是「不在窗口内」，
+/// 展开态的球收不到 hover，于是「收起 → 指针落回竖条 → 展开」每两秒来回抖一次。
+///
+/// **浮着那一档的 x 就是记账里那个**，只夹进工作区 —— 让球待在屏幕外等于把它弄丢。
+///
+/// **卡片态以整颗球的位置为锚**：球原地不动，卡片往屏内展开、往下铺；铺到屏幕外就整张往回收，
+/// 球跟着卡片挪一点（最多差一个卡片高度，指针仍在卡片里，不会触发收起）。
+fn place(work: WorkArea, record: BallRecord, present: Present, scale: f64) -> Placement {
+    match present {
+        Present::Open => open_placement(work, record, scale),
+        Present::Tucked => {
+            let width = (TUCKED_W * scale).round() as i32;
+            let height = (TUCKED_H * scale).round() as i32;
+            let max_x = (work.right - width).max(work.left);
+            let x = match record.side {
+                Some(BallSide::Left) => work.left,
+                Some(BallSide::Right) => max_x,
+                None => record.x.clamp(work.left, max_x),
+            };
+            let max_y = (work.bottom - height).max(work.top);
+            Placement {
+                x,
+                y: record.y.clamp(work.top, max_y),
+                width,
+                height,
+            }
+        }
+        Present::Card => {
+            let card_w = (CARD_W * scale).round() as i32;
+            let window_h = (CARD_WINDOW_H * scale).round() as i32;
+            // 球贴在窗口上沿：卡片只往球下面铺，绝不垫到球底下
+            let ball = open_placement(work, record, scale);
+            let x = match anchor_of(work, record, scale) {
+                BallAnchor::Left => ball.x,
+                BallAnchor::Right => ball.x + ball.width - card_w,
+            }
+            .clamp(work.left, (work.right - card_w).max(work.left));
+            // 从上沿铺：铺不下就整张往上收，球跟着上移；工作区比窗口还矮时贴住上沿
+            let y = ball.y.clamp(work.top, (work.bottom - window_h).max(work.top));
+            Placement {
+                x,
+                y,
+                width: card_w,
+                height: window_h,
+            }
+        }
     }
 }
 
@@ -318,28 +421,35 @@ fn persist(app: &AppHandle) {
 fn apply_placement(
     window: &WebviewWindow,
     record: BallRecord,
-    open: bool,
+    present: Present,
 ) -> Result<Placement, String> {
     // 摆的这几步会派发出 Moved / Resized，先举旗：这一小段里的事件不参与落定（见 BallState::moving）
     let state = window.app_handle().state::<BallState>();
     state.moving.store(true, Ordering::Relaxed);
-    let result = place_now(window, record, open);
+    let result = place_now(window, record, present);
     state.moving.store(false, Ordering::Relaxed);
     result
 }
 
 /// 摆位落地。**调用方必须已持 `PLACE_LOCK`**（见那把锁的说明）：算尺寸、算位置、下发。
 /// 回带算出来的那一档落点 —— `create_window` 拿它给首次出现的球落第一笔账。
-fn place_locked(window: &WebviewWindow, record: BallRecord, open: bool) -> Result<Placement, String> {
+fn place_locked(
+    window: &WebviewWindow,
+    record: BallRecord,
+    present: Present,
+) -> Result<Placement, String> {
     let Some(work) = work_area(window) else {
         return Err("找不到这块屏幕".to_string());
     };
     let scale = window.scale_factor().unwrap_or(1.0);
-    let at = place(work, record, open, scale);
+    let at = place(work, record, present, scale);
 
     // 尺寸给逻辑像素：DPI 变了系统自己跟着缩放（位置是物理像素，见 place 的说明）
-    let logical_w = if open { OPEN_D } else { TUCKED_W };
-    let logical_h = if open { OPEN_D } else { TUCKED_H };
+    let (logical_w, logical_h) = match present {
+        Present::Tucked => (TUCKED_W, TUCKED_H),
+        Present::Open => (OPEN_D, OPEN_D),
+        Present::Card => (CARD_W, CARD_WINDOW_H),
+    };
     window
         .set_size(LogicalSize::new(logical_w, logical_h))
         .map_err(|err| format!("定悬浮球尺寸失败：{err}"))?;
@@ -349,10 +459,14 @@ fn place_locked(window: &WebviewWindow, record: BallRecord, open: bool) -> Resul
     Ok(at)
 }
 
-/// 摆位落地（自己拿锁）。展开 / 收起走这条：它要摆的形状由调用方给定，不含「读当前状态」这一步。
-fn place_now(window: &WebviewWindow, record: BallRecord, open: bool) -> Result<Placement, String> {
+/// 摆位落地（自己拿锁）。收起 / 展开 / 卡片走这条：它要摆的形状由调用方给定，不含「读当前状态」这一步。
+fn place_now(
+    window: &WebviewWindow,
+    record: BallRecord,
+    present: Present,
+) -> Result<Placement, String> {
     let _guard = place_guard();
-    place_locked(window, record, open)
+    place_locked(window, record, present)
 }
 
 /// 窗口现在是不是贴住了屏幕左右那条边；贴住了就是那条边，浮着就是 `None`。
@@ -499,15 +613,20 @@ fn settle_drop(app: &AppHandle) {
         return;
     };
     let side = dock_of(work, position.x, size.width as i32);
-    // 贴边收起、浮着展开：这一档由位置定，跟前端推的意图无关
-    let open = side.is_none();
+    // 贴边收起、浮着展开：这一档由位置定，跟前端推的意图无关。
+    // 松手落定一定是在拖动之后，而拖动前卡片已经收回了（见 ball_drag），所以这里只可能是收起或展开。
+    let present = if side.is_none() { Present::Open } else { Present::Tucked };
     let scale = window.scale_factor().unwrap_or(1.0);
-    let at = place(work, BallRecord { x: position.x, y: position.y, side }, open, scale);
+    let at = place(work, BallRecord { x: position.x, y: position.y, side }, present, scale);
     // 夹过之后的 x / y 才是它真待着的地方
     let record = BallRecord { x: at.x, y: at.y, side };
 
-    // **先记状态再摆位**：摆位会派发 Moved / Resized，事件读的就是这个值（同 set_open）
-    app.state::<BallState>().open.store(open, Ordering::Relaxed);
+    // **先记状态再摆位**：摆位会派发 Moved / Resized，事件读的就是这个值（同 set_present）
+    {
+        let state = app.state::<BallState>();
+        state.open.store(present.is_open(), Ordering::Relaxed);
+        state.card.store(false, Ordering::Relaxed);
+    }
     {
         let state = app.state::<BallState>();
         let mut guard = state.record.lock().expect("锁中毒");
@@ -522,7 +641,7 @@ fn settle_drop(app: &AppHandle) {
     if torn {
         let state = app.state::<BallState>();
         state.moving.store(true, Ordering::Relaxed);
-        let _ = place_locked(&window, record, open);
+        let _ = place_locked(&window, record, present);
         state.moving.store(false, Ordering::Relaxed);
     }
 }
@@ -567,6 +686,25 @@ fn drag_loop(window: &WebviewWindow) -> Option<(i32, i32)> {
     last
 }
 
+/// 等窗口从卡片那一档缩回整颗球（最多 200ms）。
+///
+/// `set_size` / `set_position` 是排队下发的：刚下发完就读 `outer_position`，读到的还是卡片那一档 ——
+/// `ball_drag` 拿它算「光标在窗口里的偏移」，一按下去球就会跳一下。
+fn wait_for_open(window: &WebviewWindow) {
+    let scale = window.scale_factor().unwrap_or(1.0);
+    let target = (OPEN_D * scale).round() as u32;
+    let deadline = now_ms() + 200;
+    while now_ms() < deadline {
+        let Ok(size) = window.inner_size() else {
+            break;
+        };
+        if size.width == target && size.height == target {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(4));
+    }
+}
+
 fn create_window(app: &AppHandle, record: BallRecord) -> Result<(), String> {
     let window = WebviewWindowBuilder::new(app, BALL_LABEL, WebviewUrl::App("ball.html".into()))
         .decorations(false)
@@ -591,9 +729,16 @@ fn create_window(app: &AppHandle, record: BallRecord) -> Result<(), String> {
     });
 
     // 开出来是什么形状看记账落在哪儿：贴边的（含首次出现）是那条竖条，浮着的是整颗球
-    let open = record.side.is_none();
-    app.state::<BallState>().open.store(open, Ordering::Relaxed);
-    let at = apply_placement(&window, record, open)?;
+    let present = if record.side.is_none() { Present::Open } else { Present::Tucked };
+    {
+        let state = app.state::<BallState>();
+        state.open.store(present.is_open(), Ordering::Relaxed);
+        state.card.store(false, Ordering::Relaxed);
+    }
+    let at = apply_placement(&window, record, present)?;
+    // 排行的采集跟球一起开。应用以管理员运行（清单 requireAdministrator），
+    // 所以内核网络提供者能开；开发态 / 便携 exe 不是管理员时这条会报 need-privilege。
+    crate::net_proc::start();
     // 还没有账（首次开启、文件被改坏）就把这次摆位落成第一笔：球出现的那一刻 ball.json 就该有。
     // 记账不再由 Moved / Resized 事件代笔（见 sync_from_window 那道闸），这里是唯一的「没账变有账」
     let seeded = {
@@ -626,7 +771,12 @@ pub fn apply(app: &AppHandle, visible: bool) -> Result<(), String> {
         if let Some(window) = app.get_webview_window(BALL_LABEL) {
             let _ = window.close();
         }
-        app.state::<BallState>().open.store(false, Ordering::Relaxed);
+        {
+            let state = app.state::<BallState>();
+            state.open.store(false, Ordering::Relaxed);
+            state.card.store(false, Ordering::Relaxed);
+        }
+        crate::net_proc::stop();
         return Ok(());
     }
 
@@ -639,35 +789,47 @@ pub fn apply(app: &AppHandle, visible: bool) -> Result<(), String> {
 
 fn context_of(app: &AppHandle) -> BallContext {
     let record = record_of(app);
+    let anchor = app
+        .get_webview_window(BALL_LABEL)
+        .and_then(|window| {
+            let work = work_area(&window)?;
+            Some(anchor_of(work, record, window.scale_factor().unwrap_or(1.0)))
+        })
+        .unwrap_or(BallAnchor::Left);
+    let state = app.state::<BallState>();
     BallContext {
         side: record.side,
         y: record.y,
-        open: app.state::<BallState>().open.load(Ordering::Relaxed),
+        open: state.open.load(Ordering::Relaxed),
+        card: state.card.load(Ordering::Relaxed),
+        anchor,
     }
 }
 
-/// 收起 / 展开。意图（鼠标进出 + 防抖）在渲染层，窗口尺寸与位置在这里。
+/// 收起 / 展开 / 卡片。意图（鼠标进出 + 防抖）在渲染层，窗口尺寸与位置在这里。
 ///
 /// **浮着的球不收**：收起是「贴边」的形态 —— 屏幕中间摆着的一条 6×48 竖条既不像东西、
 /// 也没地方可贴。所以这一档直接回绝，把现在的状态原样返回，前端照它对齐就行
 /// （它那边拿到 `open: true` 也就不会再推了）。贴边的球照旧收放。
-pub fn set_open(app: &AppHandle, open: bool) -> Result<BallContext, String> {
+///
+/// **卡片态以整颗球的位置为锚**（见 `place`）：球原地不动，卡片往屏内展开。
+pub fn set_present(app: &AppHandle, present: Present) -> Result<BallContext, String> {
     let window = app
         .get_webview_window(BALL_LABEL)
         .ok_or("悬浮球没开着")?;
     let record = record_of(app);
-    if !open && record.side.is_none() {
+    if present == Present::Tucked && record.side.is_none() {
         return Ok(context_of(app));
     }
     // **先记状态再摆位**：摆位会派发 Moved / Resized，事件处理读的就是这个值 ——
     // 反过来的话那两条事件读到的还是旧状态，会按旧状态把位置改回去（见 BallState::moving）
-    app.state::<BallState>().open.store(open, Ordering::Relaxed);
-    apply_placement(&window, record, open)?;
-    Ok(BallContext {
-        side: record.side,
-        y: record.y,
-        open,
-    })
+    {
+        let state = app.state::<BallState>();
+        state.open.store(present.is_open(), Ordering::Relaxed);
+        state.card.store(present.is_card(), Ordering::Relaxed);
+    }
+    apply_placement(&window, record, present)?;
+    Ok(context_of(app))
 }
 
 // ---------- 命令 ----------
@@ -683,16 +845,16 @@ pub fn ball_apply(app: AppHandle, visible: bool) -> Result<(), String> {
     apply(&app, visible)
 }
 
-/// 球窗口问自己现在贴哪一侧、收起还是展开
+/// 球窗口问自己现在贴哪一侧、收起 / 展开 / 卡片
 #[tauri::command]
 pub fn ball_context(app: AppHandle) -> BallContext {
     context_of(&app)
 }
 
-/// 收起 / 展开（改窗口尺寸与位置，同样走工作线程，别占主线程）
+/// 收起 / 展开 / 卡片（改窗口尺寸与位置，同样走工作线程，别占主线程）
 #[tauri::command(async)]
-pub fn ball_open(app: AppHandle, open: bool) -> Result<BallContext, String> {
-    set_open(&app, open)
+pub fn ball_present(app: AppHandle, present: Present) -> Result<BallContext, String> {
+    set_present(&app, present)
 }
 
 /// 把主界面唤出来（双击球）。球是常驻的，主窗口可能收在托盘里、也可能被别的程序压住，
@@ -713,6 +875,13 @@ pub fn ball_drag(app: AppHandle) -> Result<BallContext, String> {
     let window = app
         .get_webview_window(BALL_LABEL)
         .ok_or("悬浮球没开着")?;
+    // 卡片开着时按下的是球：先把卡片收回整颗球再拖 —— 拖的是一颗球，不是一整张卡片。
+    // `set_present` 的 `set_size` / `set_position` 是排队下发的，等窗口真的缩回去再读位置，
+    // 否则 `drag_loop` 会拿卡片那一档的左上角去算偏移，一按下去球就跳一下。
+    if app.state::<BallState>().card.load(Ordering::Relaxed) {
+        set_present(&app, Present::Open)?;
+        wait_for_open(&window);
+    }
     let Some(last) = drag_loop(&window) else {
         return Ok(context_of(&app));
     };
@@ -759,7 +928,7 @@ mod tests {
 
     #[test]
     fn 贴右边的_x_是工作区右沿减去球宽() {
-        let at = place(screen(), docked(BallSide::Right, 300), true, 1.0);
+        let at = place(screen(), docked(BallSide::Right, 300), Present::Open, 1.0);
         assert_eq!(at.width, 76);
         // 不留缝：窗口右沿就是屏幕右沿
         assert_eq!(at.x, 1920 - 76);
@@ -768,20 +937,20 @@ mod tests {
 
     #[test]
     fn 贴左边的_x_就是工作区左沿() {
-        let at = place(screen(), docked(BallSide::Left, 300), true, 1.0);
+        let at = place(screen(), docked(BallSide::Left, 300), Present::Open, 1.0);
         assert_eq!(at.x, 0);
     }
 
     #[test]
     fn 收起态就是那条竖条本身() {
-        let at = place(screen(), docked(BallSide::Right, 300), false, 1.0);
+        let at = place(screen(), docked(BallSide::Right, 300), Present::Tucked, 1.0);
         assert_eq!((at.width, at.height), (6, 48));
         assert_eq!(at.x + at.width, 1920);
     }
 
     #[test]
     fn 浮着的球就摆在记账里那个位置() {
-        let at = place(screen(), floating(880, 300), true, 1.0);
+        let at = place(screen(), floating(880, 300), Present::Open, 1.0);
         assert_eq!((at.x, at.y), (880, 300));
         assert_eq!((at.width, at.height), (76, 76));
     }
@@ -789,21 +958,21 @@ mod tests {
     #[test]
     fn 浮着的球拖出屏幕会被夹回来() {
         // 左沿拖出屏幕左沿
-        assert_eq!(place(screen(), floating(-400, 300), true, 1.0).x, 0);
+        assert_eq!(place(screen(), floating(-400, 300), Present::Open, 1.0).x, 0);
         // 右沿拖出屏幕右沿
-        assert_eq!(place(screen(), floating(1900, 300), true, 1.0).x, 1920 - 76);
+        assert_eq!(place(screen(), floating(1900, 300), Present::Open, 1.0).x, 1920 - 76);
     }
 
     #[test]
     fn 纵向夹在工作区里() {
         // 往上拖出屏幕
-        assert_eq!(place(screen(), docked(BallSide::Right, -500), true, 1.0).y, 0);
+        assert_eq!(place(screen(), docked(BallSide::Right, -500), Present::Open, 1.0).y, 0);
         // 往下拖到任务栏底下
-        assert_eq!(place(screen(), docked(BallSide::Right, 5000), true, 1.0).y, 1040 - 76);
+        assert_eq!(place(screen(), docked(BallSide::Right, 5000), Present::Open, 1.0).y, 1040 - 76);
         // 收起态更矮，能压得更低
-        assert_eq!(place(screen(), docked(BallSide::Right, 5000), false, 1.0).y, 1040 - 48);
+        assert_eq!(place(screen(), docked(BallSide::Right, 5000), Present::Tucked, 1.0).y, 1040 - 48);
         // 浮着的也一样夹
-        assert_eq!(place(screen(), floating(300, 5000), true, 1.0).y, 1040 - 76);
+        assert_eq!(place(screen(), floating(300, 5000), Present::Open, 1.0).y, 1040 - 76);
     }
 
     #[test]
@@ -814,19 +983,19 @@ mod tests {
             right: 200,
             bottom: 40,
         };
-        let at = place(tiny, docked(BallSide::Right, 0), true, 1.0);
+        let at = place(tiny, docked(BallSide::Right, 0), Present::Open, 1.0);
         assert_eq!(at.y, 0);
     }
 
     #[test]
     fn 缩放屏上按物理像素摆() {
         // 150% 缩放：球是 114 物理像素宽，x 要按 114 算，不能按 76
-        let at = place(screen(), docked(BallSide::Right, 300), true, 1.5);
+        let at = place(screen(), docked(BallSide::Right, 300), Present::Open, 1.5);
         assert_eq!(at.width, 114);
         assert_eq!(at.height, 114);
         assert_eq!(at.x, 1920 - 114);
         // 浮着的位置本来就是物理像素：原样摆，不跟着缩放走
-        assert_eq!(place(screen(), floating(300, 300), true, 1.5).x, 300);
+        assert_eq!(place(screen(), floating(300, 300), Present::Open, 1.5).x, 300);
     }
 
     #[test]
@@ -838,12 +1007,61 @@ mod tests {
             right: 0,
             bottom: 1040,
         };
-        let at = place(left_screen, docked(BallSide::Left, 100), true, 1.0);
+        let at = place(left_screen, docked(BallSide::Left, 100), Present::Open, 1.0);
         assert_eq!(at.x, -1920);
-        let at = place(left_screen, docked(BallSide::Right, 100), true, 1.0);
+        let at = place(left_screen, docked(BallSide::Right, 100), Present::Open, 1.0);
         assert_eq!(at.x + at.width, 0);
         // 浮在左边那块屏上的球也按负坐标摆
-        assert_eq!(place(left_screen, floating(-1500, 100), true, 1.0).x, -1500);
+        assert_eq!(place(left_screen, floating(-1500, 100), Present::Open, 1.0).x, -1500);
+    }
+
+    #[test]
+    fn 贴右边的卡片把球留在右边并往屏内展开() {
+        let at = place(screen(), docked(BallSide::Right, 300), Present::Card, 1.0);
+        assert_eq!((at.width, at.height), (232, 300));
+        // 卡片右沿贴住屏幕右边
+        assert_eq!(at.x + at.width, 1920);
+        // 球贴在窗口右上角（卡片从球下面 8px 开始，不叠在球底下）
+        assert_eq!(at.x + at.width - 76, 1920 - 76);
+        assert_eq!(at.y, 300);
+    }
+
+    #[test]
+    fn 贴左边的卡片不许伸出屏幕() {
+        // 卡片贴左沿；球在窗口左上角
+        let at = place(screen(), docked(BallSide::Left, 300), Present::Card, 1.0);
+        assert_eq!(at.x, 0);
+        assert_eq!(at.width, 232);
+        assert_eq!(at.y, 300);
+    }
+
+    #[test]
+    fn 卡片靠下时整张往上收() {
+        // 工作区底是 1040、窗口高 300：y 顶到 740，球跟着从 964 上移到 740（卡片在球下面）
+        let at = place(screen(), docked(BallSide::Right, 1000), Present::Card, 1.0);
+        assert_eq!(at.y, 740);
+    }
+
+    #[test]
+    fn 浮着的球按屏幕中线选卡片方向() {
+        // 球中心在中线左边 → 球靠窗口左边、卡片往右长
+        assert_eq!(anchor_of(screen(), floating(300, 300), 1.0), BallAnchor::Left);
+        let at = place(screen(), floating(300, 300), Present::Card, 1.0);
+        assert_eq!(at.x, 300);
+
+        // 球中心在中线右边 → 球靠窗口右边、卡片往左长
+        assert_eq!(anchor_of(screen(), floating(1600, 300), 1.0), BallAnchor::Right);
+        let at = place(screen(), floating(1600, 300), Present::Card, 1.0);
+        assert_eq!(at.x + at.width, 1600 + 76);
+    }
+
+    #[test]
+    fn 卡片在缩放屏上按物理像素摆() {
+        let at = place(screen(), docked(BallSide::Right, 300), Present::Card, 1.5);
+        assert_eq!((at.width, at.height), (348, 450));
+        assert_eq!(at.x + at.width, 1920);
+        // 记账里的 y 是物理像素：球贴着窗口上沿，窗口也从球的位置往下铺
+        assert_eq!(at.y, 300);
     }
 
     #[test]

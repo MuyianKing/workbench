@@ -30,6 +30,9 @@
   （应用在 `apps/desktop/`，纯逻辑按域拆在 `packages/` 的 20 个 `@workbench/*` 包，见第 2 节），`Cargo.lock` 要提交；
   例外：`apps/desktop/scripts/vendor-pi.mjs` 内部装 Pi 仍走 `npm install`（`apps/desktop/resources/pi/` 要整树打进安装包，
   不能用符号链接布局）。
+- **发布态应用清单是 `requireAdministrator`（`app.manifest`，只在 release 档注入）**：整个应用以管理员运行 —— 网速球的
+  程序排行要读 ETW 内核网络事件，`EnableTraceEx2` 开那个提供者必须管理员（`Performance Log Users` 组实测不够）。
+  debug 不注入：否则 `cargo test` 编出来的测试进程也要求管理员、普通终端里起不来；开发态看排行用管理员终端跑 dev。
 - 引新前端依赖先看它会不会在**运行时**去取外面的资源（Vditor 就是这类：资源按 `options.cdn` 取，默认指 unpkg）—— 这类要么把资源
   随包带一份、要么别引。
 - webview 有**全局 CSP**（`tauri.conf.json` 的 `csp` / `devCsp`）：引新依赖 / 资源之前先确认它不被拦
