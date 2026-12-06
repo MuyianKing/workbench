@@ -145,11 +145,13 @@ watch(
   min-height: 100%;
 }
 
-/* 表格是白底画面，容器在暗色下补白（与 docx / pptx 预览同一口径） */
+/* 表格是白底画面，容器在暗色下补白（与 docx / pptx 预览同一口径）。
+   纸上的东西一律取纸面令牌（--paper-*），不跟主题翻：暗色下 --ink 近白、--border 近黑，
+   跟着主题走就是白字白底、整张表看不见。 */
 .sheet__page {
   padding: var(--sp-3);
   overflow: auto;
-  background: #fff;
+  background: var(--paper-bg);
   /* 与外层 .pane__page 同一条：滚动条不占布局，四边空隙才一致 */
   scrollbar-width: none;
 }
@@ -163,43 +165,48 @@ watch(
   gap: var(--sp-1);
   padding: var(--sp-2) var(--sp-3) 0;
   overflow-x: auto;
-  background: #fff;
+  background: var(--paper-bg);
 }
 
 .sheet__tab {
   flex-shrink: 0;
   padding: var(--sp-1) var(--sp-2);
-  border: 1px solid var(--border);
+  border: 1px solid var(--paper-border);
   border-radius: var(--r-sm);
-  background: var(--bg-subtle);
-  color: var(--ink-2);
+  background: var(--paper-bg-subtle);
+  color: var(--paper-ink-2);
   font: inherit;
   font-size: var(--fs-meta);
   cursor: pointer;
 }
 
 .sheet__tab.is-active {
-  border-color: var(--border-strong);
-  background: var(--bg-inset);
-  color: var(--ink);
+  border-color: var(--paper-border-strong);
+  background: var(--paper-bg-inset);
+  color: var(--paper-ink);
 }
 
 .sheet__table {
   border-collapse: collapse;
-  color: var(--ink);
+  color: var(--paper-ink);
   font-size: var(--fs-meta);
 }
 
 .sheet__table th,
 .sheet__table td {
   padding: var(--sp-1) var(--sp-2);
-  border: 1px solid var(--border);
+  border: 1px solid var(--paper-border);
   white-space: nowrap;
 }
 
 .sheet__table th {
-  background: var(--bg-subtle);
+  background: var(--paper-bg-subtle);
   font-weight: 600;
+}
+
+/* 行数上限那句在纸面里，跟着纸走；读文件失败的提示落在纸外，仍按主题色 */
+.sheet__page .sheet__note {
+  color: var(--paper-ink-3);
 }
 
 .sheet__note {

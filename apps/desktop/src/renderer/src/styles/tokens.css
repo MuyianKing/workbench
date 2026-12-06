@@ -93,6 +93,19 @@
   --ink-3: #5a6472;
   --ink-inverse: #ffffff;
 
+  /* ---------- 纸面（白底预览里画在纸上的东西） ----------
+   * Excel 预览把表格画在一张纯白纸上：纸上的字色 / 表格线 / 表头底色按亮色钉死，
+   * 亮暗两套同值（暗色块里不覆盖）。**别换成 --ink / --border**：暗色下 --ink 近白、
+   * --border 近黑，跟着主题翻就是白字白底，整张表看不见。 */
+  --paper-bg: #ffffff;
+  --paper-ink: #11151b;
+  --paper-ink-2: #37404d;
+  --paper-ink-3: #5a6472;
+  --paper-border: #e1e4e9;
+  --paper-border-strong: #c9cfd8;
+  --paper-bg-subtle: #f5f6f8;
+  --paper-bg-inset: #e8eaee;
+
   /* ---------- 终端 ---------- */
   --term-bg: #11151b;
   --term-surface: #171c23;

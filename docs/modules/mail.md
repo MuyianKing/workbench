@@ -159,7 +159,9 @@ WinRT FFI）、`apps/desktop/src/renderer/src/workbench/mail.ts`（适配）、
   （`xlsx/dist/cpexcel`）随包带、显式 `set_cptable`**：SheetJS 默认会去 CDN 取那张表，必须堵死 —— 不配上老表整列
   乱码（GBK / Big5）。**包从官方源 `https://cdn.sheetjs.com` 装**（npm registry 上没有 SheetJS；`apps/desktop/package.json`
   钉 `0.20.3.tgz`，pnpm lock 记 integrity），只在**安装期**取一次，运行时零外部取数；库走 Vite 打进随包资源，
-  不碰全局 CSP（无 `eval` / `Function`，现有 CSP 足够）。
+  不碰全局 CSP（无 `eval` / `Function`，现有 CSP 足够）。**表画在纯白纸面上，纸上的字色 / 表格线 / 表头底色
+  取 `tokens.css` 的纸面那一组（`--paper-*`）**，不跟主题翻 —— 暗色下 `--ink` 近白、`--border` 近黑，用主题令牌就是
+  白字白底、整张表看不见（2026-12 修的就是这条）。
 
 ## 实现
 
