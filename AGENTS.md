@@ -151,6 +151,7 @@ asset 协议、读取权限在 Rust 侧按单个文件授予）、**通道一律
 | 禅道（API 登录 / 后台检查与通知 / 浏览器打开站点）                                                  | [zentao](docs/modules/zentao.md)               |
 | 截图与钉图（抓屏 / 标注 / 剪贴板 / 置顶图窗口）                                                     | [screenshot](docs/modules/screenshot.md)       |
 | 网速球（自由摆放 / 贴边收起 / 网卡计数取样）                                                        | [float-ball](docs/modules/float-ball.md)       |
+| 蓝牙设备电量（标准 BLE Battery Service / 托盘图标 / 纯本机）                                       | [ble-battery](docs/modules/ble-battery.md)     |
 | ETF 资金流（份额 / 净值 / 净申赎 / 五年回填）                                                       | [etf](docs/modules/etf.md)                     |
 | Git 页（只读浏览本地仓库 / 提交历史 / 文件历史 / 两个提交的差异）                                   | [git-client](docs/modules/git-client.md)       |
 | 环境配置（运行时只读 / MySQL、Redis 启停 / 端口与进程判定）                                         | [environment](docs/modules/environment.md)     |

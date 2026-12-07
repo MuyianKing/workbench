@@ -128,6 +128,14 @@ windows-sys = { version = "0.61", features = [
 windows = { version = "0.62", features = [
     "Data_Xml_Dom",
     "Foundation",
+    # 蓝牙键盘电量（ble_battery.rs）：Windows.Devices.Bluetooth 枚举 + GATT 读
+    # Battery Service(0x180F)/Battery Level(0x2A19)；FindAllAsync 的向量集合要
+    # Foundation_Collections，读特征值的 DataReader 要 Storage_Streams（下面已有）。
+    # 都是同一个 crate 的 feature，不新增编译单元。
+    "Devices_Bluetooth",
+    "Devices_Bluetooth_GenericAttributeProfile",
+    "Devices_Enumeration",
+    "Foundation_Collections",
     # 截图取字（ocr.rs）：Windows.Media.Ocr 认字 + SoftwareBitmap 装像素；像素灌进 WinRT 的
     # Buffer 要 Storage_Streams（它自带 Storage）—— 仍是同一个 crate 的 feature，不新增编译单元
     "Graphics_Imaging",

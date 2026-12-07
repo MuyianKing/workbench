@@ -1,0 +1,36 @@
+# 蓝牙设备电量（BLE 托盘）
+
+托盘里第二枚图标（与主托盘分开）显示当前 BLE 设备的电量：数字画在图标上，悬停 tooltip 给出设备名与百分比。
+目前只处理**实现了标准 BLE Battery Service 的设备**（`0x180F` 服务 / `0x2A19` 特征），2.4G 接收器的私有协议不在范围内。
+
+## 约束
+
+- **只用标准 BLE Battery Service**：`0x180F` / `0x2A19`，首字节即百分比。**只读不写**——不写特征、不改设备设置。
+  私有协议外设（罗技 / 雷蛇 / HyperX 的 2.4G 接收器）读不到，这是刻意的边界，不为此引第三方驱动或 GPL 代码。
+- **纯本机**：不落数据文件、不进同步仓库、不新增联网出口。WinRT GATT 只读本机蓝牙栈，一个包都不发。
+- **不抢主托盘的交互**：独立 id `battery`，主托盘（`main`）的「左键唤窗口 / 右键退出」语义不变；电量托盘只显示状态，无菜单。
+- **不新增编译单元**：只给已在编译图的 `windows` 0.62 加 feature（`Devices_Bluetooth` /
+  `Devices_Bluetooth_GenericAttributeProfile` / `Devices_Enumeration` / `Foundation_Collections`），
+  WinRT 异步用 `windows-future` 的 `.join()`（同 [vault.rs](../../apps/desktop/src-tauri/src/vault.rs)）。
+- **WinRT 调用在独立线程的 MTA 里跑**：每次轮询起一条线程 `RoInitialize(RO_INIT_MULTITHREADED)`，
+  不占主线程、不依赖调用方套间。首屏刷一次、之后每 5 分钟一次。
+- **失败不当错误报给用户**：机器没蓝牙 / 设备休眠 / 不支持标准服务都是正常情况，图标降级为灰色问号，
+  tooltip 说明原因；只有 WinRT 调用本身报错才写 `error.log`。
+
+## 实现
+
+- `apps/desktop/src-tauri/src/ble_battery.rs` —— 全部逻辑：
+  - `poll_batteries()`：`BluetoothLEDevice::GetDeviceSelector()` 只列 BLE 设备 → `DeviceInformation::FindAllAsyncAqsFilter` 枚举 →
+    逐台 `BluetoothLEDevice::FromIdAsync` 连 GATT → 找 Battery Service → 读 Battery Level 首字节。
+    读不到的跳过（休眠 / 未连接 / 不支持标准服务都正常）。
+  - `weakest()` / `tooltip_text()`：多设备取电量最低的那台显示（最该提醒充电）。
+  - `icon_rgba()`：32×32 RGBA，3×5 点阵画数字（≤20% 红、满电绿、其余浅灰，深浅主题都能看清），无电量画问号。
+  - `poll_command()`：给渲染层的 Tauri 命令 `ble_batteries`，返回 `BatterySnapshot`。
+- `apps/desktop/src-tauri/src/main.rs` —— `create_battery_tray()` 建独立托盘图标并起刷新线程；setup 里调用；命令注册进 `generate_handler!`。
+- `apps/desktop/src-tauri/Cargo.toml` —— `windows` crate 加四个 feature。
+
+## 验证
+
+读电量走真机：打开应用后托盘出现第二枚图标，显示 `78` 这类数字，悬停显示「WAVE 75 RGB-2 78%」。
+没有 BLE 设备时图标是灰色问号、tooltip 是「未检测到蓝牙设备」，不报错、不写 `error.log`。
+纯逻辑（`weakest` / `tooltip_text` / 点阵字形）由 rust 单测覆盖，不需要真机。

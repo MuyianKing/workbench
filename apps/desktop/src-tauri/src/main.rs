@@ -15,6 +15,7 @@ mod asr_focus;
 mod asr_indicator;
 mod asr_typing;
 mod ball;
+mod ble_battery;
 mod capture;
 mod clipboard;
 mod commands;
@@ -349,6 +350,45 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+/// 独立的电量托盘图标：常驻，只用来显示 BLE 设备电量，不抢主托盘的交互。
+/// 每 5 分钟刷一次（首屏立即刷一次），纯本机、不落盘、不进同步仓库。
+fn create_battery_tray(app: &AppHandle) -> tauri::Result<()> {
+    use tauri::image::Image;
+    use tauri::tray::TrayIconBuilder;
+
+    let (rgba, w, h) = ble_battery::icon_rgba(None);
+    let tray = TrayIconBuilder::with_id("battery")
+        .tooltip("设备电量")
+        .icon(Image::new_owned(rgba, w, h))
+        .build(app)?;
+
+    // 首刷 + 定时刷都在后台线程：WinRT GATT 是阻塞调用，不能占主线程。
+    fn refresh(tray: &tauri::tray::TrayIcon<tauri::Wry>) {
+        let snapshot = match ble_battery::poll_batteries() {
+            Ok(s) => s,
+            Err(message) => {
+                crate::error_log::error("设备电量", format!("读取失败：{message}"));
+                return;
+            }
+        };
+        let tooltip = ble_battery::tooltip_text(&snapshot);
+        let (rgba, w, h) = ble_battery::icon_rgba(ble_battery::weakest(&snapshot).map(|d| d.percent));
+        let _ = tray.set_icon(Some(Image::new_owned(rgba, w, h)));
+        let _ = tray.set_tooltip(Some(&tooltip));
+    }
+
+    refresh(&tray);
+    let tray = tray.clone();
+    std::thread::Builder::new()
+        .name("battery-tray-refresh".into())
+        .spawn(move || loop {
+            std::thread::sleep(std::time::Duration::from_secs(300));
+            refresh(&tray);
+        })
+        .expect("起电量刷新线程失败");
+    Ok(())
+}
+
 /**
  * 一组全局快捷键（解析好之后的那份）。
  *
@@ -580,6 +620,7 @@ fn main() {
         .manage(zentao::ZentaoWatch::default())
         .manage(env::EnvState::default())
         .invoke_handler(tauri::generate_handler![
+            ble_battery::poll_command,
             commands::data_load,
             commands::data_save,
             asr::asr_config_state,
@@ -879,6 +920,9 @@ fn main() {
             let opened = md_window::open_paths(&handle, &requested);
             create_main_window(&handle, opened == 0)?;
             create_tray(&handle)?;
+            if let Err(err) = create_battery_tray(&handle) {
+                crate::error_log::error("设备电量", format!("建托盘图标失败：{err}"));
+            }
             pin::restore(&handle);
             // 语音指示窗预建隐藏：建 WebView2 比热键整个预算还贵，识别开始时才 show。
             // 只在这里建一次，之后 show/hide 复用（见 asr_indicator.rs）。
