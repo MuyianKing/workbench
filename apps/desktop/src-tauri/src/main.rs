@@ -351,39 +351,62 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
 }
 
 /// 独立的电量托盘图标：常驻，只用来显示 BLE 设备电量，不抢主托盘的交互。
-/// 每 5 分钟刷一次（首屏立即刷一次），纯本机、不落盘、不进同步仓库。
+/// 电量每 5 分钟读一次，任务栏明暗每分钟看一次（只读注册表、不碰蓝牙）；
+/// 首刷与定时刷都在后台线程：WinRT GATT 是阻塞调用，不能占主线程。
 fn create_battery_tray(app: &AppHandle) -> tauri::Result<()> {
     use tauri::image::Image;
     use tauri::tray::TrayIconBuilder;
 
-    let (rgba, w, h) = ble_battery::icon_rgba(None);
+    /// 按快照与任务栏明暗重画图标和 tooltip。
+    fn draw(tray: &tauri::tray::TrayIcon<tauri::Wry>, snapshot: &ble_battery::BatterySnapshot, light: bool) {
+        let percent = ble_battery::weakest(snapshot).map(|d| d.percent);
+        let (rgba, w, h) = ble_battery::icon_rgba(percent, light);
+        let _ = tray.set_icon(Some(Image::new_owned(rgba, w, h)));
+        let _ = tray.set_tooltip(Some(&ble_battery::tooltip_text(snapshot)));
+    }
+
+    /// 读一次电量并按当前任务栏明暗重画；失败只写 error.log，图标保留上一帧。
+    fn refresh(tray: &tauri::tray::TrayIcon<tauri::Wry>) -> Option<(ble_battery::BatterySnapshot, bool)> {
+        let snapshot = match ble_battery::poll_batteries() {
+            Ok(s) => s,
+            Err(message) => {
+                crate::error_log::error("设备电量", format!("读取失败：{message}"));
+                return None;
+            }
+        };
+        let light = ble_battery::taskbar_is_light();
+        draw(tray, &snapshot, light);
+        Some((snapshot, light))
+    }
+
+    let (rgba, w, h) = ble_battery::icon_rgba(None, ble_battery::taskbar_is_light());
     let tray = TrayIconBuilder::with_id("battery")
         .tooltip("设备电量")
         .icon(Image::new_owned(rgba, w, h))
         .build(app)?;
 
-    // 首刷 + 定时刷都在后台线程：WinRT GATT 是阻塞调用，不能占主线程。
-    fn refresh(tray: &tauri::tray::TrayIcon<tauri::Wry>) {
-        let snapshot = match ble_battery::poll_batteries() {
-            Ok(s) => s,
-            Err(message) => {
-                crate::error_log::error("设备电量", format!("读取失败：{message}"));
-                return;
-            }
-        };
-        let tooltip = ble_battery::tooltip_text(&snapshot);
-        let (rgba, w, h) = ble_battery::icon_rgba(ble_battery::weakest(&snapshot).map(|d| d.percent));
-        let _ = tray.set_icon(Some(Image::new_owned(rgba, w, h)));
-        let _ = tray.set_tooltip(Some(&tooltip));
-    }
-
-    refresh(&tray);
-    let tray = tray.clone();
     std::thread::Builder::new()
         .name("battery-tray-refresh".into())
-        .spawn(move || loop {
-            std::thread::sleep(std::time::Duration::from_secs(300));
-            refresh(&tray);
+        .spawn(move || {
+            let mut last = refresh(&tray);
+            let mut minutes = 0u32;
+            loop {
+                std::thread::sleep(std::time::Duration::from_secs(60));
+                minutes += 1;
+                if minutes % 5 == 0 {
+                    // 读失败时保留上一帧，别把已有数字退回问号。
+                    if let Some(next) = refresh(&tray) {
+                        last = Some(next);
+                    }
+                } else if let Some((snapshot, light)) = &mut last {
+                    // 主题切换不用等下一轮电量轮询：按上次快照换个颜色就行。
+                    let now = ble_battery::taskbar_is_light();
+                    if now != *light {
+                        draw(&tray, snapshot, now);
+                        *light = now;
+                    }
+                }
+            }
         })
         .expect("起电量刷新线程失败");
     Ok(())

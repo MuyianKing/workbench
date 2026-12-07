@@ -12,8 +12,9 @@ use windows::Devices::Bluetooth::GenericAttributeProfile::{
 use windows::Devices::Bluetooth::BluetoothLEDevice;
 use windows::Devices::Enumeration::DeviceInformation;
 use windows::Storage::Streams::DataReader;
+use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
 use windows::Win32::System::WinRT::{RoInitialize, RO_INIT_MULTITHREADED};
-use windows::core::HSTRING;
+use windows::core::{w, HSTRING, PCWSTR};
 
 /// 一台能读到电量的 BLE 设备。name 是 Windows 认出的名字，percent 是 0..=100。
 #[derive(Clone, Debug, Serialize)]
@@ -95,7 +96,9 @@ fn read_one(device_id: &HSTRING) -> Option<u8> {
     }
     let buffer = result.Value().ok()?;
     let reader = DataReader::FromBuffer(&buffer).ok()?;
-    reader.ReadByte().ok()
+    let percent = reader.ReadByte().ok()?;
+    // 0x2A19 的规范范围是 0..=100；有些设备用 255 表示「不提供读数」，当没读到。
+    (percent <= 100).then_some(percent)
 }
 
 /// 扫描所有已配对 BLE 设备，挑出能读到标准电量的。
@@ -141,64 +144,107 @@ pub fn weakest(snapshot: &BatterySnapshot) -> Option<&BatteryDevice> {
     snapshot.devices.iter().min_by_key(|d| d.percent)
 }
 
-/// 托盘图标：32×32 RGBA，画电量数字（≤20% 红、否则浅灰，深浅主题都能看清）。
-/// 没有电量时画一枚灰色问号。返回 (RGBA 字节, 宽, 高) 交给 tauri::image::Image::new_owned。
-pub fn icon_rgba(percent: Option<u8>) -> (Vec<u8>, u32, u32) {
+/// 任务栏当前是不是浅色。
+///
+/// 图标画在任务栏上，墨色只能跟着任务栏的明暗走：Win10/11 读 `SystemUsesLightTheme`，
+/// 老系统缺这个值就退回 `AppsUseLightTheme`；都读不到按深色任务栏处理（托盘默认深底）。
+pub fn taskbar_is_light() -> bool {
+    fn personalize_dword(name: PCWSTR) -> Option<u32> {
+        let mut value = 0u32;
+        let mut size = std::mem::size_of::<u32>() as u32;
+        let status = unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"),
+                name,
+                RRF_RT_REG_DWORD,
+                None,
+                Some((&mut value as *mut u32).cast()),
+                Some(&mut size),
+            )
+        };
+        status.is_ok().then_some(value)
+    }
+
+    personalize_dword(w!("SystemUsesLightTheme"))
+        .or_else(|| personalize_dword(w!("AppsUseLightTheme")))
+        .map(|value| value == 1)
+        .unwrap_or(false)
+}
+
+/// 托盘图标：32×32 RGBA，3×5 点阵画电量数字。
+///
+/// 字号按位数自适应：1 位一格 5px、2 位 4px（28×20）；100% 因为 '1' 只占一列，
+/// 三位也能用 3px 一格（27×15），都在画布内。
+/// `light_taskbar` 决定墨色：浅色任务栏用深字、深色任务栏用浅字，否则白字贴在浅灰任务栏上看不见。
+/// 低电（≤20%）红、满电绿，两档也各按明暗配一份；读不到电量时画灰色问号。
+/// 返回 (RGBA 字节, 宽, 高) 交给 tauri::image::Image::new_owned。
+pub fn icon_rgba(percent: Option<u8>, light_taskbar: bool) -> (Vec<u8>, u32, u32) {
     use image::{Rgba, RgbaImage};
 
     const SIZE: u32 = 32;
-    let mut img = RgbaImage::new(SIZE, SIZE);
-    // 简易 3×5 点阵字库：数字 0-9 与 '?'，每列 3 位。
-    let glyphs: [[u8; 3]; 11] = [
-        [0b111, 0b101, 0b111], // 0
-        [0b010, 0b110, 0b010], // 1（简化）
-        [0b111, 0b011, 0b111], // 2
-        [0b111, 0b011, 0b111], // 3
-        [0b101, 0b111, 0b001], // 4
-        [0b111, 0b110, 0b111], // 5
-        [0b111, 0b110, 0b101], // 6
-        [0b111, 0b001, 0b001], // 7
-        [0b111, 0b111, 0b111], // 8
-        [0b111, 0b011, 0b111], // 9
-        [0b111, 0b010, 0b010], // ?
+    const PAD: u32 = 2;
+    /// 3×5 点阵：每行 3 位，bit2 是最左一列。
+    const GLYPHS: [[u8; 5]; 11] = [
+        [0b111, 0b101, 0b101, 0b101, 0b111], // 0
+        [0b010, 0b010, 0b010, 0b010, 0b010], // 1（只占中间一列，见 WIDTHS）
+        [0b111, 0b001, 0b111, 0b100, 0b111], // 2
+        [0b111, 0b001, 0b111, 0b001, 0b111], // 3
+        [0b101, 0b101, 0b111, 0b001, 0b001], // 4
+        [0b111, 0b100, 0b111, 0b001, 0b111], // 5
+        [0b111, 0b100, 0b111, 0b101, 0b111], // 6
+        [0b111, 0b001, 0b001, 0b001, 0b001], // 7
+        [0b111, 0b101, 0b111, 0b101, 0b111], // 8
+        [0b111, 0b101, 0b111, 0b001, 0b111], // 9
+        [0b111, 0b001, 0b011, 0b000, 0b010], // ?
     ];
+    /// 每个字形的列宽：'1' 收成一列，含 1 的数字（尤其 100）才能把字放大。
+    const WIDTHS: [u32; 11] = [3, 1, 3, 3, 3, 3, 3, 3, 3, 3, 3];
+
+    let mut img = RgbaImage::new(SIZE, SIZE);
+
+    let percent = percent.filter(|p| *p <= 100);
     let digits: Vec<usize> = match percent {
-        Some(p) if p <= 100 => p.to_string().bytes().map(|b| (b - b'0') as usize).collect(),
-        _ => vec![10], // ?
+        Some(p) => p.to_string().bytes().map(|b| (b - b'0') as usize).collect(),
+        None => vec![10], // ?
     };
-    let color: Rgba<u8> = match percent {
-        Some(p) if p <= 20 => Rgba([235, 64, 52, 255]), // 低电红
-        Some(p) if p >= 100 => Rgba([64, 170, 90, 255]), // 满电绿
-        Some(_) => Rgba([240, 240, 240, 255]), // 浅灰，深浅主题都能看清
-        None => Rgba([150, 150, 150, 255]),
+    let rgba = |on_light: [u8; 4], on_dark: [u8; 4]| Rgba(if light_taskbar { on_light } else { on_dark });
+    let color = match percent {
+        Some(p) if p <= 20 => rgba([199, 43, 35, 255], [255, 96, 88, 255]), // 低电红
+        Some(p) if p >= 100 => rgba([24, 110, 54, 255], [92, 208, 124, 255]), // 满电绿
+        Some(_) => rgba([32, 32, 32, 255], [238, 238, 238, 255]),           // 普通墨色
+        None => rgba([110, 110, 110, 255], [170, 170, 170, 255]),
     };
-    // 排版：一位数居中，两位数各 3 列 + 1 列间隔，整体按 4px 像素放大居中。
-    let unit = 4u32;
-    let cols = digits.len() * 3 + (digits.len().saturating_sub(1));
-    let total_w = cols as u32 * unit;
-    let x0 = (SIZE - total_w) / 2;
+
+    let cols = digits.iter().map(|&d| WIDTHS[d]).sum::<u32>() + digits.len() as u32 - 1;
+    // 字号同时受宽高限制，位数再多也不会溢出画布。
+    let unit = ((SIZE - PAD * 2) / cols).clamp(1, (SIZE - PAD * 2) / 5);
+    let x0 = (SIZE - cols * unit) / 2;
     let y0 = (SIZE - 5 * unit) / 2;
     let mut col = 0u32;
     for (di, &d) in digits.iter().enumerate() {
         if di > 0 {
             col += 1;
         }
-        for (cx, &bits) in glyphs[d].iter().enumerate() {
-            for cy in 0..5 {
-                if (bits >> (4 - cy)) & 1 == 1 {
-                    for px in 0..unit {
-                        for py in 0..unit {
-                            let x = x0 + (col + cx as u32) * unit + px;
-                            let y = y0 + cy as u32 * unit + py;
-                            if x < SIZE && y < SIZE {
-                                img.put_pixel(x, y, color);
-                            }
+        // 窄字形（'1' 只有一列）取点阵中间那一列。
+        let offset = (3 - WIDTHS[d]) / 2;
+        for (row, &bits) in GLYPHS[d].iter().enumerate() {
+            for cx in 0..WIDTHS[d] {
+                if bits & (0b100 >> (cx + offset)) == 0 {
+                    continue;
+                }
+                for px in 0..unit {
+                    for py in 0..unit {
+                        let x = x0 + (col + cx) * unit + px;
+                        let y = y0 + row as u32 * unit + py;
+                        if x < SIZE && y < SIZE {
+                            img.put_pixel(x, y, color);
                         }
                     }
                 }
             }
         }
-        col += 3;
+        col += WIDTHS[d];
     }
 
     (img.into_raw(), SIZE, SIZE)
@@ -251,5 +297,32 @@ mod tests {
             tooltip_text(&snapshot(BatteryState::NoBattery, vec![])),
             "设备未连接或不支持电量读取"
         );
+    }
+
+    fn first_ink(rgba: &[u8]) -> [u8; 3] {
+        let px = rgba.chunks_exact(4).find(|p| p[3] == 255).expect("图标上有字");
+        [px[0], px[1], px[2]]
+    }
+
+    #[test]
+    fn icon_draws_one_two_and_three_digits_without_overflow() {
+        for p in [None, Some(7), Some(55), Some(100), Some(255)] {
+            let (rgba, w, h) = icon_rgba(p, false);
+            assert_eq!(rgba.len(), (w * h * 4) as usize);
+            assert!(rgba.chunks_exact(4).any(|px| px[3] == 255), "{p:?} 没画出像素");
+        }
+    }
+
+    #[test]
+    fn ink_follows_taskbar_theme() {
+        let on_dark = first_ink(&icon_rgba(Some(55), false).0);
+        let on_light = first_ink(&icon_rgba(Some(55), true).0);
+        assert!(on_dark[0] > 200, "深色任务栏该用浅字");
+        assert!(on_light[0] < 80, "浅色任务栏该用深字");
+    }
+
+    #[test]
+    fn unknown_reading_is_drawn_as_question_mark() {
+        assert_eq!(icon_rgba(Some(255), false).0, icon_rgba(None, false).0);
     }
 }

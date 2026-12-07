@@ -16,6 +16,9 @@
   不占主线程、不依赖调用方套间。首屏刷一次、之后每 5 分钟一次。
 - **失败不当错误报给用户**：机器没蓝牙 / 设备休眠 / 不支持标准服务都是正常情况，图标降级为灰色问号，
   tooltip 说明原因；只有 WinRT 调用本身报错才写 `error.log`。
+- **图标墨色跟任务栏明暗走**：浅色任务栏用深字、深色任务栏用浅字（`SystemUsesLightTheme`，缺值退回
+  `AppsUseLightTheme`，都读不到按深色），否则白字贴在浅灰任务栏上看不清。设备把 0x2A19 报成 255 时当
+  「没读到」，不画成绿色满电。
 
 ## 实现
 
@@ -24,13 +27,21 @@
     逐台 `BluetoothLEDevice::FromIdAsync` 连 GATT → 找 Battery Service → 读 Battery Level 首字节。
     读不到的跳过（休眠 / 未连接 / 不支持标准服务都正常）。
   - `weakest()` / `tooltip_text()`：多设备取电量最低的那台显示（最该提醒充电）。
-  - `icon_rgba()`：32×32 RGBA，3×5 点阵画数字（≤20% 红、满电绿、其余浅灰，深浅主题都能看清），无电量画问号。
+  - `taskbar_is_light()`：读 `HKCU\…\Themes\Personalize` 的 `SystemUsesLightTheme`（DWORD）判断任务栏明暗，
+    缺这个值退回 `AppsUseLightTheme`，都读不到按深色处理。
+  - `icon_rgba(percent, light_taskbar)`：32×32 RGBA，3×5 点阵按行存字模，字号按位数自适应
+    （1 位一格 5px、2 位 4px；'1' 只占一列，所以 100% 也能用 3px 一格，都在画布内）；≤20% 红、满电绿、其余用墨色，
+    三档都按任务栏明暗各配一份深浅色；无电量画灰色问号。
   - `poll_command()`：给渲染层的 Tauri 命令 `ble_batteries`，返回 `BatterySnapshot`。
-- `apps/desktop/src-tauri/src/main.rs` —— `create_battery_tray()` 建独立托盘图标并起刷新线程；setup 里调用；命令注册进 `generate_handler!`。
+- `apps/desktop/src-tauri/src/main.rs` —— `create_battery_tray()` 建独立托盘图标并起刷新线程（首刷也在该线程）：
+  每 5 分钟重读电量，中间每分钟只读一次任务栏明暗，主题切换时按上次快照换色、不额外碰蓝牙；setup 里调用；
+  命令注册进 `generate_handler!`。
 - `apps/desktop/src-tauri/Cargo.toml` —— `windows` crate 加四个 feature。
 
 ## 验证
 
-读电量走真机：打开应用后托盘出现第二枚图标，显示 `78` 这类数字，悬停显示「WAVE 75 RGB-2 78%」。
+读电量走真机：打开应用后托盘出现第二枚图标（启动后一两秒从灰色问号变成数字），显示 `69` 这类两位数，
+浅色任务栏是深字、深色任务栏是浅字；悬停显示「WAVE 75 RGB-2 69%」。本机实测能同时读到
+`WAVE 75 RGB-2` 与 `Free3-P`，取电量较低的那台显示。
 没有 BLE 设备时图标是灰色问号、tooltip 是「未检测到蓝牙设备」，不报错、不写 `error.log`。
-纯逻辑（`weakest` / `tooltip_text` / 点阵字形）由 rust 单测覆盖，不需要真机。
+纯逻辑（`weakest` / `tooltip_text` / 点阵字形与明暗配色 / 1~3 位排版）由 rust 单测覆盖，不需要真机。
