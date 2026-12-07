@@ -48,15 +48,19 @@ import {
 } from '@workbench/net-meter'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 
-/** 鼠标移开多久之后收起（贴边的球回竖条、浮着的球回整颗球） */
-const COLLAPSE_DELAY_MS = 1500
+/**
+ * 卡片淡出时长：窗口还是卡片那一档时先让面板淡出，动画走完再叫 Rust 缩窗口 ——
+ * 否则缩窗口会把面板直接切掉，动画根本看不见。与下面 `.ranks-leave-active` 的 0.15s 对齐。
+ */
+const PANEL_ANIM_MS = 150
 /**
  * 刚展开这一小段里收到的 mouseleave 不作数。
  *
- * 展开是「窗口长大 + 往屏内挪」同时发生的：窗口刚挪完，指针可能正好落在球外面，
- * 于是立刻收到一个 mouseleave —— 不设这条就会「展开→收回→再展开」来回抖。
+ * 展开是「窗口长大 + 往屏内挪」同时发生的：卡片铺不下时球会跟着上移，指针可能正好
+ * 被甩到窗外，于是立刻收到一个 mouseleave —— 不设这条就会「展开→收回→再展开」来回抖。
+ * 只挡刚展开这一小段，正常移开立刻就开始淡出，不额外等。
  */
-const OPEN_GUARD_MS = 600
+const OPEN_GUARD_MS = 120
 
 /**
  * 形状与位置都以 Rust 那边为准，而它是异步取回来的。
@@ -71,6 +75,11 @@ const side = ref<BallSide | null>(null)
 const open = ref(false)
 /** 悬停展开的排行卡片（Rust 已经把窗口摆成卡片那一档） */
 const card = ref(false)
+/**
+ * 卡片正在收起：面板已经撤下、窗口还是卡片那一档，等缩窗回包把 `card` 落成 false 才复位。
+ * 中间别把面板画回来 —— `v-if="card && !panelOut"` 里 `card` 要到回包才变。
+ */
+const panelOut = ref(false)
 /** 卡片里球靠哪一侧：另一边是排行 */
 const anchor = ref<BallAnchor>('left')
 /**
@@ -100,7 +109,15 @@ let lastAt = 0
 let previousProcesses: ProcessCounters[] | null = null
 let processAt = 0
 let sampleTimer = 0
-let collapseTimer = 0
+/**
+ * 收起计时器只有一条用途：刚展开时的误 mouseleave 稍后复查。正常移开不走它，
+ * 而是直接开始淡出、动画结束再缩窗口 —— 收起不再有 1.5 秒的静止等待。
+ */
+let openGuardTimer = 0
+/** 淡出兜底计时器：after-leave 没来时到点也要缩窗 */
+let panelTimer = 0
+/** 淡出结束后要收回的目标形态（startCollapse 时算好，after-leave 用） */
+let pendingCollapse: BallPresent | null = null
 let openedAt = 0
 /**
  * 上一次真的推给 Rust 的形态。
@@ -201,6 +218,9 @@ async function applyPresent(next: BallPresent): Promise<void> {
     return
   requested = next
   const result = await window.workbench.ballPresent(next)
+  // 等待期间又有新意图（例如淡出时指针又移回球上）：丢弃过期回包，别拿旧状态盖新的
+  if (next !== requested)
+    return
   if (!result.ok || !result.data) {
     // 没推成：把意图放开，下次进出还能再试一遍（不放开就再也不推了）
     requested = null
@@ -215,12 +235,19 @@ async function applyPresent(next: BallPresent): Promise<void> {
   requested = result.data.card ? 'card' : result.data.open ? 'open' : 'tucked'
   if (result.data.open)
     openedAt = Date.now()
+  // 缩窗回包落定：卡片真的关了，面板复位，下次 hover 重新淡入
+  if (!result.data.card)
+    panelOut.value = false
 }
 
 function onEnter(): void {
   if (dragging.value)
     return
-  window.clearTimeout(collapseTimer)
+  window.clearTimeout(openGuardTimer)
+  window.clearTimeout(panelTimer)
+  // 淡出到一半又移回来：撤销收起（窗口自始至终还是卡片那一档）
+  panelOut.value = false
+  pendingCollapse = null
   void applyPresent('card')
 }
 
@@ -228,17 +255,49 @@ function onLeave(): void {
   // 拖着的时候指针从窗口上滑出去（贴边被夹住那一档）不算「移开」
   if (dragging.value)
     return
-  window.clearTimeout(collapseTimer)
-  const sinceOpen = Date.now() - openedAt
-  const delay = sinceOpen < OPEN_GUARD_MS
-    ? OPEN_GUARD_MS - sinceOpen + COLLAPSE_DELAY_MS
-    : COLLAPSE_DELAY_MS
-  // 贴边的回竖条；浮着的**不收**，只回整颗球（收起是「贴边」的形态，
+  window.clearTimeout(openGuardTimer)
+  window.clearTimeout(panelTimer)
+  // 贴边回竖条；浮着的**不收**，只回整颗球（收起是「贴边」的形态，
   // 屏幕中间摆着的一条 6×48 竖条既不像东西、也没地方可贴；Rust 那边也拦一道）。
-  // 目标形态等计时器真的到点再读 `side`：万一这 1.5 秒里松手落定改过贴边状态，别拿旧值去推。
-  collapseTimer = window.setTimeout(() => {
-    void applyPresent(side.value ? 'tucked' : 'open')
-  }, delay)
+  const target: BallPresent = side.value ? 'tucked' : 'open'
+  if (!card.value) {
+    void applyPresent(target)
+    return
+  }
+  // 刚展开、窗口还在往屏内挪：这一帧的 mouseleave 可能是被挪出去的，稍后复查，
+  // 期间指针回来（onEnter）就撤销。只挡这一小段，正常移开立刻开始淡出。
+  const sinceOpen = Date.now() - openedAt
+  if (sinceOpen < OPEN_GUARD_MS) {
+    openGuardTimer = window.setTimeout(() => {
+      if (card.value)
+        startCollapse(target)
+    }, OPEN_GUARD_MS - sinceOpen)
+    return
+  }
+  startCollapse(target)
+}
+
+/** 开始收起：面板先淡出，走完再缩窗口（窗口在动画期间保持卡片那一档，否则动画会被切掉） */
+function startCollapse(target: BallPresent): void {
+  pendingCollapse = target
+  panelOut.value = true
+  // 兜底：after-leave 没来（浏览器节流等）也要收窗，不能停在卡片那一档
+  panelTimer = window.setTimeout(finishCollapse, PANEL_ANIM_MS + 60)
+}
+
+/** 面板淡出结束：通知 Rust 缩窗；panelOut 留到回包把 card 落成 false 才复位 */
+function onPanelLeft(): void {
+  window.clearTimeout(panelTimer)
+  finishCollapse()
+}
+
+function finishCollapse(): void {
+  if (!panelOut.value)
+    return
+  const target = pendingCollapse
+  pendingCollapse = null
+  if (target)
+    void applyPresent(target)
 }
 
 /**
@@ -251,7 +310,10 @@ function onLeave(): void {
 async function onPointerDown(event: PointerEvent): Promise<void> {
   if (event.button !== 0 || dragging.value)
     return
-  window.clearTimeout(collapseTimer)
+  window.clearTimeout(openGuardTimer)
+  window.clearTimeout(panelTimer)
+  panelOut.value = false
+  pendingCollapse = null
   dragging.value = true
   try {
     const result = await window.workbench.ballDrag()
@@ -309,7 +371,8 @@ function onResize(): void {
 
 onBeforeUnmount(() => {
   window.clearInterval(sampleTimer)
-  window.clearTimeout(collapseTimer)
+  window.clearTimeout(openGuardTimer)
+  window.clearTimeout(panelTimer)
   window.removeEventListener('resize', onResize)
 })
 </script>
@@ -367,57 +430,62 @@ onBeforeUnmount(() => {
       </template>
     </div>
 
-    <!-- 卡片：程序排行（上行 / 下行两个页签，各排各的） -->
-    <section v-if="card" class="ranks">
-      <header class="ranks__head">
-        <span class="ranks__title">程序排行</span>
-        <div class="ranks__tabs" role="tablist" aria-label="排行方向">
-          <button
-            v-for="tab in rankTabs"
-            :key="tab.key"
-            type="button"
-            role="tab"
-            class="ranks__tab"
-            :class="{ 'is-active': rankTab === tab.key }"
-            :aria-selected="rankTab === tab.key"
-            @click="rankTab = tab.key"
-          >
-            {{ tab.label }}
-          </button>
+    <!--
+      卡片：程序排行（上行 / 下行两个页签，各排各的）。
+      `panelOut` 时窗口还没缩（球不挪窝），只是面板先撤掉，淡出走完才收窗。
+    -->
+    <Transition name="ranks" @after-leave="onPanelLeft">
+      <section v-if="card && !panelOut" class="ranks">
+        <header class="ranks__head">
+          <span class="ranks__title">程序排行</span>
+          <div class="ranks__tabs" role="tablist" aria-label="排行方向">
+            <button
+              v-for="tab in rankTabs"
+              :key="tab.key"
+              type="button"
+              role="tab"
+              class="ranks__tab"
+              :class="{ 'is-active': rankTab === tab.key }"
+              :aria-selected="rankTab === tab.key"
+              @click="rankTab = tab.key"
+            >
+              {{ tab.label }}
+            </button>
+          </div>
+        </header>
+
+        <div v-if="usageState === 'need-privilege'" class="ranks__notice">
+          <strong>没有采集权限</strong>
+          <span>Workbench 需要以管理员身份运行</span>
         </div>
-      </header>
 
-      <div v-if="usageState === 'need-privilege'" class="ranks__notice">
-        <strong>没有采集权限</strong>
-        <span>Workbench 需要以管理员身份运行</span>
-      </div>
+        <div v-else-if="usageState === 'failed'" class="ranks__notice">
+          <strong>采样没起来</strong>
+          <span>稍后再看，或查 error.log</span>
+        </div>
 
-      <div v-else-if="usageState === 'failed'" class="ranks__notice">
-        <strong>采样没起来</strong>
-        <span>稍后再看，或查 error.log</span>
-      </div>
+        <div v-else-if="!rankRows.length" class="ranks__empty">
+          <svg class="ranks__glyph" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 15c4 0 4-6 8-6s4 6 8 6" />
+            <path d="M3 19c4 0 4-4 8-4s4 4 8 4" />
+          </svg>
+          <span>{{ emptyText }}</span>
+        </div>
 
-      <div v-else-if="!rankRows.length" class="ranks__empty">
-        <svg class="ranks__glyph" viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M3 15c4 0 4-6 8-6s4 6 8 6" />
-          <path d="M3 19c4 0 4-4 8-4s4 4 8 4" />
-        </svg>
-        <span>{{ emptyText }}</span>
-      </div>
-
-      <ol v-else class="ranks__list">
-        <li v-for="(row, index) in rankRows" :key="row.name" class="rank">
-          <span class="rank__no">{{ index + 1 }}</span>
-          <span class="rank__name" :title="row.name || '未知程序'">{{ row.name || '未知程序' }}</span>
-          <span
-            class="rank__value"
-            :class="rankTab === 'down' ? 'rank__value--down' : 'rank__value--up'"
-          >
-            {{ speedLabel(rankTab === 'down' ? row.down : row.up) }}
-          </span>
-        </li>
-      </ol>
-    </section>
+        <ol v-else class="ranks__list">
+          <li v-for="(row, index) in rankRows" :key="row.name" class="rank">
+            <span class="rank__no">{{ index + 1 }}</span>
+            <span class="rank__name" :title="row.name || '未知程序'">{{ row.name || '未知程序' }}</span>
+            <span
+              class="rank__value"
+              :class="rankTab === 'down' ? 'rank__value--down' : 'rank__value--up'"
+            >
+              {{ speedLabel(rankTab === 'down' ? row.down : row.up) }}
+            </span>
+          </li>
+        </ol>
+      </section>
+    </Transition>
   </div>
 </template>
 
@@ -425,7 +493,6 @@ onBeforeUnmount(() => {
 /* 窗口本身就是视口：底必须真透明（窗口是 transparent 的，压一层底色就把桌面挡掉了） */
 .shell {
   position: relative;
-  display: flex;
   box-sizing: border-box;
   width: 100%;
   height: 100%;
@@ -435,44 +502,38 @@ onBeforeUnmount(() => {
   user-select: none;
 }
 
-/* 收起 / 展开：窗口就是球本身，居中放 */
-.shell--tucked,
-.shell--open {
+/*
+  球与卡片是**两层各自绝对定位**的块，谁也不撑外层容器的高度：
+  窗口尺寸恒等于可见形状（见 float-ball.md），球 / 卡片各自按档位摆进窗口，
+  面板淡出时从 DOM 撤下也不会让球挪一下。
+*/
+.ball {
+  position: absolute;
+  /* 收起 / 展开就是整扇窗：球填满窗口（6×48 竖条 / 76×76 整球） */
+  inset: 0;
+  display: flex;
+  box-sizing: border-box;
   align-items: center;
   justify-content: center;
 }
 
 /*
-  卡片：窗口是「球 + 缝隙 + 卡片」的并集，球在上一角、卡片在下面。
-  **两块不许叠在一起**：卡片只画在自己的那一格里，球底下不是卡片底。
-  窗口多出来的透明区域只有球方框的四角与中间那 8px 缝，量很小（同球本身的圆角处理）。
+  卡片那一档：窗口是 232×300，球固定在上面那一角 76×76，卡片从球下面 8px 开始铺满余下。
+  两层不重叠，各自定位 —— 面板进出场动画只动卡片这层，球纹丝不动。
 */
-.shell--card {
-  flex-direction: column;
-  align-items: stretch;
-  justify-content: flex-start;
-  gap: 8px;
-}
-
-.ball {
-  position: relative;
-  display: flex;
-  box-sizing: border-box;
-  width: 100%;
-  height: 100%;
-  align-items: center;
-  justify-content: center;
-}
-
 .shell--card .ball {
+  top: 0;
+  right: auto;
+  bottom: auto;
+  left: 0;
   width: 76px;
   height: 76px;
-  flex: none;
   border-radius: 50%;
 }
 
 .shell--card.shell--anchor-right .ball {
-  align-self: flex-end;
+  left: auto;
+  right: 0;
 }
 
 /*
@@ -646,9 +707,13 @@ onBeforeUnmount(() => {
 /* ---------- 卡片：程序排行 ---------- */
 
 .ranks {
+  /* 绝对定位在球下方 8px：两层互不撑开，面板进出场只动这一层 */
+  position: absolute;
+  top: 84px;
+  right: 0;
+  bottom: 0;
+  left: 0;
   display: flex;
-  flex: 1;
-  min-height: 0;
   flex-direction: column;
   box-sizing: border-box;
   padding: 12px;
@@ -659,6 +724,32 @@ onBeforeUnmount(() => {
   border: 1px solid rgb(255 255 255 / 6%);
   /* 投影一定画到窗口外（会被切掉），只留内侧高光 —— 同球的处理 */
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 8%);
+}
+
+/*
+  出入场：淡入 + 从下方轻微滑入。窗口在动画期间保持卡片那一档，
+  淡出走完（after-leave）才收窗 —— 否则缩窗会把面板直接切掉，动画看不见。
+*/
+.ranks.ranks-enter-active {
+  transition: opacity 0.18s var(--ease-out), transform 0.18s var(--ease-out);
+}
+
+.ranks.ranks-leave-active {
+  transition: opacity 0.15s var(--ease-out), transform 0.15s var(--ease-out);
+}
+
+.ranks.ranks-enter-from,
+.ranks.ranks-leave-to {
+  opacity: 0;
+  transform: translateY(6px);
+}
+
+/* reduced-motion 兜底：这个入口只引 tokens.css，自己的动画要自己关 */
+@media (prefers-reduced-motion: reduce) {
+  .ranks.ranks-enter-active,
+  .ranks.ranks-leave-active {
+    transition: none;
+  }
 }
 
 .ranks__head {
