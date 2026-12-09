@@ -38,7 +38,6 @@ import { markdownWindowApi } from './markdown-window'
 import * as note from './note'
 import * as orphan from './orphan'
 import * as piSkill from './pi-skill'
-import { proxyApi } from './proxy'
 import * as session from './session'
 import * as skill from './skill'
 import * as state from './state'
@@ -280,7 +279,6 @@ const domainsApi = {
 
 const implementedApi = {
   ...gatewayApi,
-  ...proxyApi,
   ...syncApi,
   ...projectApi,
   ...domainsApi,

@@ -47,7 +47,6 @@ describe('导航栏显示哪几页', () => {
       'styles',
       'etf',
       'env',
-      'proxy',
     ])
   })
 
@@ -67,7 +66,6 @@ describe('导航栏显示哪几页', () => {
       'styles',
       'etf',
       'env',
-      'proxy',
     ])
     expect(visibleViews(sanitizeHiddenViews([...VIEW_IDS]))).toEqual(['home'])
   })
@@ -102,7 +100,6 @@ describe('导航栏的顺序', () => {
       'styles',
       'etf',
       'env',
-      'proxy',
     ])
   })
 
@@ -124,7 +121,6 @@ describe('导航栏的顺序', () => {
       'styles',
       'etf',
       'env',
-      'proxy',
     ])
     expect(orderedViews(['work', 'skills', 'vault', 'styles', 'projects'], order)).toEqual([
       'home',
@@ -137,7 +133,6 @@ describe('导航栏的顺序', () => {
       'video',
       'etf',
       'env',
-      'proxy',
     ])
     // 不带顺序参数时就是老行为：按 VIEW_IDS 的默认顺序
     expect(orderedViews(['home', 'work'])).toEqual([
@@ -154,7 +149,6 @@ describe('导航栏的顺序', () => {
       'styles',
       'etf',
       'env',
-      'proxy',
     ])
   })
 

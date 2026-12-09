@@ -113,12 +113,6 @@ export interface PortCheckResult {
   processName?: string | null
 }
 
-export interface PresetView {
-  name: string
-  label: string
-  baseUrl: string
-}
-
 export interface ProjectGitPull {
   branch: string
   received: boolean

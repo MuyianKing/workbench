@@ -24,7 +24,6 @@ Workbench 的文档按「通用 / 模块」分层：
 | 知识库（kb） | [kb.md](modules/kb.md) |
 | AI 助手（ai） | [ai.md](modules/ai.md) |
 | TBuddy（网关：CodeBuddy 反代） | [gateway.md](modules/gateway.md) |
-| 通用网关（OpenAI 兼容上游反代） | [generic-gateway.md](modules/generic-gateway.md) |
 | 密码保险库 | [vault.md](modules/vault.md) |
 | 邮箱（IMAP 收发） | [mail.md](modules/mail.md) |
 | 禅道（浏览器打开站点 + 后台检查与通知） | [zentao.md](modules/zentao.md) |

@@ -96,9 +96,6 @@ pub const GATEWAY_MODELS_FILE: &str = "models.json";
 pub const GATEWAY_ACTIVITY_FILE: &str = "activity.jsonl";
 /// 福利自动跑的开关与「每个号今天跑过没有」（见 `wb_gateway::PerksAuto`）
 pub const GATEWAY_PERKS_FILE: &str = "perks-auto.json";
-/// 通用网关（DeepSeek / OpenCode Zen 等 OpenAI 兼容上游）的目录名。
-/// 与 TBuddy 网关各占一个根：端口、密钥、服务清单互不干扰。
-const PROXY_DIR: &str = "wb-proxy";
 
 /// 老版本直接写在用户数据根目录下的那批文件：搬家清单（见 `relocate_root_files_in`）
 const ROOT_FILES: &[&str] = &[
@@ -242,16 +239,6 @@ pub fn gateway_activity_file() -> PathBuf {
 /// 福利自动跑的开关与每号上次跑的日期（见 `wb_gateway`）。
 pub fn gateway_perks_file() -> PathBuf {
     gateway_dir().join(GATEWAY_PERKS_FILE)
-}
-
-/// 通用网关的根目录（`data/wb-proxy`）。
-pub fn proxy_dir() -> PathBuf {
-    data_dir().join(PROXY_DIR)
-}
-
-/// 通用网关的端口 / 密钥 / 自启配置（见 `generic_gateway`）。
-pub fn proxy_settings_file() -> PathBuf {
-    proxy_dir().join("settings.json")
 }
 
 /// 一次性的本地搬家，启动时跑一次（commands.rs 的 `load_all`，必须早于任何 store 载入）：

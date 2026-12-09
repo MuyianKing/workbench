@@ -28,7 +28,6 @@ export * from './api'
 export type { AiRuntimeStatus, AsrConfigState, DeviceClaimState, DeviceShardsDeleted, EnvRuntime, EnvService, EnvSnapshot, NoteRepoStateWire, NrmRegistry, NrmStatus, NvmStatus, PortCheckResult, ProjectGitPull, TokenDevice } from './contract.generated'
 export * from './etf'
 export * from './gateway'
-export * from './proxy'
 export * from './settings'
 export type {
   AiNewsArticle,

@@ -27,11 +27,7 @@ apps/desktop/            桌面应用（自包含：渲染层 + Rust + 随包资
   src/md_window.rs       资源管理器「打开方式」的独立 Markdown 编辑窗口（会话 / 关闭握手）—— 注解见 modules/notes.md
   src/sync.rs            同步与 git 管道（各域分片的推 / 读）—— 注解见 modules/sync-and-auth.md
   src/sync_images.rs     笔记图片仓库的上传 / 列清单 / 删图 —— 注解见 modules/notes.md
-  src/relay_core.rs      两套网关共用的配置 / 密钥 / 启停 / 状态形状（注解见 modules/gateway.md）
-  src/generic_provider.rs    通用网关的服务配置 / 预设 / 模型目录 —— 注解见 modules/generic-gateway.md
-  src/generic_relay.rs       通用网关的上游转发（两根线程 + SSE + 停滞看门狗）
-  src/generic_router.rs      通用网关的路由表（/<name>/v1/... 前缀分流）
-  src/generic_gateway.rs     通用网关的状态、生命周期与 Tauri 命令
+  src/relay_core.rs      网关的配置 / 密钥 / 启停 / 状态形状（注解见 modules/gateway.md）
   src/repo_git.rs        Git 页的只读仓库读取（仓库 / 分支清单 / 提交 / 目录树 / 文件历史 / 差异 / 补丁）
                          —— 注解见 modules/git-client.md
   src/design.rs          设计规范落盘 —— 注解见 modules/styles.md
