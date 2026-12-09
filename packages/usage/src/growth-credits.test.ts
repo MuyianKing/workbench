@@ -1,6 +1,6 @@
 import type { GrowthCreditGrant } from './growth-credits'
 import { describe, expect, it } from 'vitest'
-import { dailyCreditSeries, dailyGrowthCredits } from './growth-credits'
+import { dailyCreditSeries, dailyGrowthCredits, todayGrantedCredits } from './growth-credits'
 
 /** 2026-10-29 10:00 UTC+8 的 Unix 秒 */
 const NOW = Date.UTC(2026, 9, 29, 2) / 1000
@@ -117,5 +117,30 @@ describe('dailyCreditSeries', () => {
       { date: '2026-10-29', credit: Number.NaN },
     ], 30, NOW)
     expect(days.at(-1)).toEqual({ date: '2026-10-29', credit: 0, active: false })
+  })
+})
+
+describe('todayGrantedCredits', () => {
+  it('只加今天发放的正数积分，跨日的与负分都不算', () => {
+    const sources = [{
+      grants: [
+        grant({ createdAt: Date.UTC(2026, 9, 29, 1) / 1000, credit: 100 }), // 今天 09:00
+        grant({ createdAt: NOW, credit: 50 }),
+        grant({ createdAt: Date.UTC(2026, 9, 29, 16, 30) / 1000, credit: 20 }), // 昨天 00:30
+        grant({ createdAt: NOW, credit: -5 }),
+        grant({ createdAt: 0, credit: 999 }),
+      ],
+    }]
+    expect(todayGrantedCredits(sources, NOW)).toBe(150)
+  })
+
+  it('多个账号一起加，空流水给 0', () => {
+    const sources = [
+      { grants: [grant({ credit: 30 })] },
+      { grants: [grant({ credit: 70 })] },
+      { grants: [] },
+    ]
+    expect(todayGrantedCredits(sources, NOW)).toBe(100)
+    expect(todayGrantedCredits([], NOW)).toBe(0)
   })
 })

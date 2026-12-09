@@ -134,6 +134,33 @@ export function dailyCreditSeries(
 }
 
 /**
+ * 今天（UTC+8 自然日）发放的积分总额。
+ *
+ * 「今日额度」卡的分母：今日剩余 + 今日已用 = 今日发放总额（今日剩余 = 发放 − 已用）。
+ * 这是**今天**维度的账，与全部合计（末列「积分剩余 / 总额」）分开 —— 后者另有一张卡。
+ * 只认有效发放时刻与正数 credit；跨过午夜按当前时钟重算。
+ */
+export function todayGrantedCredits(
+  sources: ReadonlyArray<{ grants: ReadonlyArray<{ createdAt: number, credit: number }> }>,
+  now: number = Date.now() / 1000,
+): number {
+  const today = utc8DayKey(now)
+  let total = 0
+  for (const source of sources) {
+    for (const grant of source.grants) {
+      if (!Number.isFinite(grant.createdAt) || grant.createdAt <= 0)
+        continue
+      if (utc8DayKey(grant.createdAt) !== today)
+        continue
+      if (!Number.isFinite(grant.credit) || grant.credit <= 0)
+        continue
+      total += grant.credit
+    }
+  }
+  return total
+}
+
+/**
  * 把当前范围内的积分发放按发放日相加，铺成最近 `days` 天的连续序列（旧→新）。
  *
  * - `now` 是当前时刻（Unix 秒），默认取本机时钟；窗口的最后一天是它按 UTC+8 的那一天；
