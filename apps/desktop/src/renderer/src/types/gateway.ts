@@ -220,6 +220,8 @@ export interface GatewayUsageRow {
   completionTokens: number
   totalTokens: number
   cachedTokens: number
+  /** 首帧延迟（毫秒）：上游第一个有效 data 帧到达的时刻；老流水按首字回落 */
+  firstMs: number
   ttftMs: number
   durationMs: number
   ok: boolean

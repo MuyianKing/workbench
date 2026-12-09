@@ -56,7 +56,7 @@ function nameOf(uid: string): string {
   return names.value[uid] ?? uid.slice(0, 8)
 }
 
-/** 毫秒 → 秒。两列（耗时 / 首字）同一套写法，竖着扫才对得齐 */
+/** 毫秒 → 秒。三列（耗时 / 首帧 / 首字）同一套写法，竖着扫才对得齐 */
 function secs(ms: number): string {
   return `${(ms / 1000).toFixed(2)} s`
 }
@@ -172,9 +172,14 @@ onMounted(load)
           <span class="req__mono">{{ secs(row.durationMs) }}</span>
         </template>
       </el-table-column>
+      <el-table-column label="首帧" align="center">
+        <template #default="{ row }">
+          <span class="req__mono" title="上游开始回话的时刻">{{ secs(row.firstMs) }}</span>
+        </template>
+      </el-table-column>
       <el-table-column label="首字" align="center">
         <template #default="{ row }">
-          <span class="req__mono">{{ secs(row.ttftMs) }}</span>
+          <span class="req__mono" title="第一个正文 token 的时刻">{{ secs(row.ttftMs) }}</span>
         </template>
       </el-table-column>
       <el-table-column label="速度" align="center">

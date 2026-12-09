@@ -7,7 +7,10 @@
 //!
 //! 通道消息是**字节**不是帧 —— 切帧是 [`crate::wb_sse`] 的事，两层各管一段。
 
-use std::sync::mpsc::{channel, Receiver};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
+use std::sync::Arc;
+use std::time::Duration;
 
 use crate::http;
 use crate::wb_account::Account;
@@ -40,6 +43,10 @@ const CHAT_PATH: &str = "/v2/chat/completions";
 /// 发起调用，立刻返回句柄。真正的网络动作在后台线程里。
 pub fn spawn(call: ChatCall) -> StreamHandle {
     let (sender, receiver) = channel();
+    // 调用方判定「流里太久没内容」时置位：回调里检查它并返回 false，
+    // WinHTTP 的读取循环就此停下（见 http::Sink::feed），不会一直占着连接。
+    let stopped = Arc::new(AtomicBool::new(false));
+    let stopped_in_thread = Arc::clone(&stopped);
 
     let spawned = std::thread::Builder::new()
         .name("wb-chat-upstream".into())
@@ -74,6 +81,9 @@ pub fn spawn(call: ChatCall) -> StreamHandle {
                     let _ = head_sender.send(UpstreamEvent::Head(status));
                 },
                 &mut |chunk| {
+                    if stopped_in_thread.load(Ordering::Relaxed) {
+                        return false;
+                    }
                     chunk_sender
                         .send(UpstreamEvent::Chunk(chunk.to_vec()))
                         .is_ok()
@@ -92,18 +102,27 @@ pub fn spawn(call: ChatCall) -> StreamHandle {
         let _ = fallback_sender.send(UpstreamEvent::Failed(format!(
             "上游调用线程起不来: {err}"
         )));
-        return StreamHandle { receiver: fallback };
+        return StreamHandle {
+            receiver: fallback,
+            stopped: Arc::new(AtomicBool::new(false)),
+        };
     }
 
-    StreamHandle { receiver }
+    StreamHandle { receiver, stopped }
 }
 
 /// 通道这一侧的读句柄。
 pub struct StreamHandle {
     receiver: Receiver<UpstreamEvent>,
+    stopped: Arc<AtomicBool>,
 }
 
 impl StreamHandle {
+    /// 置位中止标志：后台线程在下一个 byte 回调里停读。
+    pub fn stop(&self) {
+        self.stopped.store(true, Ordering::Relaxed);
+    }
+
     /// 等到状态码。**这是唯一一次阻塞等待**，之后都是按到达顺序取。
     ///
     /// 通道提前断开（线程死掉）算失败。
@@ -130,6 +149,18 @@ impl StreamHandle {
             Ok(UpstreamEvent::Failed(_)) => None,
             Ok(event) => Some(event),
             Err(_) => None,
+        }
+    }
+
+    /// 带上限地取下一个事件。超时返回 `Elapsed` —— 调用方据此判定「流停滞」，
+    /// 自己决定中止与记账；连接正常结束仍返回 `None`。
+    pub fn next_timeout(&mut self, timeout: Duration) -> Result<Option<UpstreamEvent>, RecvTimeoutError> {
+        match self.receiver.recv_timeout(timeout) {
+            Ok(UpstreamEvent::End) => Ok(None),
+            Ok(UpstreamEvent::Failed(_)) => Ok(None),
+            Ok(event) => Ok(Some(event)),
+            Err(RecvTimeoutError::Timeout) => Err(RecvTimeoutError::Timeout),
+            Err(RecvTimeoutError::Disconnected) => Ok(None),
         }
     }
 }

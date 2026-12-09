@@ -31,6 +31,10 @@ pub struct UsageRow {
     pub total_tokens: i64,
     /// 命中前缀缓存的输入 token
     pub cached_tokens: i64,
+    /// 首帧延迟（毫秒）：上游第一个有效 `data:` 帧到达的时刻。
+    /// 老流水没记过这一项，读出来按首字回落
+    #[serde(default)]
+    pub first_ms: i64,
     /// 首字延迟（毫秒）。非流式时等于总耗时
     pub ttft_ms: i64,
     /// 整段耗时（毫秒）
@@ -331,6 +335,7 @@ mod tests {
             completion_tokens: completion,
             total_tokens: prompt + completion,
             cached_tokens: cached,
+            first_ms: 80,
             ttft_ms: 100,
             duration_ms: 1000,
             ok: true,

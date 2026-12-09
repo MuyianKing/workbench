@@ -8,7 +8,7 @@
 //! 不是额度问题的错误不换号，原样翻给调用方。续期失败也会跳到下一个号，
 //! 一个坏号不该把整池拖住。
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value};
 
@@ -25,6 +25,14 @@ use crate::wb_usage::{self, UsageRow};
 /// 只多试一个：限流要是整站的，把整池跑一遍只会让客户端白等 ——
 /// 实测一次 429 往返要 2–7 秒，四个号全试最坏多等十几秒。
 const THROTTLE_RETRIES: u8 = 1;
+
+/// 流式停滞上限：两个有效 `data:` 帧之间超过这么久就主动收尾。
+///
+/// 保活帧（`data: : ping` / `: heartbeat`）在 `Decoder` 里就被丢掉，不产生负载，
+/// 所以「连接还在、心跳还在来、正文早停」不会被误判为活跃 —— 这正是要治的场景。
+/// 只从**首字出现后**开始计时：首字之前的上游排队 / 模型思考可能 legitimately 很久，
+/// 那一段交给 WinHTTP 的 300s 读超时兜底，别在这里误杀慢首帧。
+const STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// 处理 `POST /v1/chat/completions`（以及 `/v1/completions` —— 上游只有 chat，
 /// 老式 completions 也按 chat 语义走）。
@@ -307,10 +315,13 @@ fn effort_of(body: &Value) -> String {
         .collect()
 }
 
-/// 从流里捡 token 数与首字时刻。
+/// 从流里捡 token 数、首帧与首字时刻。
 struct Capture {
     started: Instant,
+    /// 第一个有效 `data:` 帧到达的时刻（上游开始回话），与 ttft 分开记
     first_ms: Option<i64>,
+    /// 第一个有正文的帧到达的时刻（首字）
+    ttft_ms: Option<i64>,
     prompt: i64,
     completion: i64,
     total: i64,
@@ -325,6 +336,7 @@ impl Capture {
         Self {
             started: Instant::now(),
             first_ms: None,
+            ttft_ms: None,
             prompt: 0,
             completion: 0,
             total: 0,
@@ -334,9 +346,16 @@ impl Capture {
         }
     }
 
-    fn see(&mut self, chunk: &Value) {
-        if self.first_ms.is_none() && has_content(chunk) {
+    /// 第一个有效 data 帧（上游开始回话）记一次，后面不重复。
+    fn see_frame(&mut self) {
+        if self.first_ms.is_none() {
             self.first_ms = Some(self.started.elapsed().as_millis() as i64);
+        }
+    }
+
+    fn see(&mut self, chunk: &Value) {
+        if self.ttft_ms.is_none() && has_content(chunk) {
+            self.ttft_ms = Some(self.started.elapsed().as_millis() as i64);
         }
         if let Some(usage) = chunk.get("usage").filter(|value| !value.is_null()) {
             let numbers = wb_usage::parse_usage(usage);
@@ -383,7 +402,9 @@ fn record(meta: &UsageMeta, capture: &Capture, ok: bool, error: &str) {
         completion_tokens: capture.completion,
         total_tokens: capture.total,
         cached_tokens: capture.cached,
-        ttft_ms: capture.first_ms.unwrap_or(duration),
+        // 首帧：老流水没记过这一项，按首字回落（最早只到首字那帧；没有就按总耗时）
+        first_ms: capture.first_ms.or(capture.ttft_ms).unwrap_or(duration),
+        ttft_ms: capture.ttft_ms.unwrap_or(duration),
         duration_ms: duration,
         ok,
         error: error.to_string(),
@@ -410,12 +431,56 @@ fn stream_response(mut handle: wb_api_chat::StreamHandle, meta: UsageMeta) -> Re
         let mut capture = Capture::new();
         let mut emitted = false;
         let mut failure: Option<String> = None;
+        // 最近一个有效 `data:` 帧的时刻。心跳（`:` 注释 / `data: : ping`）在
+        // Decoder 里被丢掉、不产生 payload，所以不会更新它 —— 这正是停滞判据的关键。
+        let mut last_frame = Instant::now();
 
-        while let Some(event) = handle.next() {
+        loop {
+            // 首字之前不启用停滞计时：上游排队 / 模型思考可能 legitimately 很久，
+            // 那一段交给 WinHTTP 的 300s 读超时。首字出现后才开始数 120s。
+            // 而且每次都从「上一个有效帧」重算剩余时间 —— 心跳虽然会唤醒 recv，
+            // 但不会重置 `last_frame`，所以攒够 120s 无正文照样触发。
+            let event: Option<UpstreamEvent> = if capture.ttft_ms.is_some() {
+                let remaining = STREAM_IDLE_TIMEOUT.checked_sub(last_frame.elapsed());
+                match remaining {
+                    None => None, // 已经超时，下面的 idle 检查会收尾
+                    Some(wait) => handle.next_timeout(wait).unwrap_or_default(),
+                }
+            } else {
+                // 首字之前：阻塞等下一个事件，不启用停滞计时
+                handle.next()
+            };
+            // ttft 已出现、且上一个有效帧到现在超过上限：主动收尾
+            let idle = capture.ttft_ms.is_some() && last_frame.elapsed() >= STREAM_IDLE_TIMEOUT;
+            if idle {
+                handle.stop();
+                let message = format!(
+                    "上游流式响应停滞超过 {} 秒，已主动结束",
+                    STREAM_IDLE_TIMEOUT.as_secs()
+                );
+                writer.write_text(&wb_sse::frame_text(&serde_json::json!({
+                    "error": {
+                        "message": &message,
+                        "type": "upstream_error",
+                        "code": "stream_idle_timeout"
+                    }
+                })))?;
+                writer.write_text(DONE_FRAME)?;
+                record(&meta, &capture, false, &message);
+                return Ok(());
+            }
+            let Some(event) = event else { break };
             let UpstreamEvent::Chunk(bytes) = event else {
                 continue;
             };
-            for payload in decoder.push(&bytes) {
+            let payloads = decoder.push(&bytes);
+            // 只有真正解出 `data:` 帧才算活跃：纯保活心跳在 Decoder 里被丢掉，
+            // 解出的 payload 为空，不会刷新停滞计时。
+            if !payloads.is_empty() {
+                last_frame = Instant::now();
+                capture.see_frame();
+            }
+            for payload in payloads {
                 if !emit(
                     &payload,
                     writer,
@@ -939,6 +1004,43 @@ mod tests {
 
     fn body(value: Value) -> Value {
         normalize_body(value)
+    }
+
+    /// 首帧在第一个有效 data 帧就记下，之后不重复；首字只认有正文的帧
+    #[test]
+    fn 首帧与首字分开记() {
+        let mut capture = Capture::new();
+        // role 帧：有效 data 帧但不是正文 —— 记首帧、不记首字
+        capture.see_frame();
+        capture.see(&serde_json::json!({
+            "choices": [{"index": 0, "delta": {"role": "assistant"}}]
+        }));
+        assert!(capture.first_ms.is_some());
+        assert!(capture.ttft_ms.is_none());
+        // 带正文的帧：记首字
+        capture.see(&serde_json::json!({
+            "choices": [{"index": 0, "delta": {"content": "你好"}}]
+        }));
+        assert!(capture.ttft_ms.is_some());
+        let first = capture.ttft_ms;
+        // 后续正文不覆盖首字
+        capture.see(&serde_json::json!({
+            "choices": [{"index": 0, "delta": {"content": "世界"}}]
+        }));
+        assert_eq!(capture.ttft_ms, first);
+    }
+
+    #[test]
+    fn 心跳帧不算正文() {
+        assert!(!has_content(&serde_json::json!({
+            "choices": [{"index": 0, "delta": {"role": "assistant"}}]
+        })));
+        assert!(!has_content(&serde_json::json!({
+            "choices": [{"index": 0, "delta": {"content": ""}}]
+        })));
+        assert!(has_content(&serde_json::json!({
+            "choices": [{"index": 0, "delta": {"content": "x"}}]
+        })));
     }
 
     /// 三家客户端的写法都认；都没有就是空串（不替服务端猜一个默认档）
