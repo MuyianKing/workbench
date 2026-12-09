@@ -1205,24 +1205,196 @@ pub fn app_pid() -> u32 {
     std::process::id()
 }
 
-/// 开机自启开关（Windows 上就是启动项里的一条注册表项）
-#[tauri::command]
-pub fn set_autostart(app: AppHandle, enabled: bool) -> Result<(), String> {
+/// 开机自启任务的计划任务名。卸载脚本（`nsis-hooks.nsh`）按同一个名字删，改这里要一起改
+const AUTOSTART_TASK: &str = "Workbench";
+
+/// 老版本 Run 注册表项的迁移哨兵：清过一次之后不再每次启动都去删
+const AUTOSTART_MIGRATED: &str = "autostart-run-cleanup-done";
+
+const SCHTASKS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// 开机自启开关：用任务计划程序的登录任务，**不写 Run 注册表项**。
+///
+/// 发布档清单是 requireAdministrator（程序排行要管理员采 ETW），而 Windows 跑 Run 项用的是
+/// CreateProcess：提权的 exe 会以 ERROR_ELEVATION_REQUIRED 直接失败 —— 不弹 UAC、也没有任何提示
+/// （Shell-Core 的启动项事件里那条命令的结果是 PID 0），自启就这么静默失效了。
+/// 任务计划程序里勾了「使用最高权限」的登录任务由它自己用管理员令牌拉起，登录时不经过 UAC。
+#[tauri::command(async)]
+pub fn set_autostart(enabled: bool) -> Result<(), String> {
     // 开发态不动系统启动项：把 target/debug 下的可执行文件写进开机启动没有任何意义，
     // 却会真的改变开发机的行为（Electron 版同样只在打包后生效）。
     if cfg!(dev) {
         return Ok(());
     }
 
-    use tauri_plugin_autostart::ManagerExt;
+    remove_legacy_run_entries_once();
 
-    let manager = app.autolaunch();
-    let result = if enabled {
-        manager.enable()
+    if enabled {
+        create_logon_task()
     } else {
-        manager.disable()
-    };
-    result.map_err(|err| format!("设置开机自启失败：{err}"))
+        remove_logon_task()
+    }
+}
+
+/// 建 / 更新登录任务。
+///
+/// 用 XML 而不是 `schtasks /Create /SC ONLOGON`：命令行那套默认「电池供电时不启动」，还会给
+/// 进程挂 72 小时运行上限 —— 一个常驻托盘的应用会被它到点结束。两条都只能在 XML 里关掉。
+/// `/F` 每次启动都重写一遍：重装换了目录、用户手工删了任务，下一次启动都会对齐回设置里的值。
+fn create_logon_task() -> Result<(), String> {
+    let exe = std::env::current_exe()
+        .map_err(|err| format!("设置开机自启失败：定位程序位置失败（{err}）"))?;
+    // --hidden：登录启动只进托盘，不把主界面弹到前台（见 main.rs 的 show_on_load）
+    let xml = format!(
+        r#"<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <Triggers>
+    <LogonTrigger>
+      <Enabled>true</Enabled>
+    </LogonTrigger>
+  </Triggers>
+  <Principals>
+    <Principal id="Author">
+      <LogonType>InteractiveToken</LogonType>
+      <RunLevel>HighestAvailable</RunLevel>
+    </Principal>
+  </Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+    <Enabled>true</Enabled>
+  </Settings>
+  <Actions Context="Author">
+    <Exec>
+      <Command>{exe}</Command>
+      <Arguments>--hidden</Arguments>
+    </Exec>
+  </Actions>
+</Task>"#,
+        exe = xml_escape(&exe.display().to_string()),
+    );
+
+    let path = std::env::temp_dir().join(format!("workbench-autostart-{}.xml", std::process::id()));
+    write_utf16(&path, &xml)
+        .map_err(|err| format!("设置开机自启失败：写任务描述失败（{err}）"))?;
+    let args = vec![
+        "/Create".to_string(),
+        "/TN".to_string(),
+        AUTOSTART_TASK.to_string(),
+        "/XML".to_string(),
+        path.display().to_string(),
+        "/F".to_string(),
+    ];
+    let outcome = crate::proc::run_direct("schtasks.exe", &args, SCHTASKS_TIMEOUT, None, &[]);
+    let _ = std::fs::remove_file(&path);
+
+    match outcome {
+        Ok(outcome) if outcome.ok() => Ok(()),
+        Ok(outcome) => Err(format!("设置开机自启失败：{}", outcome_detail(&outcome))),
+        Err(err) => Err(format!("设置开机自启失败：{err}")),
+    }
+}
+
+/// 关掉登录任务。任务本来就不在不算失败（与插件的 disable 同一口径）。
+fn remove_logon_task() -> Result<(), String> {
+    let query = [
+        "/Query".to_string(),
+        "/TN".to_string(),
+        AUTOSTART_TASK.to_string(),
+    ];
+    match crate::proc::run_direct("schtasks.exe", &query, SCHTASKS_TIMEOUT, None, &[]) {
+        Ok(outcome) if !outcome.ok() => return Ok(()),
+        Ok(_) => {}
+        Err(err) => return Err(format!("关闭开机自启失败：{err}")),
+    }
+
+    let args = [
+        "/Delete".to_string(),
+        "/TN".to_string(),
+        AUTOSTART_TASK.to_string(),
+        "/F".to_string(),
+    ];
+    match crate::proc::run_direct("schtasks.exe", &args, SCHTASKS_TIMEOUT, None, &[]) {
+        Ok(outcome) if outcome.ok() => Ok(()),
+        Ok(outcome) => Err(format!("关闭开机自启失败：{}", outcome_detail(&outcome))),
+        Err(err) => Err(format!("关闭开机自启失败：{err}")),
+    }
+}
+
+/// 清掉老版本写下的 Run 项，只做一次。
+///
+/// 新版本不再碰 Run（上面说过提权进程从 Run 项起不来），但升级前那些条目还躺在本机：
+/// HKLM 是插件在提权后写的，HKCU 两条来自更早的非提权构建（含指向已删安装目录的残留）。
+/// 留着只会在每次登录时记一条启动失败，所以第一次运行新版时删干净，之后靠哨兵跳过。
+fn remove_legacy_run_entries_once() {
+    let marker = paths::data_dir().join(AUTOSTART_MIGRATED);
+    if marker.is_file() {
+        return;
+    }
+
+    let targets = [
+        ("HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Run", "Workbench"),
+        ("HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run", "Workbench"),
+        ("HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run", "com.muyian.workbench"),
+        (
+            "HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run",
+            "Workbench",
+        ),
+        (
+            "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run",
+            "Workbench",
+        ),
+        (
+            "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run",
+            "com.muyian.workbench",
+        ),
+    ];
+    for (key, value) in targets {
+        let args = [
+            "delete".to_string(),
+            key.to_string(),
+            "/v".to_string(),
+            value.to_string(),
+            "/f".to_string(),
+        ];
+        let _ = crate::proc::run_direct("reg.exe", &args, SCHTASKS_TIMEOUT, None, &[]);
+    }
+
+    // 删失败也记哨兵：最坏是留下一条已经不会生效的 Run 项，不该每次启动都再试一遍
+    let _ = std::fs::write(&marker, b"");
+}
+
+fn outcome_detail(outcome: &crate::proc::Outcome) -> String {
+    if outcome.timed_out {
+        return "命令超时".to_string();
+    }
+    let stderr = outcome.stderr.trim();
+    if !stderr.is_empty() {
+        return stderr.to_string();
+    }
+    let stdout = outcome.stdout.trim();
+    if !stdout.is_empty() {
+        return stdout.to_string();
+    }
+    format!("退出码 {:?}", outcome.status)
+}
+
+fn xml_escape(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+/// 任务 XML 用 UTF-16LE + BOM 写：与 `schtasks /Query /XML` 导出的格式一致，路径里的中文不必经过编码猜测
+fn write_utf16(path: &std::path::Path, text: &str) -> std::io::Result<()> {
+    let mut bytes = Vec::with_capacity(2 + text.len() * 2);
+    bytes.extend_from_slice(&[0xFF, 0xFE]);
+    for unit in text.encode_utf16() {
+        bytes.extend_from_slice(&unit.to_le_bytes());
+    }
+    std::fs::write(path, bytes)
 }
 
 /**

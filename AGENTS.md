@@ -33,6 +33,8 @@
 - **发布态应用清单是 `requireAdministrator`（`app.manifest`，只在 release 档注入）**：整个应用以管理员运行 —— 网速球的
   程序排行要读 ETW 内核网络事件，`EnableTraceEx2` 开那个提供者必须管理员（`Performance Log Users` 组实测不够）。
   debug 不注入：否则 `cargo test` 编出来的测试进程也要求管理员、普通终端里起不来；开发态看排行用管理员终端跑 dev。
+  **因此开机自启只能走任务计划程序的登录任务**（`commands::set_autostart`，最高权限 + `--hidden`），**不许写 Run 注册表项**：
+  提权进程由 Run 项用 CreateProcess 拉起时直接失败（无 UAC、无提示），开机自启会静默失效（2026-12-09 实机确认）。
 - 引新前端依赖先看它会不会在**运行时**去取外面的资源（Vditor 就是这类：资源按 `options.cdn` 取，默认指 unpkg）—— 这类要么把资源
   随包带一份、要么别引。
 - webview 有**全局 CSP**（`tauri.conf.json` 的 `csp` / `devCsp`）：引新依赖 / 资源之前先确认它不被拦

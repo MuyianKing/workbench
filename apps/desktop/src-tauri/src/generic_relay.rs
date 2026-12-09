@@ -342,8 +342,6 @@ pub fn fetch_models(provider: &Provider) -> Result<Vec<String>, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
     #[test]
     fn 模型目录的空回包是空表() {
         assert!(crate::generic_provider::parse_models(&serde_json::json!({})).is_empty());

@@ -169,6 +169,7 @@ fn chat(request: &Request, provider: &Provider, name: &str) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::wb_server::Body;
 
     fn request(method: &str, path: &str) -> Request {
         Request {

@@ -599,11 +599,8 @@ fn main() {
     builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        // 开机自启：设置里改了就落一条注册表项（Windows 走的是启动项）
-        .plugin(tauri_plugin_autostart::init(
-            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
-            None,
-        ))
+        // 开机自启不在这里装插件：提权进程从 Run 注册表项起不来，改由 commands::set_autostart
+        // 建任务计划程序里的登录任务（理由见那儿）。
         // 全局快捷键：唤起 / 收起窗口、起截图 —— 按值比对分派
         // （三条快捷键的解析与注册都在 register_hotkeys 里）
         .plugin(
@@ -970,7 +967,10 @@ fn main() {
                 .unwrap_or_else(|_| std::path::PathBuf::from("."));
             let requested = md_window::markdown_paths(&args, &cwd);
             let opened = md_window::open_paths(&handle, &requested);
-            create_main_window(&handle, opened == 0)?;
+            // --hidden：开机自启的任务带这个参数（见 commands::create_logon_task）。登录时不弹主界面，
+            // 只在托盘出现；之后点托盘或快捷键照常叫得出来
+            let hidden = args.iter().any(|arg| arg == "--hidden");
+            create_main_window(&handle, opened == 0 && !hidden)?;
             create_tray(&handle)?;
             if let Err(err) = create_battery_tray(&handle) {
                 crate::error_log::error("设备电量", format!("建托盘图标失败：{err}"));

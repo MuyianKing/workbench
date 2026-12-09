@@ -103,7 +103,7 @@ export function hotkeyArgs(settings: AppSettings): Record<string, string | null>
  */
 export async function syncSystemIntegration(settings: AppSettings): Promise<void> {
   // **遮罩池先开始建、而且不排在后面 await**：它要起 WebView2（一块屏一百多毫秒），是这几项里
-  // 最重的一笔；开机自启与快捷键都是毫秒级。并行起来，启动后能尽快具备「按热键即出」的条件。
+  // 最重的一笔；开机自启（写一条计划任务）与快捷键都是几十毫秒级。并行起来，启动后能尽快具备「按热键即出」的条件。
   const prewarm = invoke('capture_prewarm', { enabled: settings.captureEnabled }).catch((error) => {
     console.warn('[workbench] 预建截图遮罩失败', error)
   })

@@ -71,6 +71,7 @@ apps/desktop/            桌面应用（自包含：渲染层 + Rust + 随包资
   oauth.example.json     OAuth 应用凭据与禅道账号密码模板（真实凭据放 oauth.local.json，不入库）
   tauri.conf.json        窗口、打包、资源映射
   app.manifest           应用清单：requireAdministrator（程序排行要管理员采 ETW）—— 注解见 modules/float-ball.md
+  nsis-hooks.nsh         卸载钩子：删开机自启的登录任务与旧 Run 项 —— 注解见 modules/float-ball.md
   capabilities/          能力白名单
 
   src/renderer/           八个 HTML 入口：index.html（主界面）、capture.html（截图遮罩）、
