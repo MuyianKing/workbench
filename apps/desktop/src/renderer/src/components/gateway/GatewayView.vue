@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import type { AccountCardView } from './AccountCards.vue'
-import type { GatewayAccess, GatewayAccount, GatewayCredits, GatewayStatus, GatewayUsageSummary } from '@/workbench/gateway'
-import { AlarmClock, CircleCheck, CircleClose, Coin, Download, Plus, Refresh, Upload, User, Warning } from '@element-plus/icons-vue'
-import { gatewayBucketUnit, soonExpiryTotals, summarizeGatewayRows } from '@workbench/usage'
+import type { GatewayAccess, GatewayAccount, GatewayCredits, GatewayStatus, GatewayUsageSummary, GatewayUsageWindow } from '@/workbench/gateway'
+import { AlarmClock, CircleCheck, CircleClose, Coin, Download, Plus, Refresh, Timer, Upload, User, Warning } from '@element-plus/icons-vue'
+import { creditsSinceDayStart, gatewayBucketUnit, soonExpiryTotals, summarizeGatewayRows } from '@workbench/usage'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { computed, onActivated, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useCreditPool } from '@/composables/use-credit-pool'
@@ -57,6 +57,8 @@ const accounts = ref<GatewayAccount[]>([])
 // 余额快照（credits）与单号在途（creditPending）在 useCreditPool：两套网关页同一套口径
 const { credits, pending: creditPending, pruneCredits, throttled: poolThrottled, markQueried: markPoolQueried, queryCredits: queryPoolCredits } = useCreditPool<GatewayCredits>()
 const usage = ref<GatewayUsageSummary | null>(null)
+/** 30 天原始流水：今日额度卡的分子（今日已用积分）从这里按 UTC+8 自然日现算 */
+const usageRows = ref<GatewayUsageWindow['rows']>([])
 const access = ref<GatewayAccess | null>(null)
 const accessOpen = ref(false)
 /** 账号导出 / 导入弹层：两个模式共用一个实例，`transferMode` 决定打开哪个 */
@@ -108,12 +110,15 @@ const stats = computed(() => {
   // 总额 = 剩余 + 近 30 天已用（与用量页「近 30 天 · 扣除积分」同一份流水，含同步进来的别的机器）；
   // 不再取包容量之和 —— 包的窗口长短不一、过期包会把总量带走，横向比不了。无流水的号按 0 计。
   const used30 = accounts.value.reduce((sum, account) => sum + (usageOf(account.uid)?.credits ?? 0), 0)
+  // 今日额度：分子 = 今日（UTC+8 零点起）已用积分，分母 = 剩余 + 今日已用。
+  // 与末列「总额」同一条「剩余 + 已用」思路，只是窗口收成今天；每轮刷新都按当前时钟重算。
+  const todayUsed = creditsSinceDayStart(usageRows.value, Math.floor(Date.now() / 1000))
   // 近三天临期：只加还有剩余、且今日/3 日内作废的包（与账号卡行尾天数、明细弹层红档同一口径）
   const expiring = soonExpiryTotals(
     Object.values(credits.value).flatMap(item => item.packages),
     Math.floor(Date.now() / 1000),
   )
-  return { total: list.length, usable, disabled, quota, remain, size: remain + used30, expiring }
+  return { total: list.length, usable, disabled, quota, remain, size: remain + used30, todayUsed, todaySize: remain + todayUsed, expiring }
 })
 
 function usageOf(uid: string) {
@@ -247,6 +252,7 @@ async function refresh(): Promise<void> {
   }
   if (rows.ok && rows.data) {
     // 30 天的自然日窗口本来就比 24 小时长，取数不会多带行，整批汇总即可
+    usageRows.value = rows.data.rows
     const next = summarizeGatewayRows(rows.data.rows, gatewayBucketUnit(30))
     usage.value = next
     maybeAutoSync(next.totalTokens)
@@ -589,6 +595,15 @@ onBeforeUnmount(() => {
             <span class="gw__stat-value truncate">{{ stats.quota }}</span>
           </div>
         </div>
+        <div class="panel gw__stat-card is-today">
+          <span class="gw__stat-icon">
+            <el-icon><Timer /></el-icon>
+          </span>
+          <div class="gw__stat-body">
+            <span class="gw__stat-label">今日额度</span>
+            <span class="gw__stat-value truncate">{{ number(stats.todayUsed) }} <span class="gw__stat-dim">/ {{ number(stats.todaySize) }}</span></span>
+          </div>
+        </div>
         <div class="panel gw__stat-card is-expiring" :class="{ 'has-expiring': stats.expiring.remain > 0 }">
           <span class="gw__stat-icon">
             <el-icon><AlarmClock /></el-icon>
@@ -833,10 +848,10 @@ onBeforeUnmount(() => {
 .gw__stats {
   display: grid;
   /*
-   * 固定 6 列、不折行：窗口最小 1080，内容区约 980 也放得下。
-   * 末两列（近三天到期、积分剩余 / 总额）的数字最长，多分一点才不被省略号截掉。
+   * 固定 7 列、不折行：窗口最小 1080，内容区约 980 也放得下。
+   * 末三列（今日额度、近三天到期、积分剩余 / 总额）的数字最长，多分一点才不被省略号截掉。
    */
-  grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(0, 1.3fr) minmax(0, 1.5fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(0, 1.2fr) minmax(0, 1.3fr) minmax(0, 1.5fr);
   gap: var(--sp-3);
   flex: none;
 }
@@ -871,10 +886,14 @@ onBeforeUnmount(() => {
 /**
  * 统计卡图标的一档语义色 —— **这是这一页唯一的彩色例外**（用户要求）。
  * 可用 / 额度用完 / 已停用 / 近三天到期取状态色，总数与积分用固定的蓝与紫，
- * 好让六张卡一眼分得开；其余地方仍按「灰度 + 状态色」走。
+ * 今日额度用青色，好让七张卡一眼分得开；其余地方仍按「灰度 + 状态色」走。
  */
 .gw__stat-card.is-total {
   --stat-color: #2f6bd8;
+}
+
+.gw__stat-card.is-today {
+  --stat-color: #0e7490;
 }
 
 .gw__stat-card.is-ok {

@@ -145,6 +145,23 @@ export function resolveGatewayRange(
 }
 
 /**
+ * 一天内（UTC+8 自然日）流水里 `credit` 的和。
+ *
+ * 「今日额度」卡的分子：只认上游明确给的、大于 0 的 credit —— 与
+ * `summarizeGatewayRows` 同一条积分口径（缺字段与 0 都不算消耗）。`now` 是 Unix 秒，
+ * 每次调用都按当前时钟重算今日零点，跨过午夜自然跟着走。
+ */
+export function creditsSinceDayStart(
+  rows: ReadonlyArray<{ ts: number, credit: number | null }>,
+  now: number,
+): number {
+  const since = gatewayRangeBounds({ fromKey: gatewayUtc8DayKey(now), toKey: gatewayUtc8DayKey(now) }, now).since
+  return rows.reduce((sum, row) => (
+    row.ts >= since && row.credit !== null && row.credit > 0 ? sum + row.credit : sum
+  ), 0)
+}
+
+/**
  * 区间 → Rust 命令参数与统计边界。
  *
  * `fetchDays` 取「今天零点 - fromKey 零点」的天数加一，正好让 Rust 的
