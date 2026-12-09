@@ -233,8 +233,9 @@ describe('按落点拆一份设置补丁', () => {
       'styles',
       'etf',
       'env',
+      'proxy',
     ])
-    expect(sanitizeAppearanceSettings({ viewOrder: 'notes' }).viewOrder.length).toBe(15)
+    expect(sanitizeAppearanceSettings({ viewOrder: 'notes' }).viewOrder.length).toBe(16)
   })
 
   it('合回来的设置与拆之前一致', () => {

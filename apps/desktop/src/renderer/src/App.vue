@@ -21,6 +21,7 @@ import NotesView from '@/components/NotesView.vue'
 import ProjectDrawer from '@/components/ProjectDrawer.vue'
 import ProjectGrid from '@/components/ProjectGrid.vue'
 import ProjectsView from '@/components/ProjectsView.vue'
+import ProxyView from '@/components/proxy/ProxyView.vue'
 import QuickAppDialog from '@/components/QuickAppDialog.vue'
 import QuitConfirmDialog from '@/components/QuitConfirmDialog.vue'
 import SkillsView from '@/components/SkillsView.vue'
@@ -77,6 +78,7 @@ const VIEWS: Record<ViewId, Component> = {
   etf: EtfView,
   git: GitView,
   env: EnvView,
+  proxy: ProxyView,
 }
 
 const currentView = computed(() => VIEWS[nav.activeView])

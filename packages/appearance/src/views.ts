@@ -14,10 +14,10 @@
  *
  * 这里的排列就是装新应用（数据文件没有 viewOrder）时的默认顺序，与正式版一致：
  * 首页 / 工作 / Git / TBuddy / 邮箱 / 项目 / AI 助手 / 笔记 / 知识库 / 技能 /
- * 密码 / 视频 / 样式 / ETF / 环境。新页仍追加到末尾；VIEW_LABELS 的键序跟着这里走。
+ * 密码 / 视频 / 样式 / ETF / 环境 / 通用网关。新页仍追加到末尾；VIEW_LABELS 的键序跟着这里走。
  */
 
-export const VIEW_IDS = ['home', 'work', 'git', 'gateway', 'mail', 'projects', 'ai', 'notes', 'kb', 'skills', 'vault', 'video', 'styles', 'etf', 'env'] as const
+export const VIEW_IDS = ['home', 'work', 'git', 'gateway', 'mail', 'projects', 'ai', 'notes', 'kb', 'skills', 'vault', 'video', 'styles', 'etf', 'env', 'proxy'] as const
 
 export type ViewId = (typeof VIEW_IDS)[number]
 
@@ -42,6 +42,7 @@ export const VIEW_LABELS: Record<ViewId, string> = {
   styles: '样式',
   etf: 'ETF',
   env: '环境',
+  proxy: '通用网关',
 }
 
 export function isViewId(value: unknown): value is ViewId {

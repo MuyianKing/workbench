@@ -33,9 +33,10 @@
 - 当前页只是 store 里的一个 id（取值登记在 `packages/appearance/src/views.ts`），**不引入 Vue Router**：换页就是换这个值，
   `App.vue` 用 `<KeepAlive><component :is>` 渲染，滚动位置不丢；当前页随数据文件落盘，重启回到上次那一页。新增一页 = 登记
   id + 挂组件两处。
-- 当前十五页：**首页**（可自由布局的卡片画布）、**项目**（项目卡网格 + 分组 / 类型筛选工具条）、**工作**（工作日志时间轴）、
+- 当前十六页：**首页**（可自由布局的卡片画布）、**项目**（项目卡网格 + 分组 / 类型筛选工具条）、**工作**（工作日志时间轴）、
   **笔记**（左目录树 + 右 markdown 编辑器）、**技能**（见[「技能」](modules/skills.md)）、**知识库**（见
   [「知识库（kb）」](modules/kb.md)）、**AI 助手**（见[「AI 助手（ai）」](modules/ai.md)）、**TBuddy**（见[「网关」](modules/gateway.md)）、
+  **通用网关**（见[「通用网关」](modules/generic-gateway.md)，DeepSeek / OpenCode Zen 等 OpenAI 兼容上游反代）、
   **密码**（见[「密码保险库」](modules/vault.md)）、**样式**（见[「样式」](modules/styles.md)）、**视频**（见[「视频」](modules/video.md)）、
   **邮箱**（见[「邮箱」](modules/mail.md)）、**ETF**（见[「ETF 资金流」](modules/etf.md)）、**Git**（见
   [「Git 页」](modules/git-client.md)）与**环境**（见[「环境配置」](modules/environment.md)）。**禅道不是页签**：入口是顶栏右侧

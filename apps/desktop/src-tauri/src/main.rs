@@ -27,6 +27,10 @@ mod env;
 mod error_log;
 mod etf;
 mod fs_util;
+mod generic_gateway;
+mod generic_provider;
+mod generic_relay;
+mod generic_router;
 mod hang_watch;
 mod http;
 mod icon;
@@ -629,6 +633,7 @@ fn main() {
         )
         .manage(MaximizedFlag(Mutex::new(false)))
         .manage(wb_gateway::Gateway::default())
+        .manage(generic_gateway::Gateway::default())
         .manage(Hotkeys::default())
         .manage(asr::AsrState::default())
         .manage(session::Sessions::default())
@@ -901,6 +906,20 @@ fn main() {
             wb_gateway::wb_gateway_perks_auto_config,
             wb_gateway::wb_gateway_perks_auto_set,
             wb_gateway::wb_gateway_perks_auto_run,
+            generic_gateway::wb_proxy_status,
+            generic_gateway::wb_proxy_start,
+            generic_gateway::wb_proxy_stop,
+            generic_gateway::wb_proxy_auto_start_set,
+            generic_gateway::wb_proxy_access,
+            generic_gateway::wb_proxy_rotate_key,
+            generic_gateway::wb_proxy_providers,
+            generic_gateway::wb_proxy_provider_add,
+            generic_gateway::wb_proxy_provider_remove,
+            generic_gateway::wb_proxy_provider_set_enabled,
+            generic_gateway::wb_proxy_key_set,
+            generic_gateway::wb_proxy_key_clear,
+            generic_gateway::wb_proxy_models_refresh,
+            generic_gateway::wb_proxy_presets,
             ball::ball_apply,
             ball::ball_context,
             ball::ball_present,
@@ -922,6 +941,16 @@ fn main() {
                     .start(gateway_config.port)
                 {
                     crate::error_log::error("网关", format!("随程序启动失败：{message}"));
+                }
+            }
+            // 通用网关同样随程序启动，配置独立；端口冲突只记一笔，不挡应用启动
+            let proxy_config = generic_gateway::load_config();
+            if proxy_config.auto_start {
+                if let Err(message) = app
+                    .state::<generic_gateway::Gateway>()
+                    .start(proxy_config.port)
+                {
+                    crate::error_log::error("通用网关", format!("随程序启动失败：{message}"));
                 }
             }
             // 钉图的记账要早于窗口：restore 照着它把上次钉着的图开回来

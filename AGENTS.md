@@ -145,6 +145,7 @@ asset 协议、读取权限在 Rust 侧按单个文件授予）、**通道一律
 | 知识库（raw + data 两层仓库 / 清单列表 / 添加即首洗 / 清洗前置上传 / 删除 / 迁移 / 同步与自动拉取） | [kb](docs/modules/kb.md)                       |
 | AI 助手（会话 / 项目 / 驱动本机 Pi / 模型与密钥 / 提示词与出口）                                    | [ai](docs/modules/ai.md)                       |
 | TBuddy（网关：CodeBuddy 反代；账号 / 流式对话 / 用量）                                              | [gateway](docs/modules/gateway.md)             |
+| 通用网关（OpenAI 兼容上游反代：DeepSeek / OpenCode Zen）                                            | [generic-gateway](docs/modules/generic-gateway.md) |
 | 用量与外观同步、账号登录                                                                            | [sync-and-auth](docs/modules/sync-and-auth.md) |
 | 密码保险库（密钥 / 加解密 / 多机共写一份文件）                                                      | [vault](docs/modules/vault.md)                 |
 | 邮箱（IMAP 收信 / SMTP 发信 / 授权码 / 联网出口）                                                   | [mail](docs/modules/mail.md)                   |
