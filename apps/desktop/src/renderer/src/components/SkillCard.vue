@@ -19,6 +19,7 @@ import { FolderOpened, Position } from '@element-plus/icons-vue'
  */
 import { compareSkillVersions } from '@workbench/skills'
 import { computed } from 'vue'
+import BaseCard from '@/components/BaseCard.vue'
 
 const props = defineProps<{ skill: SkillEntry, projectVersion: string }>()
 const emit = defineEmits<{
@@ -38,119 +39,89 @@ const initial = computed(() => props.skill.name.charAt(0).toUpperCase())
 </script>
 
 <template>
-  <article
+  <BaseCard
     class="card"
-    :class="{ 'card--update': hasUpdate }"
-    role="button"
-    tabindex="0"
+    :tone="hasUpdate ? 'warn' : 'ok'"
     @click="emit('open')"
     @keydown.enter.prevent="emit('open')"
     @keydown.space.prevent="emit('open')"
   >
-    <div class="card__main">
-      <div class="card__head">
-        <span class="card__badge" aria-hidden="true">{{ initial }}</span>
-        <div class="card__title">
-          <div class="card__name-row">
-            <h3 class="card__name truncate" :title="skill.name">
-              {{ skill.name }}
-            </h3>
+    <template #top>
+      <div class="card__main">
+        <div class="card__head">
+          <span class="card__badge" aria-hidden="true">{{ initial }}</span>
+          <div class="card__title">
+            <div class="card__name-row">
+              <h3 class="card__name truncate" :title="skill.name">
+                {{ skill.name }}
+              </h3>
+            </div>
+            <div v-if="hasUpdate || metaWarn" class="card__status-row">
+              <!-- 项目里的副本版本比库高：只提示项目里的版本号，点开详情看逐项差异，不在这里替用户挑边 -->
+              <el-tooltip
+                v-if="hasUpdate"
+                content="项目里有这份技能的更新版本，点开看详情"
+                placement="top-start"
+                teleported
+              >
+                <span class="card__outdated">
+                  项目里有更新 · v{{ projectVersion }}
+                </span>
+              </el-tooltip>
+              <span v-if="metaWarn" class="card__warn">没有 SKILL.md</span>
+            </div>
           </div>
-          <div v-if="hasUpdate || metaWarn" class="card__status-row">
-            <!-- 项目里的副本版本比库高：只提示项目里的版本号，点开详情看逐项差异，不在这里替用户挑边 -->
-            <el-tooltip
-              v-if="hasUpdate"
-              content="项目里有这份技能的更新版本，点开看详情"
-              placement="top-start"
-              teleported
-            >
-              <span class="card__outdated">
-                项目里有更新 · v{{ projectVersion }}
-              </span>
-            </el-tooltip>
-            <span v-if="metaWarn" class="card__warn">没有 SKILL.md</span>
-          </div>
+          <!-- 版本号：从 frontmatter 的 version 解析（保存必填）；历史 / 导入数据没有就不显示。贴卡片右上角 -->
+          <el-tag v-if="skill.version" size="small" type="info" effect="plain" class="card__version mono">
+            v{{ skill.version }}
+          </el-tag>
         </div>
-        <!-- 版本号：从 frontmatter 的 version 解析（保存必填）；历史 / 导入数据没有就不显示。贴卡片右上角 -->
-        <el-tag v-if="skill.version" size="small" type="info" effect="plain" class="card__version mono">
-          v{{ skill.version }}
-        </el-tag>
+        <div class="card__rule" />
+        <p class="card__desc" :class="{ 'card__desc--empty': !skill.description }">
+          {{ skill.description || '未写描述' }}
+        </p>
       </div>
-      <div class="card__rule" />
-      <p class="card__desc" :class="{ 'card__desc--empty': !skill.description }">
-        {{ skill.description || '未写描述' }}
-      </p>
-    </div>
-    <div class="card__bar">
-      <div class="card__ops">
-        <el-tooltip content="安装到项目的 .agents/skills 目录下" placement="top-start" teleported>
-          <el-button
-            text
-            size="small"
-            :icon="Position"
-            :disabled="metaWarn"
-            aria-label="安装到项目"
-            @click.stop="emit('install')"
-          />
-        </el-tooltip>
-        <el-tooltip content="在资源管理器里显示这个技能" placement="top-start" teleported>
-          <el-button
-            text
-            size="small"
-            :icon="FolderOpened"
-            aria-label="打开文件夹"
-            @click.stop="emit('folder')"
-          />
-        </el-tooltip>
+    </template>
+
+    <template #bottom>
+      <div class="card__bar">
+        <div class="card__ops">
+          <el-tooltip content="安装到项目的 .agents/skills 目录下" placement="top-start" teleported>
+            <el-button
+              text
+              size="small"
+              :icon="Position"
+              :disabled="metaWarn"
+              aria-label="安装到项目"
+              @click.stop="emit('install')"
+            />
+          </el-tooltip>
+          <el-tooltip content="在资源管理器里显示这个技能" placement="top-start" teleported>
+            <el-button
+              text
+              size="small"
+              :icon="FolderOpened"
+              aria-label="打开文件夹"
+              @click.stop="emit('folder')"
+            />
+          </el-tooltip>
+        </div>
+        <span class="card__files mono">{{ skill.fileCount }} 个文件</span>
       </div>
-      <span class="card__files mono">{{ skill.fileCount }} 个文件</span>
-    </div>
-  </article>
+    </template>
+  </BaseCard>
 </template>
 
 <style scoped>
+/**
+ * 外壳与状态竖线已收进 BaseCard.vue（tone 取 ok / warn）。
+ * 技能卡的内边距原本由 .card__main / .card__bar 各自定义、底部分隔线通栏，
+ * 所以这里把 BaseCard 的 padding 与 gap 都清零，保住原来的排版。
+ */
 .card {
-  position: relative;
-  display: flex;
-  flex-direction: column;
   min-height: 88px;
-  /* 与项目卡 / .panel 同一条规则：底色浓度跟着设置里的「卡片不透明度」走，磨砂取 tokens 那套玻璃 */
-  background: rgba(var(--bg-surface-rgb), var(--card-alpha, 1));
-  backdrop-filter: var(--glass-filter);
-  /* 四周那条线归设置里的「毛玻璃描边」（默认不画） */
-  border: 1px solid var(--glass-border-color);
-  border-radius: var(--r-lg);
-  box-shadow: var(--shadow-card);
-  cursor: pointer;
-  overflow: hidden;
-  transition: box-shadow 0.18s var(--ease-out), border-color 0.18s var(--ease-out), transform 0.18s var(--ease-out);
-}
-
-/* 左缘状态锚点：默认绿（就绪），有项目副本要处理才换成状态橙 */
-.card::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  width: 3px;
-  background: var(--st-ok);
-  transition: background 0.18s var(--ease-out);
-}
-
-.card.card--update::before {
-  background: var(--st-run);
-}
-
-.card:hover {
-  border-color: var(--glass-border-color-hover);
-  box-shadow: var(--shadow-hover);
-  transform: translateY(-2px);
-}
-
-.card:focus-visible {
-  outline: 2px solid var(--ink);
-  outline-offset: 2px;
+  padding: 0;
+  gap: 0;
 }
 
 .card__main {

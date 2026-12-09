@@ -220,6 +220,14 @@
   （`.panel` 管卡片、`.page` 管页面，视图只写自己的 `gap` / `padding` / `overflow`），单行截断用 `.truncate`
   （`overflow` + `text-overflow` + `nowrap`；`min-width: 0` 仍由 flex 项自己按需给）。组件里不要再把这几行抄一遍，
   `:deep()` 进 EP 内部那种加不上类的除外。
+- **带左侧状态竖线的卡片走 [BaseCard.vue](../apps/desktop/src/renderer/src/components/BaseCard.vue)**：以项目卡为准抽出的
+  卡片外壳，提供 `top` / `middle` / `bottom` 三个插槽，没给的插槽连容器一起不渲染；外壳（底色跟 `--card-alpha`、
+  磨砂、描边、圆角、投影、左侧 3px 竖线）只在这一处定义，调用方只给自己的布局覆盖（`gap` / `padding` / `min-height`）。
+  竖线 tone 五档共享 `--st-*` 四色：`idle` 灰 / `run` 琥珀带流动高光 / `ok` 绿 / `warn` 琥珀静态 / `fail` 红；
+  `run` 与 `warn` 同色，靠高光区分「运行中」与「告警」，要第五种真颜色得先动 tokens.css 的全局设计系统。
+  目前项目卡 / 技能卡 / 网关账号卡已迁进来；`interactive=false` 用于整卡不可点的展示卡。
+  左沿 `border-left-width: 0`（不是仅把颜色调透明 —— 背景默认铺到边框下，透明边框会把卡面浅底露成竖线左边一道浅线）
+  与 `padding-left` 多留 4px 的理由都收在 BaseCard 里，模块文档不再复述。
 - **弹层一律走 [AppDialog.vue](../apps/desktop/src/renderer/src/components/AppDialog.vue)**，不要直接写 `el-dialog`：
   `append-to-body`、挡不挡背后、可拖动这几条只写在那里（不要自己写遮罩，`.el-overlay` 统一处理）；其余属性与插槽原样透传。
   弹层开着时导航栏照样点得到、**换页不收弹层**；填内容的弹层传 `penetrable` 不挡背后，确认框与退出确认框保持挡住。

@@ -36,12 +36,14 @@
 ## 实现
 
 - 导航栏第五项「技能」：管理一批自定义 skill（一个文件夹 + 一份带 frontmatter 的 `SKILL.md`）。
-  **卡片网格**（与项目页同一副外壳）：卡片分三段 —— 头部是名字首字徽章 + 名字（版本贴
-  右上角、与名字分行）+ 状态，一条细分隔线下是描述，底栏是操作 + 文件数（递归全部，来自
-  `SkillEntry.fileCount`）；版本号走主题色（覆盖 `el-tag` 的 `--el-tag-*` 变量：文字
+  **卡片网格走 [BaseCard.vue](../../apps/desktop/src/renderer/src/components/BaseCard.vue)**：三段插槽 ——
+  `top` 是名字首字徽章 + 名字（版本贴右上角、与名字分行）+ 状态 + 一条细分隔线下是描述，
+  `bottom` 是操作 + 文件数（递归全部，来自 `SkillEntry.fileCount`），`middle` 不提供；卡片外壳与毛玻璃由
+  BaseCard 提供，技能卡只覆盖 `padding` / `gap` 为 0（内边距原本由 `.card__main` / `.card__bar` 各自定义、
+  底部分隔线通栏）。版本号走主题色（覆盖 `el-tag` 的 `--el-tag-*` 变量：文字
   `--ink-accent`、描边与底色从 `--el-color-primary` 混淡），与左侧徽章 / 名字**垂直居中对齐**
   （不写 `align-self: flex-start`，贴顶会显得高一截，2026-11 用户指出）；
-  左缘一根竖条是状态锚点，默认绿（`--st-ok`，就绪）、有项目副本要处理时换成 `--st-run`。
+  左侧状态竖线 tone 取 `ok`（就绪）/ `warn`（有项目副本要处理），档位口径见 BaseCard 文件头。
   网格最小列宽 360px（一排少放几张、卡片更宽，描述不必挤成窄条）；描述区固定占满 3 行、
   底栏 `margin-top: auto` 钉在卡片底部，描述长短不一时各卡底栏仍对齐、不出现参差留白。
   底栏与卡面同色、不铺 `--bg-subtle` 灰底，悬停也不单独变色（2026-11 用户要求），只靠上边框分区、

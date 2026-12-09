@@ -3,6 +3,14 @@ import { creditExpiry, creditExpiryDate, soonestExpiry } from '@workbench/usage'
 import { formatTimestamp } from '@/format'
 
 /**
+ * 卡片左侧状态竖线的档位：五档名字共享 `--st-*` 那四种颜色。
+ *
+ * `run`（运行中）与 `warn`（告警）都是琥珀色，区别只在前者有流动高光、后者静止；
+ * app 没有独立的 warn 令牌，要第五种真颜色得先动 tokens.css 的全局设计系统。
+ */
+export type CardTone = 'idle' | 'run' | 'ok' | 'warn' | 'fail'
+
+/**
  * 项目状态 → 文案与色带的唯一映射。
  *
  * 这份表原先在 ProjectCard / RecentPanel / ProjectDrawer / TerminalPanel 各抄了一遍，
@@ -12,7 +20,7 @@ import { formatTimestamp } from '@/format'
  * `success` 的文案在这里是最中性的那份（命令跑完了），「打包成功」要由 statusLabel 按
  * 命令类型补上 —— 直接取这张表的 label 只会得到「已结束」，不会把启动说成打包。
  */
-export const STATUS_META: Record<ProjectStatus, { label: string, tone: string }> = {
+export const STATUS_META: Record<ProjectStatus, { label: string, tone: CardTone }> = {
   idle: { label: '空闲', tone: 'idle' },
   installing: { label: '安装中', tone: 'run' },
   running: { label: '运行中', tone: 'run' },
@@ -38,12 +46,12 @@ export function statusLabel(status: ProjectStatus, kind?: TerminalKind): string 
   return STATUS_META[status].label
 }
 
-export function statusTone(status: ProjectStatus): string {
+export function statusTone(status: ProjectStatus): CardTone {
   return STATUS_META[status].tone
 }
 
 /** 文案 + 色带。色带只看状态（绿=正常退出），文案还要看是哪类命令 */
-export function statusMeta(status: ProjectStatus, kind?: TerminalKind): { label: string, tone: string } {
+export function statusMeta(status: ProjectStatus, kind?: TerminalKind): { label: string, tone: CardTone } {
   return { label: statusLabel(status, kind), tone: STATUS_META[status].tone }
 }
 

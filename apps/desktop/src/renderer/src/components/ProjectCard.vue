@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import type { CardTone } from '@/status'
 import type { Project, ProjectStatus } from '@/types'
 import { Box, Download, MoreFilled, Refresh, Search, Share, VideoPause, VideoPlay } from '@element-plus/icons-vue'
 import { commandLabel, devServerUrl, PROJECT_TYPE_LABELS, projectColorVar, projectTypeOf, sanitizeProjectColor } from '@workbench/core'
 import { computed, ref } from 'vue'
+import BaseCard from '@/components/BaseCard.vue'
 import { useWallClock } from '@/composables/use-wall-clock'
 import { DRAG_MIME } from '@/drag-mime'
 import { formatClock, formatDurationMs } from '@/format'
@@ -21,7 +23,7 @@ const runtime = computed(() => terminal.runtimeOf(props.project.id))
 const status = computed<ProjectStatus>(() => runtime.value?.status ?? 'idle')
 const pathValid = computed(() => store.isPathValid(props.project.id))
 /** 目录失效优先于运行态展示，避免对着一张点了必然失败的卡片操作 */
-const meta = computed(() =>
+const meta = computed<{ label: string, tone: CardTone }>(() =>
   pathValid.value
     ? statusMeta(status.value, runtime.value?.kind)
     : { label: '路径无效', tone: 'fail' },
@@ -158,324 +160,249 @@ function onMore(command: string): void {
 </script>
 
 <template>
-  <article
+  <BaseCard
     class="card"
-    :class="[`tone-${meta.tone}`, { 'is-busy': isBusy }]"
-    role="button"
-    tabindex="0"
+    :class="{ 'is-busy': isBusy }"
+    :tone="meta.tone"
     draggable="true"
     @click="open"
     @keydown.enter.prevent="open"
     @keydown.space.prevent="open"
     @dragstart="onDragStart"
   >
-    <span class="card__rail" aria-hidden="true" />
-
-    <div class="card__head">
-      <!-- 标识色：项目之间一眼分得出来（左侧那条灯带留给运行状态，两者不能混） -->
-      <i class="card__color" :style="{ background: colorVar }" aria-hidden="true" />
-      <h3 class="card__name truncate" :title="project.name">
-        {{ project.name }}
-      </h3>
-      <!-- 类型标签：只分 Node / Java / 其他，中性灰，不占运行状态与项目标识色 -->
-      <span class="card__type">{{ typeLabel }}</span>
-      <span
-        class="state"
-        :title="runtime?.external ? '由 Workbench 之外启动的服务' : undefined"
-      >
-        <i class="state__dot" />
-        {{ meta.label }}
-      </span>
-      <!-- 项目跑着才画：把地址交给系统默认浏览器（不代开，点一下才开） -->
-      <el-tooltip v-if="devUrl" :content="`在浏览器中打开 ${devUrl}`" placement="top" :show-after="400">
-        <button
-          class="card__open"
-          type="button"
-          :aria-label="`在浏览器中打开 ${devUrl}`"
-          @click.stop="openInBrowser"
+    <template #top>
+      <div class="card__head">
+        <!-- 标识色：项目之间一眼分得出来（左侧那条灯带留给运行状态，两者不能混） -->
+        <i class="card__color" :style="{ background: colorVar }" aria-hidden="true" />
+        <h3 class="card__name truncate" :title="project.name">
+          {{ project.name }}
+        </h3>
+        <!-- 类型标签：只分 Node / Java / 其他，中性灰，不占运行状态与项目标识色 -->
+        <span class="card__type">{{ typeLabel }}</span>
+        <span
+          class="state"
+          :title="runtime?.external ? '由 Workbench 之外启动的服务' : undefined"
         >
-          <el-icon><Share /></el-icon>
-        </button>
-      </el-tooltip>
-    </div>
+          <i class="state__dot" />
+          {{ meta.label }}
+        </span>
+        <!-- 项目跑着才画：把地址交给系统默认浏览器（不代开，点一下才开） -->
+        <el-tooltip v-if="devUrl" :content="`在浏览器中打开 ${devUrl}`" placement="top" :show-after="400">
+          <button
+            class="card__open"
+            type="button"
+            :aria-label="`在浏览器中打开 ${devUrl}`"
+            @click.stop="openInBrowser"
+          >
+            <el-icon><Share /></el-icon>
+          </button>
+        </el-tooltip>
+      </div>
+    </template>
 
-    <div class="card__sub">
-      <span class="card__path mono truncate" :title="project.path">{{ project.path }}</span>
-      <span v-if="elapsed" class="card__elapsed mono">
-        {{ elapsedLabel }} <b>{{ elapsed }}</b>
-      </span>
-    </div>
+    <template #middle>
+      <div class="card__sub">
+        <span class="card__path mono truncate" :title="project.path">{{ project.path }}</span>
+        <span v-if="elapsed" class="card__elapsed mono">
+          {{ elapsedLabel }} <b>{{ elapsed }}</b>
+        </span>
+      </div>
 
-    <ul class="card__meta mono">
-      <li v-if="isJava">
-        {{ project.framework || 'Java' }}
-      </li>
-      <li v-else>
-        {{ pm }}
-      </li>
-      <li v-if="!isJava && project.nodeVersion" class="card__node">
-        node {{ project.nodeVersion }}
-      </li>
-      <li v-if="displayPort">
-        :{{ displayPort }}
-      </li>
-    </ul>
+      <ul class="card__meta mono">
+        <li v-if="isJava">
+          {{ project.framework || 'Java' }}
+        </li>
+        <li v-else>
+          {{ pm }}
+        </li>
+        <li v-if="!isJava && project.nodeVersion" class="card__node">
+          node {{ project.nodeVersion }}
+        </li>
+        <li v-if="displayPort">
+          :{{ displayPort }}
+        </li>
+      </ul>
+    </template>
 
-    <footer class="card__actions" @click.stop>
-      <template v-if="isRunning">
-        <el-button size="small" :icon="VideoPause" @click="store.stop(project.id)">
+    <template #bottom>
+      <footer class="card__actions" @click.stop>
+        <template v-if="isRunning">
+          <el-button size="small" :icon="VideoPause" @click="store.stop(project.id)">
+            停止
+          </el-button>
+          <el-tooltip content="重启" placement="top" :show-after="400">
+            <el-button
+              class="icon-btn"
+              size="small"
+              :icon="Refresh"
+              aria-label="重启"
+              @click="restart"
+            />
+          </el-tooltip>
+        </template>
+        <!-- 安装 / 打包进行中也给一个停止入口，否则长命令卡住时只能干等 -->
+        <el-button
+          v-else-if="isBusy"
+          size="small"
+          :icon="VideoPause"
+          @click="store.stop(project.id)"
+        >
           停止
         </el-button>
-        <el-tooltip content="重启" placement="top" :show-after="400">
+        <el-tooltip
+          v-else
+          :content="project.scripts.serve ? '启动开发服务' : '未配置启动命令'"
+          placement="top"
+          :show-after="400"
+        >
+          <el-button
+            type="primary"
+            size="small"
+            :icon="VideoPlay"
+            :disabled="isBusy || !pathValid || !project.scripts.serve"
+            @click="store.start(project.id)"
+          >
+            启动
+          </el-button>
+        </el-tooltip>
+
+        <!-- 只有一条打包命令时下拉没有意义，直接一个按钮；多条才给 split-button 切换。
+           两种形态共用同一个 .build-label，保证外观一致，也跟详情页的打包按钮对齐 -->
+        <el-button
+          v-if="project.scripts.build.length <= 1"
+          class="build-btn"
+          size="small"
+          :disabled="isBusy || !pathValid || !project.scripts.build.length"
+          @click="onBuild()"
+        >
+          <span class="build-label"><el-icon><Box /></el-icon>打包</span>
+        </el-button>
+
+        <el-dropdown
+          v-else
+          class="build-split"
+          split-button
+          size="small"
+          :disabled="isBusy || !pathValid || !project.scripts.build.length"
+          @click="onBuild()"
+          @command="onBuild"
+        >
+          <span class="build-label"><el-icon><Box /></el-icon>打包</span>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item
+                v-for="opt in buildOptions"
+                :key="opt.value"
+                :command="opt.value"
+                :class="{ 'is-current': opt.value === project.scripts.defaultBuild }"
+              >
+                {{ opt.label }}
+              </el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
+
+        <el-tooltip
+          content="检测运行状态（按监听端口判断项目是否已启动）"
+          placement="top"
+          :show-after="400"
+        >
           <el-button
             class="icon-btn"
             size="small"
-            :icon="Refresh"
-            aria-label="重启"
-            @click="restart"
+            :icon="Search"
+            :loading="detecting"
+            aria-label="检测运行状态"
+            @click="detect"
           />
         </el-tooltip>
-      </template>
-      <!-- 安装 / 打包进行中也给一个停止入口，否则长命令卡住时只能干等 -->
-      <el-button
-        v-else-if="isBusy"
-        size="small"
-        :icon="VideoPause"
-        @click="store.stop(project.id)"
-      >
-        停止
-      </el-button>
-      <el-tooltip
-        v-else
-        :content="project.scripts.serve ? '启动开发服务' : '未配置启动命令'"
-        placement="top"
-        :show-after="400"
-      >
-        <el-button
-          type="primary"
-          size="small"
-          :icon="VideoPlay"
-          :disabled="isBusy || !pathValid || !project.scripts.serve"
-          @click="store.start(project.id)"
+
+        <el-tooltip content="安装依赖" placement="top" :show-after="400">
+          <el-button
+            class="icon-btn"
+            size="small"
+            :icon="Download"
+            :loading="status === 'installing'"
+            :disabled="isBusy || isRunning || !pathValid || project.hasPackageJson === false"
+            aria-label="安装依赖"
+            @click="store.install(project.id)"
+          />
+        </el-tooltip>
+
+        <el-dropdown
+          trigger="click"
+          placement="top-end"
+          class="more"
+          @command="onMore"
         >
-          启动
-        </el-button>
-      </el-tooltip>
-
-      <!-- 只有一条打包命令时下拉没有意义，直接一个按钮；多条才给 split-button 切换。
-           两种形态共用同一个 .build-label，保证外观一致，也跟详情页的打包按钮对齐 -->
-      <el-button
-        v-if="project.scripts.build.length <= 1"
-        class="build-btn"
-        size="small"
-        :disabled="isBusy || !pathValid || !project.scripts.build.length"
-        @click="onBuild()"
-      >
-        <span class="build-label"><el-icon><Box /></el-icon>打包</span>
-      </el-button>
-
-      <el-dropdown
-        v-else
-        class="build-split"
-        split-button
-        size="small"
-        :disabled="isBusy || !pathValid || !project.scripts.build.length"
-        @click="onBuild()"
-        @command="onBuild"
-      >
-        <span class="build-label"><el-icon><Box /></el-icon>打包</span>
-        <template #dropdown>
-          <el-dropdown-menu>
-            <el-dropdown-item
-              v-for="opt in buildOptions"
-              :key="opt.value"
-              :command="opt.value"
-              :class="{ 'is-current': opt.value === project.scripts.defaultBuild }"
-            >
-              {{ opt.label }}
-            </el-dropdown-item>
-          </el-dropdown-menu>
-        </template>
-      </el-dropdown>
-
-      <el-tooltip
-        content="检测运行状态（按监听端口判断项目是否已启动）"
-        placement="top"
-        :show-after="400"
-      >
-        <el-button
-          class="icon-btn"
-          size="small"
-          :icon="Search"
-          :loading="detecting"
-          aria-label="检测运行状态"
-          @click="detect"
-        />
-      </el-tooltip>
-
-      <el-tooltip content="安装依赖" placement="top" :show-after="400">
-        <el-button
-          class="icon-btn"
-          size="small"
-          :icon="Download"
-          :loading="status === 'installing'"
-          :disabled="isBusy || isRunning || !pathValid || project.hasPackageJson === false"
-          aria-label="安装依赖"
-          @click="store.install(project.id)"
-        />
-      </el-tooltip>
-
-      <el-dropdown
-        trigger="click"
-        placement="top-end"
-        class="more"
-        @command="onMore"
-      >
-        <el-button
-          class="icon-btn icon-btn--end"
-          size="small"
-          :icon="MoreFilled"
-          :loading="pulling"
-          :disabled="pulling"
-          aria-label="更多"
-          @click.stop
-        />
-        <template #dropdown>
-          <el-dropdown-menu>
-            <el-dropdown-item command="drawer">
-              查看详情
-            </el-dropdown-item>
-            <!-- 一行菜单项，标签跟着当前状态翻：在首页那张卡上点它就是把自己撤下来 -->
-            <el-dropdown-item command="home">
-              {{ project.home ? '从首页移除' : '在首页展示' }}
-            </el-dropdown-item>
-            <el-dropdown-item v-if="pathValid" command="vscode">
-              VS Code 打开
-            </el-dropdown-item>
-            <el-dropdown-item v-if="pathValid" command="reveal">
-              打开项目目录
-            </el-dropdown-item>
-            <el-dropdown-item v-if="pathValid" command="pull" :disabled="pulling">
-              {{ pulling ? '正在拉取…' : 'git pull' }}
-            </el-dropdown-item>
-            <el-dropdown-item v-else command="relocate">
-              重新定位…
-            </el-dropdown-item>
-            <template v-if="project.scripts.custom?.length">
-              <el-dropdown-item
-                v-for="(item, index) in project.scripts.custom"
-                :key="`${item.name}-${index}`"
-                :command="`custom:${index}`"
-                :disabled="isBusy || isRunning || !pathValid"
-                divided
-              >
-                运行 {{ item.name }}
+          <el-button
+            class="icon-btn icon-btn--end"
+            size="small"
+            :icon="MoreFilled"
+            :loading="pulling"
+            :disabled="pulling"
+            aria-label="更多"
+            @click.stop
+          />
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item command="drawer">
+                查看详情
               </el-dropdown-item>
-            </template>
-            <el-dropdown-item command="remove" divided>
-              从列表中移除
-            </el-dropdown-item>
-          </el-dropdown-menu>
-        </template>
-      </el-dropdown>
-    </footer>
-  </article>
+              <!-- 一行菜单项，标签跟着当前状态翻：在首页那张卡上点它就是把自己撤下来 -->
+              <el-dropdown-item command="home">
+                {{ project.home ? '从首页移除' : '在首页展示' }}
+              </el-dropdown-item>
+              <el-dropdown-item v-if="pathValid" command="vscode">
+                VS Code 打开
+              </el-dropdown-item>
+              <el-dropdown-item v-if="pathValid" command="reveal">
+                打开项目目录
+              </el-dropdown-item>
+              <el-dropdown-item v-if="pathValid" command="pull" :disabled="pulling">
+                {{ pulling ? '正在拉取…' : 'git pull' }}
+              </el-dropdown-item>
+              <el-dropdown-item v-else command="relocate">
+                重新定位…
+              </el-dropdown-item>
+              <template v-if="project.scripts.custom?.length">
+                <el-dropdown-item
+                  v-for="(item, index) in project.scripts.custom"
+                  :key="`${item.name}-${index}`"
+                  :command="`custom:${index}`"
+                  :disabled="isBusy || isRunning || !pathValid"
+                  divided
+                >
+                  运行 {{ item.name }}
+                </el-dropdown-item>
+              </template>
+              <el-dropdown-item command="remove" divided>
+                从列表中移除
+              </el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
+      </footer>
+    </template>
+  </BaseCard>
 </template>
 
 <style scoped>
+/**
+ * 外壳（毛玻璃 / 描边 / 圆角 / 投影 / 左侧状态灯带）已收进 BaseCard.vue，
+ * 这里只留项目卡自己的布局覆盖。
+ */
 .card {
-  position: relative;
-  display: flex;
-  flex-direction: column;
   /* 行间距 9px（不是 --sp-2 的 8）：与下面三处字号一起把卡片自然高度定在 155px，
      六块卡片同高、网格各行高度一致；改字号时记得同步看这里。
      min-height 与「添加项目」幽灵卡共用同一个令牌，两边不会各自漂移 */
   gap: 9px;
   min-height: var(--h-project-card);
-  padding: var(--sp-3) var(--sp-4) var(--sp-3) calc(var(--sp-4) + 4px);
-  /* 与 .panel（global.css）同一条规则：底色浓度跟着设置里的「卡片不透明度」走 */
-  background: rgba(var(--bg-surface-rgb), var(--card-alpha, 1));
-  /**
-   * 毛玻璃（苹果那种磨砂板）：底色只管「有多白」，背后那层壁纸得再磨一道，
-   * 否则透出来的是原样的图案 —— 一片叶子横在卡片上照样看得清叶脉。
-   * 磨砂与上沿高光都取 tokens.css 那一套共用令牌（配方只有那一份，与面板、导航栏、
-   * 下拉、弹窗同源），卡片自己只负责底色跟着「卡片不透明度」走。
-   * 卡片不透明度调到 100% 时磨砂自然不起作用 —— 那正是用户要的实底卡片。
-   */
-  backdrop-filter: var(--glass-filter);
-  /* 四周那条线归设置里的「毛玻璃描边」（默认不画，见 tokens.css 的 --glass-border-color） */
-  border: 1px solid var(--glass-border-color);
-  /**
-   * 左沿这条描边让给灯带：宽度直接去掉，而不只是把颜色调成 transparent。
-   * 背景默认铺到边框下（background-clip: border-box），一条 1px 的透明左边框
-   * 会把卡片白底露出来 —— 看着就是灯带左边还贴着一道浅色的线（用户 2026-11 指出）。
-   * 把宽度去掉后灯带（left: 0，落在 padding 盒左沿）才是卡片真正的左边界。
-   * box-sizing: border-box 下外框尺寸不变；padding-left 多留 1px（+4 而非 +3）
-   * 补回这条边框占的位置，里面几行字不横着挪，描边整体开 / 关也不受影响。
-   */
-  border-left-width: 0;
-  border-radius: var(--r-lg);
-  /* 没有了上沿那条高光（用户不要）：一块玻璃的边界只剩底色与投影 */
-  box-shadow: var(--shadow-card);
-  cursor: pointer;
-  overflow: hidden;
-  transition: box-shadow 0.18s ease, border-color 0.18s ease, transform 0.18s ease;
 }
 
-.card:hover {
-  border-color: var(--glass-border-color-hover);
-  box-shadow: var(--shadow-hover);
-  transform: translateY(-1px);
-}
-
-.card:focus-visible {
-  outline: 2px solid var(--ink);
-  outline-offset: 2px;
-}
-
-.card.is-busy {
+/* 忙碌时整卡不可点：压掉 BaseCard 给可交互卡的手型 */
+.card.is-busy.is-interactive {
   cursor: default;
-}
-
-/* ---------- 状态灯带（本设计的标志性元素） ---------- */
-.card__rail {
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: 3px;
-  background: var(--st-idle);
-  opacity: 0.35;
-}
-
-.tone-run .card__rail {
-  background: var(--st-run);
-  opacity: 1;
-}
-
-.tone-ok .card__rail {
-  background: var(--st-ok);
-  opacity: 1;
-}
-
-.tone-fail .card__rail {
-  background: var(--st-fail);
-  opacity: 1;
-}
-
-.tone-run .card__rail::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(180deg, transparent, #fff8, transparent);
-  animation: rail-sweep 2.4s linear infinite;
-}
-
-@keyframes rail-sweep {
-  from {
-    transform: translateY(-100%);
-  }
-  to {
-    transform: translateY(100%);
-  }
 }
 
 /* ---------- 头部 ---------- */

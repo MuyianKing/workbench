@@ -1,5 +1,5 @@
 <script lang="ts">
-import type { PoolCreditsShape } from '@/status'
+import type { CardTone, PoolCreditsShape } from '@/status'
 </script>
 
 <script setup lang="ts">
@@ -10,6 +10,7 @@ import type { PoolCreditsShape } from '@/status'
  * 统计卡与右下角浮动键仍归页面。
  */
 import { Connection } from '@element-plus/icons-vue'
+import BaseCard from '@/components/BaseCard.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import { formatCompactTokens } from '@/format'
 import { poolMeterTone as meterClass, poolBalanceText as number, poolRemainPercent as remainPercent } from '@/status'
@@ -17,6 +18,7 @@ import { poolMeterTone as meterClass, poolBalanceText as number, poolRemainPerce
 /**
  * 账号卡要显示的一切，由页面算好交进来 —— 这里不认网关账号的结构，
  * 只认「这张卡长什么样」。
+ * 放在普通 script 块导出：`<script setup>` 里的 export 会被 lint 排序挪动，vue-tsc 随后报 TS1184。
  */
 export interface AccountCardView {
   /** 账号 id（查余额 / 启停 / 删除都按它回传） */
@@ -56,6 +58,17 @@ const emit = defineEmits<{
   'priority': [uid: string, value: number | undefined]
   'open-credits': [uid: string]
 }>()
+
+/** 账号状态（is-ok / is-warn / is-fail / is-muted）→ BaseCard 的竖线档位 */
+function railTone(tone: string): CardTone {
+  if (tone === 'is-ok')
+    return 'ok'
+  if (tone === 'is-warn')
+    return 'warn'
+  if (tone === 'is-fail')
+    return 'fail'
+  return 'idle'
+}
 </script>
 
 <template>
@@ -69,116 +82,123 @@ const emit = defineEmits<{
   </div>
 
   <div v-else class="acct__list">
-    <article
+    <BaseCard
       v-for="account in props.accounts"
       :key="account.uid"
-      class="panel acct"
-      :class="account.tone"
+      class="acct"
+      :tone="railTone(account.tone)"
+      :interactive="false"
     >
-      <div class="acct__head">
-        <span class="acct__avatar">{{ account.label.slice(0, 1) }}</span>
-        <div class="acct__id">
-          <span class="acct__name truncate">{{ account.label }}</span>
-          <span class="acct__tag" :class="account.tone" :title="account.statusTitle">{{ account.status }}</span>
+      <template #top>
+        <div class="acct__head">
+          <span class="acct__avatar">{{ account.label.slice(0, 1) }}</span>
+          <div class="acct__id">
+            <span class="acct__name truncate">{{ account.label }}</span>
+            <span class="acct__tag" :class="account.tone" :title="account.statusTitle">{{ account.status }}</span>
+          </div>
+          <div class="acct__actions">
+            <el-button size="small" text :loading="props.creditsBusy[account.uid]" @click="emit('query', account.uid)">
+              查余额
+            </el-button>
+            <el-button size="small" text @click="emit('toggle', account.uid)">
+              {{ account.enabled ? '停用' : '启用' }}
+            </el-button>
+            <el-button size="small" text @click="emit('remove', account.uid)">
+              删除
+            </el-button>
+          </div>
         </div>
-        <div class="acct__actions">
-          <el-button size="small" text :loading="props.creditsBusy[account.uid]" @click="emit('query', account.uid)">
-            查余额
-          </el-button>
-          <el-button size="small" text @click="emit('toggle', account.uid)">
-            {{ account.enabled ? '停用' : '启用' }}
-          </el-button>
-          <el-button size="small" text @click="emit('remove', account.uid)">
-            删除
-          </el-button>
-        </div>
-      </div>
+      </template>
 
-      <!-- 额度恢复提示（多数账号平时没有）与优先级并作一排：提示在左、优先级在右，
-           省下单独一行；行高由优先级输入框兜着，提示空着（隐藏但占位）也不影响同排卡片对齐 -->
-      <div class="acct__meta">
-        <span
-          class="acct__sub truncate"
-          :class="{ 'is-empty': !account.quota }"
-          :title="account.quota || undefined"
-        >{{ account.quota || '—' }}</span>
-        <span class="acct__priority">
-          <span class="acct__dim">优先级</span>
-          <el-input-number
-            :model-value="account.priority"
-            :min="1"
-            :max="100"
-            :step="1"
-            size="small"
-            controls-position="right"
-            @change="(value: number | undefined) => emit('priority', account.uid, value)"
-          />
-        </span>
-      </div>
-
-      <!-- 点这一块看逐包到期：卡片只放得下「剩余 / 总额」，说不出哪天作废 -->
-      <div
-        class="acct__credits"
-        role="button"
-        tabindex="0"
-        :aria-label="`查看 ${account.label} 的积分明细`"
-        @click="emit('open-credits', account.uid)"
-        @keydown.enter.prevent="emit('open-credits', account.uid)"
-        @keydown.space.prevent="emit('open-credits', account.uid)"
-      >
-        <div class="acct__credits-line">
-          <span class="acct__dim">积分</span>
-          <template v-if="account.credits">
-            <span class="acct__num">{{ number(account.credits.remain) }}</span>
-            <span class="acct__dim">/ {{ number(account.credits.size) }}</span>
-            <span v-if="account.credits.size > 0 || account.expiry" class="acct__aside">
-              <span v-if="account.credits.size > 0" class="acct__used">
-                已用 <span class="acct__used-num">{{ number(Math.max(0, account.credits.size - account.credits.remain)) }}</span>
-              </span>
-              <span
-                v-if="account.expiry"
-                class="acct__expiry"
-                :title="account.expiry.title"
-              >{{ account.expiry.text }}</span>
-            </span>
-          </template>
-          <span v-else class="acct__dim">未查询</span>
-        </div>
-        <!-- 余额条同样始终占位：没查过余额的卡不能比查过的卡少一截，否则三格又错开 -->
-        <span class="acct__meter" :class="{ 'is-empty': !account.credits }">
+      <template #middle>
+        <!-- 额度恢复提示（多数账号平时没有）与优先级并作一排：提示在左、优先级在右，
+             省下单独一行；行高由优先级输入框兜着，提示空着（隐藏但占位）也不影响同排卡片对齐 -->
+        <div class="acct__meta">
           <span
-            v-if="account.credits"
-            class="acct__meter-fill"
-            :class="meterClass(account.credits)"
-            :style="{ width: `${remainPercent(account.credits)}%` }"
-          />
-        </span>
-      </div>
+            class="acct__sub truncate"
+            :class="{ 'is-empty': !account.quota }"
+            :title="account.quota || undefined"
+          >{{ account.quota || '—' }}</span>
+          <span class="acct__priority">
+            <span class="acct__dim">优先级</span>
+            <el-input-number
+              :model-value="account.priority"
+              :min="1"
+              :max="100"
+              :step="1"
+              size="small"
+              controls-position="right"
+              @change="(value: number | undefined) => emit('priority', account.uid, value)"
+            />
+          </span>
+        </div>
 
-      <div class="acct__facts">
-        <div class="acct__fact">
-          <span class="acct__fact-label">成功 / 失败</span>
-          <span class="acct__fact-value truncate">
-            <template v-if="account.usage">
-              {{ account.usage.requests - account.usage.failed }} / {{ account.usage.failed }}
+        <!-- 点这一块看逐包到期：卡片只放得下「剩余 / 总额」，说不出哪天作废 -->
+        <div
+          class="acct__credits"
+          role="button"
+          tabindex="0"
+          :aria-label="`查看 ${account.label} 的积分明细`"
+          @click="emit('open-credits', account.uid)"
+          @keydown.enter.prevent="emit('open-credits', account.uid)"
+          @keydown.space.prevent="emit('open-credits', account.uid)"
+        >
+          <div class="acct__credits-line">
+            <span class="acct__dim">积分</span>
+            <template v-if="account.credits">
+              <span class="acct__num">{{ number(account.credits.remain) }}</span>
+              <span class="acct__dim">/ {{ number(account.credits.size) }}</span>
+              <span v-if="account.credits.size > 0 || account.expiry" class="acct__aside">
+                <span v-if="account.credits.size > 0" class="acct__used">
+                  已用 <span class="acct__used-num">{{ number(Math.max(0, account.credits.size - account.credits.remain)) }}</span>
+                </span>
+                <span
+                  v-if="account.expiry"
+                  class="acct__expiry"
+                  :title="account.expiry.title"
+                >{{ account.expiry.text }}</span>
+              </span>
             </template>
-            <span v-else class="acct__dim">—</span>
+            <span v-else class="acct__dim">未查询</span>
+          </div>
+          <!-- 余额条同样始终占位：没查过余额的卡不能比查过的卡少一截，否则三格又错开 -->
+          <span class="acct__meter" :class="{ 'is-empty': !account.credits }">
+            <span
+              v-if="account.credits"
+              class="acct__meter-fill"
+              :class="meterClass(account.credits)"
+              :style="{ width: `${remainPercent(account.credits)}%` }"
+            />
           </span>
         </div>
-        <div class="acct__fact">
-          <span class="acct__fact-label">用量</span>
-          <span class="acct__fact-value truncate">
-            {{ account.usage ? formatCompactTokens(account.usage.tokens) : '—' }}
-          </span>
+      </template>
+
+      <template #bottom>
+        <div class="acct__facts">
+          <div class="acct__fact">
+            <span class="acct__fact-label">成功 / 失败</span>
+            <span class="acct__fact-value truncate">
+              <template v-if="account.usage">
+                {{ account.usage.requests - account.usage.failed }} / {{ account.usage.failed }}
+              </template>
+              <span v-else class="acct__dim">—</span>
+            </span>
+          </div>
+          <div class="acct__fact">
+            <span class="acct__fact-label">用量</span>
+            <span class="acct__fact-value truncate">
+              {{ account.usage ? formatCompactTokens(account.usage.tokens) : '—' }}
+            </span>
+          </div>
+          <div class="acct__fact">
+            <span class="acct__fact-label">均速</span>
+            <span class="acct__fact-value truncate">
+              {{ account.usage ? `${account.usage.tokensPerSec.toFixed(0)} tok/s` : '—' }}
+            </span>
+          </div>
         </div>
-        <div class="acct__fact">
-          <span class="acct__fact-label">均速</span>
-          <span class="acct__fact-value truncate">
-            {{ account.usage ? `${account.usage.tokensPerSec.toFixed(0)} tok/s` : '—' }}
-          </span>
-        </div>
-      </div>
-    </article>
+      </template>
+    </BaseCard>
   </div>
 </template>
 
@@ -199,56 +219,17 @@ const emit = defineEmits<{
   gap: var(--sp-3);
 }
 
-.panel.acct {
-  position: relative;
-  gap: var(--sp-2);
-  padding: var(--sp-3) var(--sp-3) var(--sp-3) calc(var(--sp-3) + 1px);
-  overflow: hidden;
-  /**
-   * 左沿让给状态色标（.acct::before）：宽度直接去掉，而不只是把描边颜色调透明。
-   * 卡片走 .panel 那一圈 --glass-border-color，设置里描边默认关（变量写成透明）；
-   * 背景默认铺到边框下（background-clip: border-box），那 1px 透明边框就把卡面浅底
-   * 露成色标左边一道浅线（同 ProjectCard 的毛病，2026-11 用户指出）。
-   * padding-left 多留 1px 补回边框占的位置，box-sizing: border-box 下外框与文字都不横移。
-   */
-  border-left-width: 0;
-  /* 卡面也铺一层极淡的状态色：整页才不至于一片灰 */
+/**
+ * 外壳与状态竖线已收进 BaseCard.vue（tone 由 railTone 从账号状态映射）。
+ * 这里只留账号卡自己的布局覆盖：内边距比项目卡紧一档，卡面再铺一层极淡的状态色。
+ */
+.acct {
+  padding: var(--sp-3) var(--sp-3) var(--sp-3) calc(var(--sp-3) + 4px);
   background-image: radial-gradient(
     120% 120% at 100% 0%,
-    color-mix(in srgb, var(--card-color) 7%, transparent),
+    color-mix(in srgb, var(--rail-color) 7%, transparent),
     transparent 55%
   );
-}
-
-/**
- * 左侧一截状态色标：与用量页的积分总账同一套做法 ——
- * 颜色只表达状态（可用绿 / 待续期灰 / 额度用完琥珀 / 已停用红），不做装饰。
- */
-.acct::before {
-  content: '';
-  position: absolute;
-  top: var(--sp-3);
-  bottom: var(--sp-3);
-  left: 0;
-  width: 3px;
-  border-radius: 0 3px 3px 0;
-  background: var(--card-color, transparent);
-}
-
-.acct.is-ok {
-  --card-color: var(--st-ok);
-}
-
-.acct.is-warn {
-  --card-color: var(--st-run);
-}
-
-.acct.is-fail {
-  --card-color: var(--st-fail);
-}
-
-.acct.is-muted {
-  --card-color: var(--ink-3);
 }
 
 .acct__head {

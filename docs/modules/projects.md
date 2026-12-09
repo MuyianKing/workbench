@@ -111,13 +111,14 @@
   避免重复触发；路径无效的项目不画这一项。它是项目仓库唯一会写的动作，**不会替用户合并、开 rebase 或 stash**。
 - 列表与设置写在数据目录下（安装版 `%APPDATA%/Workbench/data/`，开发版 `%APPDATA%/Workbench-dev/data/`；位置固定，没有
   「换目录」这一说）。
-- **项目卡是毛玻璃**：底色跟「卡片不透明度」走，底下还有一道共用的磨砂 —— 配方与「哪些面吃这一套」的清单在
-  [features-and-architecture.md](../features-and-architecture.md) 的「浮在壁纸上的面一律是毛玻璃」一条，卡片自己只写
-  `background: rgba(…--card-alpha)` + `backdrop-filter: var(--glass-filter)` 两行。不透明度调到 100% 时磨砂自然失效
-  （用户要的实底）。卡片因此是**层叠上下文** —— 卡里要放浮动面板（popover 那类）得 Teleport 到 body 画，不然会被后画的
-  卡片盖住（同 global.css 里顶栏那条坑）。**左沿以状态灯带为界**：左边框 `border-left-width: 0`（不是仅把颜色调成
-  transparent —— 背景默认铺到边框下，透明边框会把卡片白底露成灯带左边一道浅线，2026-11 用户指出后去掉）；
-  `padding-left` 比常规多留 1px（`+4` 而非 `+3`）补回边框占的位置，box-sizing: border-box 下卡片外框与文字都不横移。
+- **项目卡走 [BaseCard.vue](../../apps/desktop/src/renderer/src/components/BaseCard.vue)**：外壳（毛玻璃、底色跟
+  「卡片不透明度」走、描边、圆角、投影、左侧状态灯带）由 BaseCard 统一提供，项目卡只给自己的布局覆盖
+  （行间距 9px 定高 155px、`min-height: var(--h-project-card)`）。tone 取 `statusMeta` 的 `idle/run/ok/fail`，
+  路径无效时是 `fail`。毛磨砂配方与「哪些面吃这一套」的清单在
+  [features-and-architecture.md](../features-and-architecture.md) 的「浮在壁纸上的面一律是毛玻璃」一条，不透明度调到
+  100% 时磨砂自然失效（用户要的实底）。卡片因此是**层叠上下文** —— 卡里要放浮动面板（popover 那类）得 Teleport 到
+  body 画，不然会被后画的卡片盖住（同 global.css 里顶栏那条坑）。左沿 `border-left-width: 0` 与 `padding-left`
+  多留 4px 的理由已收进 BaseCard 的文件头注释，这里不再复述。
 - 一个项目都没有时，**项目页**换成欢迎页：一枚 [EmptyState](../../apps/desktop/src/renderer/src/components/EmptyState.vue)
   （「还没有项目」+ 添加项目按钮），别的什么都不放 —— 2026-11 用户定「不关心上手三步那些内容」，眉题 / 三步 / 水印已去掉。
   裸压画布、水平垂直都居中、白色（ink，不描边不垫底），与技能 / Git 的整页空态同一待遇。
