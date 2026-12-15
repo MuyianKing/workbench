@@ -7,6 +7,11 @@
 
 - **只用标准 BLE Battery Service**：`0x180F` / `0x2A19`，首字节即百分比。**只读不写**——不写特征、不改设备设置。
   私有协议外设（罗技 / 雷蛇 / HyperX 的 2.4G 接收器）读不到，这是刻意的边界，不为此引第三方驱动或 GPL 代码。
+- **电量必须 `Uncached` 直读，不用 `ReadValueAsync()`**：后者读的是 Windows 维护的 GATT 值缓存（`ReadValueWithCacheModeAsync(Uncached)` 才是直读设备）。
+  设备当前不在 BLE 连接上（例如走 2.4G 接收器的 WAVE 75，官方驱动经接收器私有协议读到 100%）时缓存会停在很旧的读数，
+  实测缓存里是 `3`、而直读返回 `Unreachable`；把旧值当当前电量会画成红色低电警报。直读失败就当没读到、托盘显示问号，
+  不谎报电量。真机实测 2026-12-15：WAVE 75 RGB-2 是本机唯一枚举到的 BLE 设备且 `ConnectionStatus=Disconnected`，
+  `Win32_Battery` 为空（系统未通过标准电池 API 暴露此电量），没有别的本机兜底可读。
 - **纯本机**：不落数据文件、不进同步仓库、不新增联网出口。WinRT GATT 只读本机蓝牙栈，一个包都不发。
 - **不抢主托盘的交互**：独立 id `battery`，主托盘（`main`）的「左键唤窗口 / 右键退出」语义不变；电量托盘只显示状态，无菜单。
 - **不新增编译单元**：只给已在编译图的 `windows` 0.62 加 feature（`Devices_Bluetooth` /
@@ -24,7 +29,8 @@
 
 - `apps/desktop/src-tauri/src/ble_battery.rs` —— 全部逻辑：
   - `poll_batteries()`：`BluetoothLEDevice::GetDeviceSelector()` 只列 BLE 设备 → `DeviceInformation::FindAllAsyncAqsFilter` 枚举 →
-    逐台 `BluetoothLEDevice::FromIdAsync` 连 GATT → 找 Battery Service → 读 Battery Level 首字节。
+    逐台 `BluetoothLEDevice::FromIdAsync` 连 GATT → 找 Battery Service → `ReadValueWithCacheModeAsync(BluetoothCacheMode::Uncached)`
+    直读 Battery Level 首字节（不用会读 Windows 旧缓存的 `ReadValueAsync()`）。
     读不到的跳过（休眠 / 未连接 / 不支持标准服务都正常）。
   - `weakest()` / `tooltip_text()`：多设备取电量最低的那台显示（最该提醒充电）。
   - `taskbar_is_light()`：读 `HKCU\…\Themes\Personalize` 的 `SystemUsesLightTheme`（DWORD）判断任务栏明暗，

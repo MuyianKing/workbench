@@ -9,7 +9,7 @@ use serde::Serialize;
 use windows::Devices::Bluetooth::GenericAttributeProfile::{
     GattCharacteristicUuids, GattCommunicationStatus, GattServiceUuids,
 };
-use windows::Devices::Bluetooth::BluetoothLEDevice;
+use windows::Devices::Bluetooth::{BluetoothCacheMode, BluetoothLEDevice};
 use windows::Devices::Enumeration::DeviceInformation;
 use windows::Storage::Streams::DataReader;
 use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
@@ -87,8 +87,11 @@ fn read_one(device_id: &HSTRING) -> Option<u8> {
     }
     let characteristic = chars.Characteristics().ok()?.GetAt(0).ok()?;
 
+    // 必须 Uncached 直读设备：ReadValueAsync() 读的是 Windows 维护的 GATT 值缓存，
+    // 设备当前不在 BLE 连接上（比如走 2.4G 接收器的游戏耳麦）时缓存会停在很旧的读数，
+    // 被当成当前电量画成红色低电警报。直读失败（休眠 / 未连接 / 不支持标准服务）就当没读到。
     let result = characteristic
-        .ReadValueAsync()
+        .ReadValueWithCacheModeAsync(BluetoothCacheMode::Uncached)
         .ok()
         .and_then(|op| op.join().ok())?;
     if result.Status().ok()? != GattCommunicationStatus::Success {
