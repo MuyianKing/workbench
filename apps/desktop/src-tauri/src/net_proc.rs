@@ -39,8 +39,8 @@ use std::time::Instant;
 use serde::Serialize;
 use windows_sys::core::GUID;
 use windows_sys::Win32::System::Diagnostics::Etw::{
-    CloseTrace, ControlTraceW, EnableTraceEx2, OpenTraceW, ProcessTrace, StartTraceW,
-    CONTROLTRACE_HANDLE, EVENT_CONTROL_CODE_ENABLE_PROVIDER, EVENT_RECORD,
+    CloseTrace, ControlTraceW, EnableTraceEx2, OpenTraceW, ProcessTrace, QueryAllTracesW,
+    StartTraceW, CONTROLTRACE_HANDLE, EVENT_CONTROL_CODE_ENABLE_PROVIDER, EVENT_RECORD,
     EVENT_TRACE_CONTROL_STOP, EVENT_TRACE_LOGFILEW, EVENT_TRACE_LOGFILEW_0,
     EVENT_TRACE_LOGFILEW_1, EVENT_TRACE_PROPERTIES, EVENT_TRACE_REAL_TIME_MODE,
     PROCESS_TRACE_MODE_EVENT_RECORD, PROCESS_TRACE_MODE_REAL_TIME, PROCESSTRACE_HANDLE,
@@ -279,6 +279,71 @@ fn stop_named(name: &[u16]) {
     }
 }
 
+/// 停掉所有本功能遗留的 ETW 会话（`Workbench-Net-Meter-*`）。
+///
+/// 应用退出（尤其是 dev 热重启 / 强停）时来不及 `stop()`，上一次的会话会留在系统里、
+/// 进程已经死了却还开着 `Microsoft-Windows-Kernel-Network` provider。多个实时会话同时启
+/// 用这同一个 provider 时，**新会话的 `ProcessTrace` 收不到任何事件**（2026-12-15 实测：
+/// 清掉 12 个残留会话后，同一个正在跑的应用回调从 0 立刻涨到几千/秒）。所以启动时不光要停
+/// 自己名字那条（`stop_named`），还要把所有前缀相同的残留会话清干净。
+///
+/// `QueryAllTracesW` 返回每个会话的 `EVENT_TRACE_PROPERTIES`，会话名紧跟在结构尾部
+/// （`LoggerNameOffset` 处）；逐一取出来按前缀判断。`QueryAllTracesW` 只查不写，不需要额外权限。
+fn stop_stale_sessions() {
+    const MAX_SESSIONS: u32 = 64;
+    // 每条会话一块属性缓冲：结构大小 + 会话名（比完整会话名宽裕）
+    const PROP_BYTES: usize = 4096;
+    let mut buffers = vec![0u64; (PROP_BYTES / 8) * MAX_SESSIONS as usize];
+    let mut props: Vec<*mut EVENT_TRACE_PROPERTIES> = (0..MAX_SESSIONS)
+        .map(|i| unsafe {
+            let p = buffers
+                .as_mut_ptr()
+                .add(i as usize * (PROP_BYTES / 8))
+                .cast::<EVENT_TRACE_PROPERTIES>();
+            // **必须**先把每块属性的 Wnode.BufferSize 设为缓冲大小：QueryAllTracesW 据此
+            // 知道该往哪儿写。漏了这一步它会返回成功但 count=0（2026-12-16 实测：
+            // 漏掉时枚举不到任何会话，修复版的清理逻辑等于没跑，残留会话只能靠重启清）。
+            (*p).Wnode.BufferSize = PROP_BYTES as u32;
+            p
+        })
+        .collect();
+    let mut count = 0u32;
+    let status = unsafe {
+        QueryAllTracesW(props.as_mut_ptr(), MAX_SESSIONS, &mut count)
+    };
+    if status != 0 {
+        crate::error_log::warn("网速球", format!("枚举 ETW 会话失败（Win32 错误码 {status}）"));
+        return;
+    }
+    let prefix = SESSION_PREFIX.encode_utf16().collect::<Vec<_>>();
+    for &p in props.iter().take(count as usize) {
+        let offset = unsafe { (*p).LoggerNameOffset } as usize;
+        if offset == 0 || offset >= PROP_BYTES {
+            continue;
+        }
+        let name_ptr = unsafe { (p.cast::<u8>()).add(offset).cast::<u16>() };
+        // 读出会话名（到 0 结尾）；只认前缀，停掉本功能的所有残留
+        let mut name = Vec::new();
+        for i in 0..128 {
+            let c = unsafe { *name_ptr.add(i) };
+            if c == 0 {
+                break;
+            }
+            name.push(c);
+        }
+        if name.starts_with(&prefix) {
+            unsafe {
+                ControlTraceW(
+                    CONTROLTRACE_HANDLE { Value: 0 },
+                    name_ptr,
+                    p,
+                    EVENT_TRACE_CONTROL_STOP,
+                );
+            }
+        }
+    }
+}
+
 fn stop_control(control: u64, name: &[u16]) {
     let props = properties(name);
     unsafe {
@@ -295,7 +360,9 @@ fn stop_control(control: u64, name: &[u16]) {
 /// 没权限时返回 `NeedPrivilege` 由界面提示。
 fn session_thread() {
     let name = session_name();
-    stop_named(&name);
+    // 清掉所有遗留会话（自己名字的 + 之前进程崩溃/热重启留下的），否则多个会话同时开
+    // 同一个 kernel-network provider 会让新会话的 ProcessTrace 收不到事件（见 stop_stale_sessions）
+    stop_stale_sessions();
 
     let props = properties(&name);
     let mut control = CONTROLTRACE_HANDLE { Value: 0 };

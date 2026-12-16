@@ -303,7 +303,12 @@ hover 进来直接画上一次的结果（排行一直在攒），卡片带淡�
 回调每包一条，**必须快**：不解析地址、不做名字查询（名字在查询通道里问）。
 
 - **起停**：球窗口出现时 `start()`（一条线程开会话），窗口关掉时 `stop()`（`ControlTrace(STOP)` + `CloseTrace` + 等那条
-  线程退干净）。同名会话先停一次再开 —— 上一次应用崩掉留下的同名会话会挡住这次启动。`start` / `stop` 都幂等。
+  线程退干净）。`start()` 先用 `QueryAllTracesW` 枚举所有会话，停掉**一切** `Workbench-Net-Meter-` 前缀的残留
+  （`stop_stale_sessions`）—— 不止自己名字那条：进程崩溃 / dev 热重启留下的残留会话虽进程已死、却仍开着同一个
+  kernel-network provider，多个实时会话同时启用它时新会话的 `ProcessTrace` 收不到事件（2026-12-15 实机定位，
+  详见验证一节）。**关键坑**：`QueryAllTracesW` 前必须把每块 `EVENT_TRACE_PROPERTIES.Wnode.BufferSize` 初始化为
+  缓冲大小，否则它返回成功但 `count=0`、什么会话都枚举不到——2026-12-16 就是漏了这步导致修复形同虚设、只能重启
+  清残留。`start` / `stop` 都幂等。
 - **失败分档**：`StartTrace` 或 `EnableTraceEx2` 返回 5（`ERROR_ACCESS_DENIED`）就是 `need-privilege`
   （没以管理员运行），其余错误记 `error.log` 并报 `failed`；这两种都不进「没流量」那一档。已经在跑的会话 / 没权限时
   不重复起。
@@ -391,4 +396,14 @@ Get-NetAdapter | ft Name,InterfaceDescription,LinkSpeed,Status,HardwareInterface
    - 关掉「网速球」再打开 → ETW 会话随之停 / 起（`logman query -ets` 里 `Workbench-Net-Meter-*` 该跟着出现 / 消失），
      排行照常（重新开球后的头一两秒是「采样中」）；
    - 卡片收起后 `net_process_usage` **仍在每秒调用**（排行继续攒缓存），只是不画；
+   - **管理员运行、球在动但两页都空**（2026-12-15 实机定位）：根因是**遗留的 ETW 会话**——应用退出
+     （dev 热重启 / 强停）时来不及 `stop()`，`Workbench-Net-Meter-<旧PID>` 留在系统里、进程已死却还开着
+     `Microsoft-Windows-Kernel-Network` provider。多个实时会话同时启用这同一个 provider 时，**新会话的
+     `ProcessTrace` 收不到任何事件**：诊断实测 `state=ok` 但回调事件=0；`logman query -ets` 里有十几个
+     `Workbench-Net-Meter-*` 残留在跑，全部停掉后**不重启应用**，回调立刻从 0 涨到几千/秒、排行恢复。
+     修法：`start()` 时经 `QueryAllTracesW` 枚举所有会话，停掉一切 `Workbench-Net-Meter-` 前缀的残留
+     （`stop_stale_sessions`），不只停自己名字那条。
+     **排查陷阱**：普通权限的 shell / 探针 `StartTrace` 返回 5、`logman create` 报拒绝访问，这种环境抓不到
+     事件是工具假象，不能据此判生产代码坏；诊断要让**提权运行的应用**自己做（开发态 debug 不注入清单，
+     用管理员终端起 dev），或直接用管理员 shell 的 `logman query -ets` 查残留会话。
 10. 关掉设置里那个开关 → 窗口消失、ETW 会话停掉，`ball.json` 仍在。
