@@ -54,11 +54,26 @@ export const useNavStore = defineStore('nav', () => {
     { immediate: true },
   )
 
-  /** 是否处于首页布局编辑态：由首页顶栏那颗「编辑布局」进入，画布上的「完成」退出 */
+  /**
+   * 是否处于首页布局编辑态：由首页顶栏那颗「编辑布局」进入，画布上的「完成 / 取消」退出。
+   *
+   * 布局改动是即时落盘的，所以进编辑态先让 settings 拍一份快照，供「取消」整份退回。
+   */
   const layoutEditing = ref(false)
 
   function setLayoutEditing(value: boolean): void {
+    if (value === layoutEditing.value)
+      return
+
+    if (value) {
+      settingsStore.beginLayoutEdit()
+    }
+    else {
+      // 完成：保留已落盘的改动，丢弃快照
+      settingsStore.endLayoutEdit()
+    }
     layoutEditing.value = value
+
     // 布局只有首页有得编辑（入口在首页顶栏，但键盘 / 以后别的入口不一定，这里统一兜住），
     // 进编辑态先切回首页，免得顶栏变成了编辑条、面前却没有画布
     if (value && activeView.value !== 'home') {
@@ -67,11 +82,19 @@ export const useNavStore = defineStore('nav', () => {
     }
   }
 
-  /** 切页的共同部分：布局编辑只对首页画布有意义，切走时收掉 */
+  /** 取消编辑：退回进入前的布局并退出编辑态 */
+  async function cancelLayoutEditing(): Promise<void> {
+    await settingsStore.cancelLayoutEdit()
+    layoutEditing.value = false
+  }
+
+  /** 切页的共同部分：布局编辑只对首页画布有意义，切走时收掉（按「完成」处理，保留改动） */
   function applyView(value: ViewId): void {
     activeView.value = value
-    if (value !== 'home')
+    if (value !== 'home' && layoutEditing.value) {
+      settingsStore.endLayoutEdit()
       layoutEditing.value = false
+    }
   }
 
   async function setActiveView(value: ViewId): Promise<void> {
@@ -88,5 +111,6 @@ export const useNavStore = defineStore('nav', () => {
     applyView,
     layoutEditing,
     setLayoutEditing,
+    cancelLayoutEditing,
   }
 })

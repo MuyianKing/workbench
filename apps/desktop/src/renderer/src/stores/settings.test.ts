@@ -27,11 +27,14 @@ let themePatches: Array<Record<string, unknown>>
 let loadOrder: string[]
 /** 主题落地时对 <html> 的 class 切换：用来钉「同一个主题只落一次」 */
 let classToggle: ReturnType<typeof vi.fn>
+/** 适配层那侧累积的主题状态：updateThemeConfig 把补丁并进它、回合并后的整份 */
+let currentTheme: Record<string, unknown>
 
 beforeEach(() => {
   themePatches = []
   loadOrder = []
   classToggle = vi.fn()
+  currentTheme = { ...structuredClone(DEFAULT_THEME) }
   const workbench = new Proxy({} as Record<string, unknown>, {
     get: (_target, key) => {
       if (key === 'getBootstrap')
@@ -45,7 +48,7 @@ beforeEach(() => {
       if (key === 'getThemeConfig') {
         return async () => {
           loadOrder.push('theme')
-          return { ok: true, data: structuredClone(DEFAULT_THEME) }
+          return { ok: true, data: structuredClone(currentTheme) }
         }
       }
       if (key === 'updateSettings')
@@ -53,8 +56,9 @@ beforeEach(() => {
       if (key === 'updateThemeConfig') {
         return (patch: Record<string, unknown>) => {
           themePatches.push(patch)
-          // 真适配层回的是合并后的整份 theme.json；这里把补丁铺在默认主题上凑一份
-          return Promise.resolve({ ok: true, data: { ...DEFAULT_THEME, ...patch } })
+          currentTheme = { ...currentTheme, ...patch }
+          // 真适配层回的是合并后的整份 theme.json；这里把补丁铺在累积主题上凑一份
+          return Promise.resolve({ ok: true, data: structuredClone(currentTheme) })
         }
       }
       return () => Promise.resolve({ ok: true, data: {} })
@@ -106,6 +110,72 @@ describe('布局落盘只送该送的字段', () => {
 
     store.settings.appName = '小助手'
     expect(store.viewLabelOf('ai')).toBe('小助手')
+  })
+})
+
+describe('布局编辑的取消', () => {
+  // themeConfig 是 Vue 响应式代理，structuredClone 不了；布局全是 JSON-safe 数据，JSON 深拷贝够用
+  const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T
+
+  it('取消把间距与栏结构整份退回进入编辑前的样子', async () => {
+    const store = useSettingsStore()
+    await store.loadAppearance()
+
+    const gapBefore = store.themeConfig.cardGap
+    const colsBefore = clone(store.themeConfig.columns)
+    const cardsBefore = clone(store.themeConfig.cards)
+
+    store.beginLayoutEdit()
+    // 编辑态里连改几样：改间距、改行高模式（都即时落盘），叠加出一份和基线不同的布局
+    await store.setCardGap(30)
+    await store.toggleRowMode(colsBefore[0].rows[0].id)
+
+    expect(store.themeConfig.cardGap).not.toBe(gapBefore)
+
+    await store.cancelLayoutEdit()
+
+    expect(store.themeConfig.cardGap).toBe(gapBefore)
+    expect(store.themeConfig.columns).toEqual(colsBefore)
+    expect(store.themeConfig.cards).toEqual(cardsBefore)
+    // 取消落盘的是进入前的那份（三字段补丁）
+    const last = themePatches.at(-1)!
+    expect(last).toMatchObject({
+      cardGap: gapBefore,
+      columns: colsBefore,
+      cards: cardsBefore,
+    })
+  })
+
+  it('完成后再取消不生效：快照已丢弃', async () => {
+    const store = useSettingsStore()
+    await store.loadAppearance()
+
+    store.beginLayoutEdit()
+    await store.setCardGap(22)
+    store.endLayoutEdit() // 完成：保留改动、丢弃快照
+    const beforeCancel = store.themeConfig.cardGap
+    const patchesBeforeCancel = themePatches.length
+
+    await store.cancelLayoutEdit()
+
+    expect(store.themeConfig.cardGap).toBe(beforeCancel)
+    expect(themePatches.length).toBe(patchesBeforeCancel)
+  })
+
+  it('每次进入编辑都重拍快照，不残留上一次的', async () => {
+    const store = useSettingsStore()
+    await store.loadAppearance()
+
+    store.beginLayoutEdit()
+    await store.setCardGap(31)
+    store.endLayoutEdit() // 保留为 31
+
+    const baseline = store.themeConfig.cardGap
+    store.beginLayoutEdit() // 重拍：基线上一次结束后的 31
+    await store.setCardGap(9)
+    await store.cancelLayoutEdit()
+
+    expect(store.themeConfig.cardGap).toBe(baseline)
   })
 })
 

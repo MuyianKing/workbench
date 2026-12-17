@@ -1,4 +1,4 @@
-import type { CardPlacement, ColumnId, HomeCardId, RowId, RowTarget, ThemeConfig, ViewId, WidthField } from '@workbench/appearance'
+import type { CardPlacement, ColumnId, HomeCardId, HomeColumn, RowId, RowTarget, ThemeConfig, ViewId, WidthField } from '@workbench/appearance'
 import type { Ref } from 'vue'
 import type { AppSettings } from '@/types'
 import { addColumn as addColumnTo, clampCardGap, clampColumnWidth, clampRowHeight, clampVideoFloatHeight, clampVideoFloatPercent, clampVideoFloatWidth, clampWidth, COLUMN_WIDTH_DEFAULT, DEFAULT_THEME, moveCard as placeCard, setColumnWidths as placeColumnWidths, removeColumn as removeColumnFrom, rowHeightMin, rowOf, sanitizeTheme, VIEW_LABELS } from '@workbench/appearance'
@@ -37,6 +37,57 @@ export function useSettingsLayout({ settings }: { settings: Ref<AppSettings> }) 
     }
     applyThemeConfig(result.data)
     return true
+  }
+
+  /**
+   * 布局编辑态进入时拍下的那份快照（只含编辑能改动的三项）。
+   *
+   * 编辑期间每次操作都即时落盘（见 saveThemeConfig），所以「取消」要能整份退回，就得在
+   * 进入编辑前留一份当时的样子。外观那几项（明暗 / 主题色 / 导航顺序等）不在首页编辑态里改，
+   * 快照不带它们，免得取消时把编辑态之外改的外观也一起冲掉。
+   */
+  interface LayoutSnapshot {
+    cardGap: number
+    columns: HomeColumn[]
+    cards: Record<HomeCardId, CardPlacement>
+  }
+
+  function cloneLayout(layout: ThemeConfig): LayoutSnapshot {
+    return {
+      cardGap: layout.cardGap,
+      columns: layout.columns.map(column => ({
+        ...column,
+        rows: column.rows.map(row => ({ ...row })),
+      })),
+      cards: Object.fromEntries(
+        (Object.keys(layout.cards) as HomeCardId[]).map(id => [id, { ...layout.cards[id] }]),
+      ) as Record<HomeCardId, CardPlacement>,
+    }
+  }
+
+  let layoutSnapshot: LayoutSnapshot | null = null
+
+  /** 进入编辑态：拍下此刻的布局。每次进都重拍，覆盖上一次可能没用完的快照 */
+  function beginLayoutEdit(): void {
+    layoutSnapshot = cloneLayout(themeConfig.value)
+  }
+
+  /** 完成 / 切页退出编辑态：丢弃快照，保留已经落盘的改动 */
+  function endLayoutEdit(): void {
+    layoutSnapshot = null
+  }
+
+  /** 取消编辑：把布局整份退回进入前的快照并落盘，随后清掉快照 */
+  async function cancelLayoutEdit(): Promise<void> {
+    if (!layoutSnapshot)
+      return
+    const snapshot = layoutSnapshot
+    await saveThemeConfig({
+      cardGap: snapshot.cardGap,
+      columns: snapshot.columns,
+      cards: snapshot.cards,
+    })
+    layoutSnapshot = null
   }
 
   /**
@@ -231,6 +282,9 @@ export function useSettingsLayout({ settings }: { settings: Ref<AppSettings> }) 
     cardGap,
     applyThemeConfig,
     saveThemeConfig,
+    beginLayoutEdit,
+    endLayoutEdit,
+    cancelLayoutEdit,
     moveCard,
     setRowHeight,
     toggleRowMode,

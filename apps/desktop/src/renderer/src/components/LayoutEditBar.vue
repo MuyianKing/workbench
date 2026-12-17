@@ -7,7 +7,7 @@
  * 进出编辑态不会让下面的画布上下跳；而那颗「编辑布局」按钮本来就在这一行的右端，
  * 进入 / 退出因此都发生在同一处。
  */
-import { Refresh, Select } from '@element-plus/icons-vue'
+import { Close, Refresh, Select } from '@element-plus/icons-vue'
 import { confirmAction } from '@/notify'
 import { useNavStore } from '@/stores/nav'
 import { useSettingsStore } from '@/stores/settings'
@@ -25,6 +25,11 @@ async function resetLayout(): Promise<void> {
   if (ok)
     await settings.resetLayout()
 }
+
+/** 取消：这次编辑里的改动全部退回进入编辑前的样子，并退出编辑态 */
+async function cancelEdit(): Promise<void> {
+  await store.cancelLayoutEditing()
+}
 </script>
 
 <template>
@@ -36,6 +41,9 @@ async function resetLayout(): Promise<void> {
       <b class="mono">{{ settings.cardGap }}px</b>
     </span>
     <div class="layoutbar__tools">
+      <el-button size="small" :icon="Close" @click="cancelEdit">
+        取消
+      </el-button>
       <el-button size="small" :icon="Refresh" @click="resetLayout">
         恢复默认
       </el-button>
