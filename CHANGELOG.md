@@ -8,6 +8,10 @@
 
 ## [未发布]
 
+### 调整
+
+- AGENTS.md 收冗余：跨模块事实下沉到对应模块 / dev-notes，闸门只留硬约束与指针；3.3.13 钉版理由与「test / cargo 不并行」补进 `docs/dev-notes/build-performance.md`。
+
 ## [0.6.0] - 2026-12-17
 
 ### 新特性
