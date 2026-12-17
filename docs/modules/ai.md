@@ -150,12 +150,12 @@
   端点由 `models_write` **一次写整份**成`models.json`（数据目录下的 `pi\`：安装版 `%APPDATA%\Workbench\data\pi\`，
   开发版 `%APPDATA%\Workbench-dev\data\pi\`；不做增量 —— 增量会留残影）；**停用的服务与模型不进文件**（`aiProviderPayload`），
   界面能挑的与 Pi 看到的一致。**`apiKey` 是环境变量引用**（`$WORKBENCH_AI_KEY`），文件里不落明文（几个服务共用一个变量名是安全的：
-  一轮只起一个进程）。**API 形态只认`openai-completions` / `anthropic-messages`**（`AI_API_FORMATS`），
-  别凭印象加。**服务名只收小写字母 /数字 / 连字符**（`sanitizeAiName`）—— 它同时是 models.json 键、凭据名与 `--provider` 值，
+  一轮只起一个进程）。**API 形态只认`openai-completions` / `anthropic-messages` / `openai-responses`**（`AI_API_FORMATS`），
+  三个 id 都来自 Pi 自己的实现（Responses 走它 api/openai-responses 的 `client.responses.create`，自动往 baseUrl 拼 `/responses`），别凭印象加。**服务名只收小写字母 /数字 / 连字符**（`sanitizeAiName`）—— 它同时是 models.json 键、凭据名与 `--provider` 值，
   别放宽。
 - **厂商预设只填地址**（`AI_PROVIDER_PRESETS`）：收进去的判据是**地址与形态都没争议**，宁可少列（地址写错 用户会以为 key 不对）；
   **清单由端点自己报**（不内置模型清单），但**能力默认值从随包 Pi 的内置目录预填**（见下条「四层」）—— 端点只报 id 不报能力，不预填会把视觉模型配成纯文本。
-- **模型列表从端点拉**（`ai_models_fetch`）：`openai-completions` 走 `{baseUrl}/models`，`anthropic-messages` 的 baseUrl 到主机为止、走 `/v1/models`（`models_url`），
+- **模型列表从端点拉**（`ai_models_fetch`）：`openai-completions` / `openai-responses` 走 `{baseUrl}/models`，`anthropic-messages` 的 baseUrl 到主机为止、走 `/v1/models`（`models_url`），
   带 `/v1` 的中转地址不再补一层。打的是用户自己的端点（同主机同 Key），只有粘 Key / 点「获取列表」才走。回包几种形状都认（`data` / `models` /顶层数组）；
   端点没报的给 0 / null 由渲染层兜底；密钥先用草稿里刚粘的那把。
 - **上下文 / 最大输出 / 思考 / 图片按「端点报 → 内置目录认 → 按名字认 → 留空」四层**：

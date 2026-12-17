@@ -17,7 +17,7 @@ import { AI_BUILTIN_MODELS } from './ai-builtin-models.generated'
  * 密钥 + 模型清单（每条可启停，带上下文与思考档位）。落点分三处：名称 / Base URL / API 形态 /
  * 模型清单进设置；密钥进 Windows 凭据管理器；Pi 用的那份 models.json 由 Rust 生成
  * （src-tauri/src/ai.rs 的 models_write —— apiKey 写的是环境变量引用，不落明文）。
- * HTTP 形态只认登记过的那两个（AI_API_FORMATS），厂商预设只填地址（AI_PROVIDER_PRESETS）。
+ * HTTP 形态只认登记过的那三种（AI_API_FORMATS），厂商预设只填地址（AI_PROVIDER_PRESETS）。
  *
  * 会话（`AiSession`）也在这份里：一个会话 = 一个工作目录里的一段连续对话，与 Pi 自己的
  * 会话文件一一对应 —— 连续多轮与「重启后接着聊」都是它的功劳，不是应用自己攒的上下文。
@@ -25,7 +25,7 @@ import { AI_BUILTIN_MODELS } from './ai-builtin-models.generated'
 
 // ---------- AI 服务（模型管理弹窗里的那些） ----------
 
-/** API 形态：models.json 的 `api` 字段认的 id（两个都来自 Pi 自己的材料，别凭印象加） */
+/** API 形态：models.json 的 `api` 字段认的 id（三个都来自 Pi 自己的材料，别凭印象加） */
 export interface AiApiFormat {
   id: string
   label: string
@@ -34,6 +34,7 @@ export interface AiApiFormat {
 export const AI_API_FORMATS: AiApiFormat[] = [
   { id: 'openai-completions', label: 'Chat Completions（/chat/completions）' },
   { id: 'anthropic-messages', label: 'Anthropic Messages（/v1/messages）' },
+  { id: 'openai-responses', label: 'Responses（/responses）' },
 ]
 
 /**

@@ -344,9 +344,14 @@ pub fn key_clear(provider: &str) -> Result<(), String> {
     crate::credentials::remove(&credential_provider(&provider))
 }
 
-/// 允许的 API 形态（models.json 的 `api` 字段）。两个 id 都来自 Pi 自己的材料：
-/// `openai-completions` 见它文档的示例，`anthropic-messages` 见它事件流的 api 字段。
-const API_FORMATS: [&str; 2] = ["openai-completions", "anthropic-messages"];
+/// 允许的 API 形态（models.json 的 `api` 字段）。三个 id 都来自 Pi 自己的材料：
+/// `openai-completions` 见它文档的示例，`anthropic-messages` 见它事件流的 api 字段，
+/// `openai-responses` 见它 api/openai-responses 的实现（client.responses.create）。
+const API_FORMATS: [&str; 3] = [
+    "openai-completions",
+    "anthropic-messages",
+    "openai-responses",
+];
 
 /// Pi 认的那七个思考档位（它自己的 defaults.js；`thinkingLevelMap` 只收这几个键）。
 const THINKING_LEVELS: [&str; 7] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
@@ -1197,6 +1202,11 @@ mod tests {
         assert_eq!(
             url("https://ark.cn-beijing.volces.com/api/v3", "openai-completions"),
             "https://ark.cn-beijing.volces.com/api/v3/models"
+        );
+        // Responses 与 Chat Completions 共用 OpenAI 的列表端点（baseUrl 本就含 /v1）
+        assert_eq!(
+            url("https://api.openai.com/v1", "openai-responses"),
+            "https://api.openai.com/v1/models"
         );
         assert!(models_url("api.anthropic.com", "anthropic-messages").is_err());
     }
