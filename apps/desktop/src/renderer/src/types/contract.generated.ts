@@ -123,6 +123,14 @@ export interface ProjectGitPull {
   received: boolean
 }
 
+export interface RepoGitFile {
+  text: string
+  binary: boolean
+  tooLarge: boolean
+  lossy: boolean
+  truncated: boolean
+}
+
 export interface TokenDevice {
   id: string
   name: string

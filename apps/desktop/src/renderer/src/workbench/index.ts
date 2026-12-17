@@ -77,6 +77,8 @@ const domainsApi = {
     git.compareCommits(root, base, target),
   loadGitPatch: (root: string, base: string, target: string, path: string) =>
     git.loadPatch(root, base, target, path),
+  loadGitFile: (root: string, hash: string, path: string) =>
+    git.loadFile(root, hash, path),
 
   // ---------- AI 热点（本地缓存 + 宿主侧的内置源白名单） ----------
   getAiNews: () => aiNews.getAiNews(),

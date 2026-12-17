@@ -665,6 +665,7 @@ fn main() {
             repo_git::repo_git_commit,
             repo_git::repo_git_compare,
             repo_git::repo_git_patch,
+            repo_git::repo_git_file,
             ai_news::ai_news_load,
             ai_news::ai_news_save,
             ai_news::ai_news_fetch,

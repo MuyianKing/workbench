@@ -10,6 +10,7 @@ import type {
   GitCommitDetail,
   GitCommitPage,
   GitCompare,
+  GitFileContent,
   GitPatch,
   GitRepoInfo,
   GitTreePage,
@@ -46,4 +47,7 @@ export interface GitChannel {
 
   /** 一个文件的补丁（base 为空串 = 根提交） */
   loadGitPatch: (root: string, base: string, target: string, path: string) => Promise<Result<GitPatch>>
+
+  /** 某个提交下文件的完整内容（「查看当前版本的全部代码」；hash = 新版 / 目标提交） */
+  loadGitFile: (root: string, hash: string, path: string) => Promise<Result<GitFileContent>>
 }

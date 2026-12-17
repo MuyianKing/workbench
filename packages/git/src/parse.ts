@@ -15,6 +15,7 @@ import type {
   GitCommitDetail,
   GitCommitPage,
   GitCompare,
+  GitFileContent,
   GitFileStatus,
   GitPatch,
   GitRepoInfo,
@@ -268,6 +269,17 @@ export function parseGitPatch(raw: unknown): GitPatch {
   const value = asRecord(raw)
   return {
     patch: typeof value.patch === 'string' ? value.patch : '',
+    binary: asBool(value.binary),
+    tooLarge: asBool(value.tooLarge),
+    lossy: asBool(value.lossy),
+    truncated: asBool(value.truncated),
+  }
+}
+
+export function parseFileContent(raw: unknown): GitFileContent {
+  const value = asRecord(raw)
+  return {
+    text: typeof value.text === 'string' ? value.text : '',
     binary: asBool(value.binary),
     tooLarge: asBool(value.tooLarge),
     lossy: asBool(value.lossy),

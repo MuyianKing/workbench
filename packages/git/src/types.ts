@@ -129,3 +129,16 @@ export interface GitPatch {
   /** 补丁过长，宿主截断过 */
   truncated: boolean
 }
+
+/** 某个提交下文件的完整内容（`git show <commit>:<path>` 的 blob 原文） */
+export interface GitFileContent {
+  /** 文件完整文本；二进制 / 过大时为空串 */
+  text: string
+  binary: boolean
+  /** 单侧文件超过上限，宿主没有取内容 */
+  tooLarge: boolean
+  /** 不是 UTF-8，非 UTF-8 字节被替换成了替换字符 */
+  lossy: boolean
+  /** 内容过长，宿主截断过 */
+  truncated: boolean
+}

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { GitChangedFile, GitPatch, ParsedPatch, PatchRow, SplitRow } from '@workbench/git'
+import type { GitChangedFile, GitFileContent, GitPatch, ParsedPatch, PatchRow, SplitRow } from '@workbench/git'
 import { ArrowDown, Close, Document, FullScreen, Warning } from '@element-plus/icons-vue'
 import { buildSplitRows, parsePatch, shortHash } from '@workbench/git'
 import { computed } from 'vue'
@@ -8,10 +8,12 @@ import { formatTimestamp } from '@/format'
 /**
  * 单文件补丁：把 `git diff -U3` 的原文拆成可读的差异表。
  *
- * 两种视图（右上角分段切换，默认并排）：
+ * 三种视图（右上角分段切换，默认并排）：
  *  - **并排**（split）：左旧右新，连续的删除块与新增块按顺序一一配对成「修改行」，
  *    多余的单边显示；口径在 `@workbench/git` 的 `buildSplitRows`（有单测）。
  *  - **统一**（unified）：Git 原生的一列排布，顺着看大段上下文更省横向空间。
+ *  - **全文**（full）：显示所选提交（新版 / 对比目标）下这个文件的完整内容，带行号；
+ *    内容由宿主 `repo_git_file` 按需读取，切到这一档时是瞬时的。
  *
  * 全屏（补丁栏最右那颗开关）只是把意图报给宿主：状态与落点归 GitDiffPane（它负责把
  * 这块代码区 Teleport 出去铺满内容区），组件自己不知道 fixed 与坐标。
@@ -24,7 +26,7 @@ import { formatTimestamp } from '@/format'
  *
  * 滚动容器只有一个：横向与纵向都由它管，行号列不跟着横向滚（`position: sticky`）。
  */
-type ViewMode = 'split' | 'unified'
+type ViewMode = 'split' | 'unified' | 'full'
 
 const props = defineProps<{
   /** 当前视图：由页面状态持有，切提交 / 换文件 / 换页都不重置 */
@@ -32,6 +34,10 @@ const props = defineProps<{
   patch: GitPatch | null
   loading: boolean
   error: string
+  /** 所选文件在新版（所选提交 / 对比目标）下的完整内容，「全文」视图用 */
+  fileContent?: GitFileContent | null
+  fileLoading?: boolean
+  fileError?: string
   /** 当前文件：补丁栏首行显示路径与增删数；没有选中文件时为 null */
   file?: GitChangedFile | null
   /** 这次提交（或对比）的全部改动文件：全屏时左上角的路径是颗下拉，切文件用 */
@@ -54,6 +60,7 @@ const emit = defineEmits<{
 const VIEW_OPTIONS: { label: string, value: ViewMode }[] = [
   { label: '并排', value: 'split' },
   { label: '统一', value: 'unified' },
+  { label: '全文', value: 'full' },
 ]
 
 /** 分段控件直接读写父组件那份状态（v-model:view），组件自己不另存一份 */
@@ -109,6 +116,14 @@ function versionLabel(version?: { hash: string, time: number } | null): string {
   const hash = shortHash(version.hash)
   return version.time > 0 ? `${hash} · ${formatTimestamp(version.time)}` : hash
 }
+
+/** 全文按行拆开（保留末尾空行），每行带行号；只有全文视图渲染时用 */
+const fullLines = computed<{ no: number, text: string }[]>(() => {
+  const content = props.fileContent
+  if (!content || content.binary || content.tooLarge || !content.text)
+    return []
+  return content.text.split('\n').map((text, index) => ({ no: index + 1, text }))
+})
 </script>
 
 <template>
@@ -152,7 +167,6 @@ function versionLabel(version?: { hash: string, time: number } | null): string {
         <span class="is-del">-{{ props.file.deleted }}</span>
       </span>
       <el-segmented
-        v-if="hasHunk"
         v-model="view"
         class="patch__toggle"
         :options="VIEW_OPTIONS"
@@ -174,7 +188,70 @@ function versionLabel(version?: { hash: string, time: number } | null): string {
       </el-tooltip>
     </div>
 
-    <div v-if="props.loading" class="state">
+    <!-- 全文：所选提交（新版 / 对比目标）下这个文件的完整内容，带行号 -->
+    <template v-if="view === 'full'">
+      <p v-if="props.newVersion" class="patch__note">
+        当前版本：{{ versionLabel(props.newVersion) }}
+      </p>
+      <div v-if="props.fileLoading" class="state">
+        正在读取文件全文…
+      </div>
+      <div v-else-if="props.fileError" class="state state--error">
+        {{ props.fileError }}
+      </div>
+      <EmptyState
+        v-else-if="!props.fileContent"
+        compact
+        :icon="Document"
+        text="没有文件内容"
+        hint="选一个文件看它的完整代码"
+      />
+      <EmptyState
+        v-else-if="props.fileContent.binary"
+        compact
+        :icon="Document"
+        text="二进制文件"
+        hint="不显示文本代码"
+      />
+      <EmptyState
+        v-else-if="props.fileContent.tooLarge"
+        compact
+        :icon="Warning"
+        text="文件太大，没有取内容"
+        hint="单侧超过 1 MB"
+      />
+      <template v-else>
+        <p v-if="props.fileContent.lossy" class="patch__note">
+          文件内容不是 UTF-8，非 UTF-8 字节显示为替换字符
+        </p>
+        <p v-if="props.fileContent.truncated" class="patch__note">
+          文件过长，只显示前一部分
+        </p>
+        <div v-if="!fullLines.length" class="state">
+          空文件
+        </div>
+        <div v-else class="patch__scroll">
+          <table class="patch__table patch__table--full">
+            <colgroup>
+              <col class="full__col-no">
+              <col>
+            </colgroup>
+            <tbody>
+              <tr v-for="line in fullLines" :key="line.no">
+                <td class="full__no">
+                  {{ line.no }}
+                </td>
+                <td class="full__code">
+                  {{ line.text }}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </template>
+    </template>
+
+    <div v-else-if="props.loading" class="state">
       正在读取差异…
     </div>
     <div v-else-if="props.error" class="state state--error">
@@ -459,6 +536,27 @@ function versionLabel(version?: { hash: string, time: number } | null): string {
 .patch__table td {
   padding: 0 var(--sp-2);
   vertical-align: top;
+}
+
+/* ---------- 全文视图：行号 + 整行代码，不带增删着色 ---------- */
+
+.full__col-no {
+  width: 3.2em;
+}
+
+.full__no {
+  background: var(--bg-inset);
+  color: var(--ink-3);
+  text-align: right;
+  user-select: none;
+  border-right: 1px solid var(--border);
+  font-variant-numeric: tabular-nums;
+}
+
+.full__code {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  color: var(--ink);
 }
 
 /* ---------- 统一视图：旧行号 / 新行号 / 标记 / 内容 ---------- */

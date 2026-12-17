@@ -1,5 +1,5 @@
 import type { GitChangedFile, GitCommit } from '@workbench/git'
-import type { GitCommitDetail, GitCompare, GitPatch, GitRepoInfo, GitTreePage, Result } from '@/types'
+import type { GitCommitDetail, GitCompare, GitFileContent, GitPatch, GitRepoInfo, GitTreePage, Result } from '@/types'
 import { pushRepoHistory, sanitizeGitRepoRoot } from '@workbench/git'
 import { defineStore } from 'pinia'
 /**
@@ -91,12 +91,17 @@ export const useGitStore = defineStore('git', () => {
   const patchLoading = ref(false)
   const patchError = ref('')
 
+  /** 所选文件在「新版」（所选提交 / 对比目标）下的完整内容，供「全文」视图用 */
+  const fileContent = ref<GitFileContent | null>(null)
+  const fileLoading = ref(false)
+  const fileError = ref('')
+
   /**
-   * 补丁视图：并排（默认）/ 统一。它住在页面状态里而不是补丁组件内部 ——
-   * 切提交时右栏文件清单会短暂清空、补丁组件被卸载重建，状态放在组件里就会弹回默认。
-   * 换仓库 / 换页也保持用户刚选的那一档；重启应用回到默认。
+   * 补丁视图：并排（默认）/ 统一 / 全文（所选版本下文件的完整内容）。
+   * 它住在页面状态里而不是补丁组件内部 —— 切提交时右栏文件清单会短暂清空、补丁组件被卸载重建，
+   * 状态放在组件里就会弹回默认。换仓库 / 换页也保持用户刚选的那一档；重启应用回到默认。
    */
-  const patchView = ref<'unified' | 'split'>('split')
+  const patchView = ref<'unified' | 'split' | 'full'>('split')
 
   let openJob = 0
   let branchJob = 0
@@ -105,6 +110,7 @@ export const useGitStore = defineStore('git', () => {
   let detailJob = 0
   let compareJob = 0
   let patchJob = 0
+  let fileJob = 0
 
   const root = computed(() => repo.value?.root ?? '')
   /** 用户选中的目录相对仓库根的位置（空串 = 仓库根）；左栏目录树只展开这个子树 */
@@ -153,6 +159,7 @@ export const useGitStore = defineStore('git', () => {
   function resetDetail(): void {
     detailJob += 1
     patchJob += 1
+    fileJob += 1
     detail.value = null
     detailError.value = ''
     detailLoading.value = false
@@ -160,6 +167,9 @@ export const useGitStore = defineStore('git', () => {
     patch.value = null
     patchError.value = ''
     patchLoading.value = false
+    fileContent.value = null
+    fileError.value = ''
+    fileLoading.value = false
   }
 
   function resetCompare(): void {
@@ -520,6 +530,8 @@ export const useGitStore = defineStore('git', () => {
   /**
    * 取一个改动文件的补丁。`base` / `target` 在调用时取当前右侧的身份，
    * 不依赖「稍后可能已经变了」的 computed。
+   * 同时取这个文件在新版（target）下的完整内容，供「全文」视图用 —— 两者都按需现问 git，
+   * 全文只在切到那一档时才显示，但一起取让切换是瞬时的。
    */
   async function selectFile(path: string): Promise<void> {
     const base = activeBase.value
@@ -530,19 +542,34 @@ export const useGitStore = defineStore('git', () => {
     selectedFile.value = path
     patch.value = null
     patchError.value = ''
-    const job = (patchJob += 1)
+    fileContent.value = null
+    fileError.value = ''
+    const patchToken = (patchJob += 1)
+    const fileToken = (fileJob += 1)
     patchLoading.value = true
+    fileLoading.value = true
 
-    const result = await window.workbench.loadGitPatch(root.value, base, target, path)
-    if (job !== patchJob)
+    const [patchResult, fileResult] = await Promise.all([
+      window.workbench.loadGitPatch(root.value, base, target, path),
+      window.workbench.loadGitFile(root.value, target, path),
+    ])
+
+    if (fileToken === fileJob) {
+      fileLoading.value = false
+      if (!fileResult.ok || !fileResult.data)
+        fileError.value = fileResult.error ?? '读取文件内容失败'
+      else
+        fileContent.value = fileResult.data
+    }
+    if (patchToken !== patchJob)
       return
     patchLoading.value = false
 
-    if (!result.ok || !result.data) {
-      patchError.value = result.error ?? '读取文件差异失败'
+    if (!patchResult.ok || !patchResult.data) {
+      patchError.value = patchResult.error ?? '读取文件差异失败'
       return
     }
-    patch.value = result.data
+    patch.value = patchResult.data
   }
 
   /**
@@ -591,6 +618,9 @@ export const useGitStore = defineStore('git', () => {
     patch,
     patchLoading,
     patchError,
+    fileContent,
+    fileLoading,
+    fileError,
     patchView,
     activeFiles,
     activeBase,

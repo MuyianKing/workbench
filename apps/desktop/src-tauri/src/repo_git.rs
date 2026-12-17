@@ -17,6 +17,7 @@
 //!  - `--no-ext-diff` / `--no-textconv`：仓库自己的 `.gitattributes` 或 `diff.external`
 //!    可能指向一个外部程序，只读浏览不该顺带执行它。
 
+use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -122,6 +123,29 @@ pub fn repo_git_compare(root: String, base: String, target: String) -> Result<Va
 #[tauri::command(async)]
 pub fn repo_git_patch(root: String, base: String, target: String, path: String) -> Result<Value, String> {
     patch(&root, &base, &target, &path)
+}
+
+/// 读某个提交下文件的**完整内容**（「查看当前版本的全部代码」）。
+/// `hash` 是新版的提交号（单个提交 = 当前提交，对比 = 目标提交）。
+#[tauri::command(async)]
+pub fn repo_git_file(root: String, hash: String, path: String) -> Result<RepoGitFile, String> {
+    file(&root, &hash, &path)
+}
+
+/// 某个提交下文件的完整内容（`git show <commit>:<path>` 的 blob 原文）。
+// @contract
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepoGitFile {
+    /// 文件完整文本；二进制 / 过大时为空串
+    pub text: String,
+    pub binary: bool,
+    /// 单侧文件超过上限，宿主没有取内容
+    pub too_large: bool,
+    /// 不是 UTF-8，非 UTF-8 字节被替换成了替换字符
+    pub lossy: bool,
+    /// 内容过长，宿主截断过
+    pub truncated: bool,
 }
 
 // ---------- 实现 ----------
@@ -646,6 +670,67 @@ pub fn patch(root: &str, base: &str, target: &str, path: &str) -> Result<Value, 
         "lossy": lossy,
         "truncated": truncated,
     }))
+}
+
+/// 读某个提交下文件的完整内容：`git show <commit>:<path>` 的 blob 原文。
+///
+/// 与 `patch` 一样先按 `cat-file -s` 查大小：单侧超过上限就不取（界面也读不动），回
+/// `tooLarge`。非 UTF-8 按替换字符解并标 `lossy`，超长截断并标 `truncated`。
+/// 用 `--` 分隔的 `show <rev>:<path>` 形式读 blob：rev 已由 `check_hash` 收敛成十六进制，
+/// path 已由 `check_rel_path` 收敛成仓库内相对路径，不会拼进可执行的外部程序。
+pub fn file(root: &str, hash: &str, path: &str) -> Result<RepoGitFile, String> {
+    let root = repo_root(root)?;
+    let hash = check_hash(hash)?;
+    let path = check_rel_path(path, false)?;
+
+    let spec = format!("{hash}:{path}");
+    if let Ok(outcome) = run(&["cat-file", "-s", spec.as_str()], Some(&root), GIT_TIMEOUT) {
+        if outcome.ok() {
+            if let Ok(size) = outcome.stdout.trim().parse::<u64>() {
+                if size > TEXT_MAX {
+                    return Ok(RepoGitFile {
+                        text: String::new(),
+                        binary: false,
+                        too_large: true,
+                        lossy: false,
+                        truncated: false,
+                    });
+                }
+            }
+        }
+    }
+
+    let outcome = run_bytes(
+        &["show", "--no-color", spec.as_str()],
+        Some(&root),
+        GIT_TIMEOUT,
+    )?;
+    if outcome.timed_out {
+        return Err("读取文件内容超时".into());
+    }
+    if !outcome.ok() {
+        let stderr = String::from_utf8_lossy(&outcome.stderr).into_owned();
+        let detail = if stderr.trim().is_empty() {
+            String::from_utf8_lossy(&outcome.stdout).into_owned()
+        } else {
+            stderr
+        };
+        return Err(format!("git show 失败: {}", last_lines(&detail, 4)));
+    }
+
+    let lossy = std::str::from_utf8(&outcome.stdout).is_err();
+    let text = String::from_utf8_lossy(&outcome.stdout).into_owned();
+    // blob 里的 NUL 字节是二进制的可靠信号（文本不会出现它）。
+    let binary = text.contains('\0');
+    let (text, truncated) = truncate_text(text, PATCH_MAX);
+
+    Ok(RepoGitFile {
+        text,
+        binary,
+        too_large: false,
+        lossy,
+        truncated,
+    })
 }
 
 // ---------- 解析 ----------
@@ -1283,6 +1368,34 @@ mod tests {
         // 路径 / 提交号只认合法形状
         assert!(commit(&root, "--all").is_err());
         assert!(patch(&root, &first, &second, "../a.txt").is_err());
+
+        cleanup(&repo);
+    }
+
+    #[test]
+    fn file_reads_full_blob_at_a_commit() {
+        let repo = temp_repo("file");
+        if !repo.exists() {
+            return;
+        }
+        write(&repo, "a.txt", "line1\nline2\nline3\n");
+        let first = commit_all(&repo, "first");
+        write(&repo, "a.txt", "new\n");
+        let second = commit_all(&repo, "second");
+        let root = repo.to_string_lossy().into_owned();
+
+        // 取新版（second）的完整内容：是「new\n」，不是 diff
+        let full = file(&root, &second, "a.txt").unwrap();
+        assert_eq!(full.text, "new\n");
+        assert!(!full.too_large);
+        // 取旧版（first）：仍是当时的三行
+        let old = file(&root, &first, "a.txt").unwrap();
+        assert_eq!(old.text, "line1\nline2\nline3\n");
+
+        // 路径 / 提交号只认合法形状；不存在的路径报失败
+        assert!(file(&root, &second, "../a.txt").is_err());
+        assert!(file(&root, "--all", "a.txt").is_err());
+        assert!(file(&root, &second, "nope.txt").is_err());
 
         cleanup(&repo);
     }

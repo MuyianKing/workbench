@@ -7,7 +7,8 @@
 `apps/desktop/src/renderer/src/stores/git.ts`（页面状态）、`apps/desktop/src/renderer/src/components/git/`（页面与组件）。
 跨模块通用事实见 [features-and-architecture.md](../features-and-architecture.md)，红线见 [AGENTS.md](../../AGENTS.md)。
 
-- **只读**：只跑 `rev-parse` / `for-each-ref` / `log` / `ls-tree` / `show` / `diff` / `cat-file -s`，绝不 `add` / `commit` /
+- **只读**：只跑 `rev-parse` / `for-each-ref` / `log` / `ls-tree` / `show` / `diff` / `cat-file -s` / `cat-file -p`（`show <hash>:<path>`
+  读 blob 全文也归在 `show`），绝不 `add` / `commit` /
   `checkout` / `switch` / `push` / `pull` / `fetch` / `gc`。没有暂存、提交、切工作区、推拉这些入口 —— 那是另一件事，别顺手
   加进来（项目卡「⋯」里的 git pull 是**项目页**的入口，走 `project_git.rs`，不属于这一页，见
   [projects.md](projects.md)）。**「切换分支」是只读浏览**：分支下拉只把 `log` / `ls-tree` 的 ref 换成另一条 `refs/heads/*`，
@@ -102,6 +103,13 @@
   显示），配对口径在 `packages/git/src/patch.ts` 的 `buildSplitRows`（有单测）；**统一** 是 Git 原生的一列排布，顺着看大段
   上下文更省横向空间。两者共用同一份 `parsePatch` 行模型。所选视图住在 store 的 `patchView` 里（不是补丁组件内部）：切提交时
   右栏会短暂清空、补丁组件被卸载重建，状态放组件里会弹回默认；换文件 / 换仓库 / 换页也保持，重启应用才回到并排。
+- **全文视图**：`patchView` 的第三档「全文」显示**所选提交（新版 / 对比目标）**下这个文件的完整内容、带行号，用来「查看当前版本的
+  全部代码」。入口就在补丁栏那排「并排 / 统一 / 全文」分段里，复用 `patchView`，不另开显示态。`selectFile` 取补丁时**同时**取全文
+  （`Promise.all`，两条各自带令牌）：宿主 `repo_git_file` 跑 `git show <hash>:<path>` 读 blob 原文，同样先 `cat-file -s` 查大小
+  （单侧超过 1 MB 回 `tooLarge`）、非 UTF-8 按替换字符收并标 `lossy`、超 `PATCH_MAX` 截断并标 `truncated`、blob 含 NUL 标
+  `binary`。TS 侧 `parseFileContent` 收敛成 `GitFileContent`（`text` / `binary` / `tooLarge` / `lossy` / `truncated`）。
+  全文顶部标当前版本的短号与时间（`newVersion`，与并排新版头同一来源）；二进制 / 过大 / 非 UTF-8 / 截断各有对应提示，空文件明说。
+  全文是新增的只读命令，**仍只跑读命令**，不写仓库、不联网。
 - **并排视图顶部标左右两侧的版本时间**：一行「旧版 / 新版」各占一半，旧版红（`--st-fail`）、新版绿（`--st-ok`），
   与下面差异行的着色语义一致，不然左右两列分不出谁是新的。每个版本写短号 + `formatTimestamp`（作者时间，`MM-DD HH:mm`）。
   单个提交时右侧是所选提交（`detail.time`），左侧是第一父提交 —— 宿主在 `commit` 里额外用 `git show -s --format=%at`
@@ -138,11 +146,11 @@
 ## 涉及文件
 
 ```
-  src/repo_git.rs        Git 页的只读宿主：仓库信息 / 分支 / 提交作者 / 提交 / 目录树 / 文件历史 / 提交差异 / 补丁
+  src/repo_git.rs        Git 页的只读宿主：仓库信息 / 分支 / 提交作者 / 提交 / 目录树 / 文件历史 / 提交差异 / 补丁 / 文件全文
   src/proc.rs            子进程原语；run_direct_bytes 给补丁按字节收输出
   src/sync.rs            git 管道（全局参数 / 环境 / 超时）与 run_bytes
-  packages/git           回包收敛（parse.ts）、diff 行模型与并排配对（patch.ts）、最近打开清单（repos.ts）、类型（types.ts；含 GitAuthorList）
+  packages/git           回包收敛（parse.ts）、diff 行模型与并排配对（patch.ts）、最近打开清单（repos.ts）、类型（types.ts；含 GitAuthorList / GitFileContent）
   workbench/git.ts       通道适配（invoke + parse，失败收敛成 Result）
-  stores/git.ts          页面状态：仓库 / 历史来源 / 选中提交 / 对比 / 补丁
+  stores/git.ts          页面状态：仓库 / 历史来源 / 选中提交 / 对比 / 补丁 / 文件全文
   components/git/        GitView / GitFileTree / GitCommitList / GitDiffPane / GitChangedFiles / GitPatchView / GitRepoMenu（头部与空态共用的换仓库菜单）
 ```
