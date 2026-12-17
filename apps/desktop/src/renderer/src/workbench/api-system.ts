@@ -158,6 +158,8 @@ export const systemApi = {
 
   /** nvm 只读探测：目录、settings.txt、软链都由 Rust 扫，形状与 NvmStatus 一致 */
   getNvmStatus: () => guard(nvm.status(), '读取 nvm 状态失败'),
+  /** 全局切 Node 版本：Rust 重建软链，成功带回重新探测的状态 */
+  useNvmVersion: (version: string) => nvm.use(version),
 
   /** nrm：镜像清单与「当前是哪个」都问 nrm 自己（见 src-tauri/src/nrm.rs） */
   getNrmStatus: () => guard(nrm.status(), '读取 nrm 状态失败'),

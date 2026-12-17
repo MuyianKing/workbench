@@ -2,11 +2,12 @@
  * nvm 适配层的失败收敛。
  *
  * 跑在 node 环境里，没有 window，所以先补一个最小的假 Tauri 桥（与 state.test.ts 同一条路子）：
- * 用例按需给 `nvm_status` / `nvm_node_dir` 挂桩，其余命令一律回 null。
+ * 用例按需给 `nvm_status` / `nvm_node_dir` / `nvm_use` 挂桩，其余命令一律回 null。
  *
  * 这几条钉的是「签名说不会失败，就得真不失败」：探测在 IPC 层面出问题时，
  * `checkNodeVersion` 不能变成一次未处理异常（它由「启动项目」直接 await，没有 try），
  * 而 `nodeDirFor` 的失败必须留下可查的痕迹（吞成 null 会让命令带着错误的 Node 跑）。
+ * `use` 的用例钉的是：切换失败 / 切完重探失败都要收敛成 fail，不往外抛。
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -72,5 +73,36 @@ describe('nvm 版本目录', () => {
     handlers.nvm_node_dir = () => Promise.resolve('C:\\nvm\\v20.11.1')
 
     expect(await nvm.nodeDirFor('20.11.1')).toBe('C:\\nvm\\v20.11.1')
+  })
+})
+
+describe('nvm 全局切换', () => {
+  it('切换失败时收敛成 fail，带上后端原因', async () => {
+    handlers.nvm_use = () => Promise.reject('请以管理员身份运行')
+
+    const result = await nvm.use('20.11.1')
+
+    expect(result.ok).toBe(false)
+    expect(result.error).toBe('请以管理员身份运行')
+  })
+
+  it('切换成功后带回重新探测的状态', async () => {
+    const next = { available: true, versions: ['20.11.1', '18.20.4'], current: '20.11.1' }
+    handlers.nvm_use = () => Promise.resolve(null)
+    handlers.nvm_status = () => Promise.resolve(next)
+
+    const result = await nvm.use('20.11.1')
+
+    expect(result.ok).toBe(true)
+    expect(result.data).toEqual(next)
+  })
+
+  it('切完重探失败也收敛成 fail，不往外抛', async () => {
+    handlers.nvm_use = () => Promise.resolve(null)
+    handlers.nvm_status = () => Promise.reject(new Error('重探挂了'))
+
+    const result = await nvm.use('20.11.1')
+
+    expect(result.ok).toBe(false)
   })
 })

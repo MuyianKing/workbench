@@ -28,6 +28,8 @@ export const useEnvironmentStore = defineStore('environment', () => {
   const pmInstallLog = ref('')
   /** nvm 探测结果：可选的项目级 Node 版本来自这里 */
   const nvm = ref<NvmStatus | null>(null)
+  /** 正在切换的全局 Node 版本，null 表示空闲 */
+  const nvmSwitching = ref<string | null>(null)
   /** nrm 探测结果：当前 npm 镜像与可切换的清单来自这里 */
   const nrm = ref<NrmStatus | null>(null)
   /** 正在切换的镜像名，null 表示空闲 */
@@ -321,6 +323,34 @@ export const useEnvironmentStore = defineStore('environment', () => {
   }
 
   /**
+   * 全局切到某个已安装的 Node 版本（重建 NVM_SYMLINK 软链，需管理员）。
+   *
+   * 改的是所有新进程的 Node，不只是 Workbench：成功与失败都给一句明确反馈，
+   * 并把重新探测的 nvm 状态落回去；node 那一行的版本也跟着重探。
+   */
+  async function useNvmVersion(version: string): Promise<boolean> {
+    if (nvmSwitching.value || !version)
+      return false
+
+    nvmSwitching.value = version
+    try {
+      const result = await window.workbench.useNvmVersion(version)
+      if (!result.ok) {
+        notifyError(result.error ?? `切换到 Node ${version} 失败`)
+        return false
+      }
+      nvm.value = result.data ?? nvm.value
+      // node 行取的是包管理器探测的 `node -v`，切完要重探才会跟着变
+      void refreshPackageManagers()
+      notifySuccess(`已切到 Node v${version}，新开终端生效`)
+      return true
+    }
+    finally {
+      nvmSwitching.value = null
+    }
+  }
+
+  /**
    * 换一个 npm 镜像源（nrm use）。
    *
    * 改的是 npm 的全局配置，此后所有不带自己的 .npmrc 的项目都走新源，
@@ -358,6 +388,7 @@ export const useEnvironmentStore = defineStore('environment', () => {
     pmInstalling,
     pmInstallLog,
     nvm,
+    nvmSwitching,
     nrm,
     nrmSwitching,
     envSnapshot,
@@ -381,6 +412,7 @@ export const useEnvironmentStore = defineStore('environment', () => {
     installGlobalTool,
     installPackageManager,
     installNrm,
+    useNvmVersion,
     useNrmRegistry,
     installListeners,
   }

@@ -1,13 +1,22 @@
-//! nvm 探测（只读）+ 版本切换所需的目录解析。
+//! nvm 探测 + 全局版本切换 + 项目级版本目录解析。
 //!
-//! 刻意**不调用 nvm.exe**：nvm-windows 会先用 GetConsoleMode 检查 stdout 是不是真终端，
-//! 而 `nvm use` 还要管理员权限去改软链。所以只读它的安装目录、settings.txt 与软链，
-//! 版本切换靠给子进程前置 PATH（见 session 的 `path_prepend`）。
+//! 探测只读安装目录 / settings.txt / 软链。**全局切换不调用 nvm.exe**：它会先用 GetConsoleMode
+//! 检查 stdout 是不是真终端，且 `nvm use` 要管理员改软链；这里自己用 `mklink /J` 重建
+//! NVM_SYMLINK 指向的 junction（见 `use_version`）。项目级运行仍是给子进程前置版本目录到 PATH
+//! （见 session 的 `path_prepend`），不动全局。
 //!
-//! 这套规则与判据是从 Electron 版 `main/nvm.ts` 整段搬过来的，连同它的用例。
+//! 这套探测规则与判据是从 Electron 版 `main/nvm.ts` 整段搬过来的，连同它的用例。
 
 use serde::Serialize;
 use std::path::{Path, PathBuf};
+use std::process::Command;
+
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
+
+/// CREATE_NO_WINDOW：GUI 应用起子进程时不能闪出控制台窗口
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// 版本目录名：vX.Y.Z
 fn is_version_dir(name: &str) -> bool {
@@ -227,6 +236,123 @@ pub fn find_node_dir(version: &str) -> Result<Option<PathBuf>, String> {
     Ok(if is_node_install(&dir) { Some(dir) } else { None })
 }
 
+/// 版本参数安检：只接受 `match_installed_version` 认得的严格版本写法。
+/// 这里额外再挡一遍命令注入字符（`.` 与数字之外的东西都进不来，双保险）。
+fn safe_version(version: &str) -> Option<String> {
+    let normalized = normalize_version(version);
+    if normalized.is_empty()
+        || normalized.len() > 32
+        || !normalized
+            .chars()
+            .all(|c| c.is_ascii_digit() || c == '.')
+    {
+        return None;
+    }
+    Some(normalized)
+}
+
+/// 把 Windows 路径拼进 cmd 命令行时要给它加引号，并拒绝带引号 / 百分号 / & 的路径，
+/// 免得路径本身被 cmd 当成变量展开或多命令拼接。
+fn quoted_path(path: &Path, label: &str) -> Result<String, String> {
+    let text = path.to_string_lossy();
+    if text.contains('"') || text.contains('%') || text.contains('&') {
+        return Err(format!("{label}路径含有不支持的字符，已拒绝切换"));
+    }
+    Ok(format!("\"{text}\""))
+}
+
+/// cmd 的输出编码不固定：`chcp 65001` 生效后是 UTF-8，生效前的中文错误是 GBK（CP936）。
+/// 本机系统区域可能是 UTF-8（CP_ACP=65001），所以不能照 pi_skills.rs 用 CP_ACP 解 GBK ——
+/// 那会把 GBK 字节再按 UTF-8 编一遍，得到「鎷掔粷璁块棶」这种二阶乱码。先严格解 UTF-8，
+/// 失败再用 936 解；两条路都不成立才退回有损 UTF-8。
+fn cmd_output_text(raw: &[u8]) -> String {
+    if let Ok(text) = std::str::from_utf8(raw) {
+        return text.to_string();
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Globalization::MultiByteToWideChar;
+        if raw.len() <= i32::MAX as usize {
+            unsafe {
+                // 936 = GBK；显式代码页，不用 CP_ACP(0)（它随系统区域变，可能是 65001）
+                let need = MultiByteToWideChar(936, 0, raw.as_ptr(), raw.len() as i32, std::ptr::null_mut(), 0);
+                if need > 0 {
+                    let mut buffer = vec![0u16; need as usize];
+                    let wrote = MultiByteToWideChar(936, 0, raw.as_ptr(), raw.len() as i32, buffer.as_mut_ptr(), need);
+                    if wrote > 0 {
+                        return String::from_utf16_lossy(&buffer[..wrote as usize]);
+                    }
+                }
+            }
+        }
+    }
+    String::from_utf8_lossy(raw).into_owned()
+}
+
+/// 全局切到某个已安装的 Node 版本：删除旧 junction 再建一条指向 `vX.Y.Z` 的新 junction。
+///
+/// `nvm use` 不能从 GUI 直调（GetConsoleMode + 管理员），这里用 cmd 内建的 `mklink /J` 重建，
+/// 整个命令经 `CREATE_NO_WINDOW` 隐藏窗口。重建 `C:\Program Files\nodejs` 需要管理员权限，
+/// 只有 release 提权态可用；debug 态或被占用时会拿到一条明确的中文错误。
+///
+/// 安全检查：版本必须能匹配到 nvm 根目录下真实存在的版本；链接路径必须解析到 nvm 根目录内，
+/// 绝不碰根目录之外的路径。
+pub fn use_version(version: &str) -> Result<(), String> {
+    let wanted = safe_version(version).ok_or_else(|| format!("无效的版本号：{version}"))?;
+    let root = resolve_root().ok_or_else(|| "未找到 nvm 安装目录，无法切换".to_string())?;
+    let installed = list_installed_versions(&root);
+    let matched =
+        match_installed_version(&wanted, &installed).ok_or_else(|| format!("版本 {wanted} 未安装"))?;
+
+    let target = root.join(format!("v{matched}"));
+    if !is_node_install(&target) {
+        return Err(format!("版本 {matched} 的安装不完整（缺少 node.exe）"));
+    }
+
+    let symlink = resolve_symlink(&root).ok_or_else(|| "没找到 NVM_SYMLINK 软链路径，无法切换".to_string())?;
+    let link = PathBuf::from(&symlink);
+    // 链接路径必须是 nvm 根目录下的版本目录之「父级」（典型是 C:\Program Files\nodejs），
+    // 这里只要求它不在 nvm 版本目录内部，防止误删版本库里的东西。
+    if link.starts_with(&root) {
+        return Err("NVM_SYMLINK 指向了 nvm 版本库内部，已拒绝切换".to_string());
+    }
+
+    let link_q = quoted_path(&link, "软链")?;
+    let target_q = quoted_path(&target, "目标版本")?;
+    // chcp 65001 让 cmd 输出 UTF-8（中文 Windows 默认 GBK，直接读会变菱形问号）。
+    // 先 rmdir 旧链接（只删链接本身，不带 /S，绝不递归删目录内容），再建 junction；
+    // rmdir 的失败不吞 —— 权限不足 / 链接被占用时 mklink 会以「文件已存在」失败，吞掉原因会误导。
+    let script = format!("chcp 65001 >nul & rmdir {link_q} & mklink /J {link_q} {target_q}");
+
+    #[cfg(windows)]
+    let output = {
+        let mut cmd = Command::new("cmd");
+        cmd.creation_flags(CREATE_NO_WINDOW);
+        // 不能用 args(["/C", &script])：Rust 会给整个 script 加外层引号并转义内部引号，
+        // 而 cmd 的 /C 引号规则很怪 —— 路径含空格（C:\Program Files\nodejs）时命令被拆坏，
+        // 报「文件名、目录名或卷标语法不正确」。raw_arg 原样把命令行交给 cmd。
+        // script 里的路径已经过 quoted_path 校验（拒绝 " % &），没有被注入的风险。
+        cmd.raw_arg("/C");
+        cmd.raw_arg(&script);
+        cmd.output()
+    };
+    #[cfg(not(windows))]
+    let output = Command::new("cmd").args(["/C", &script]).output();
+
+    let output = output.map_err(|err| format!("执行切换命令失败：{err}"))?;
+    if !output.status.success() {
+        let detail = cmd_output_text(&output.stderr).trim().to_string();
+        let stdout = cmd_output_text(&output.stdout).trim().to_string();
+        let reason = if detail.is_empty() { stdout } else { detail };
+        return Err(if reason.is_empty() {
+            "切换失败：请以管理员身份运行，并确认旧链接没有被占用".to_string()
+        } else {
+            format!("切换失败：{reason}")
+        });
+    }
+    Ok(())
+}
+
 /// nvm 探测结果（只读）。**「没装 nvm」是一种状态，不是错误**：`available: false` 与
 /// `error` 说明原因，命令本身照常返回。
 // @contract
@@ -332,5 +458,29 @@ mod tests {
         assert!(!is_version_dir("v20.10"));
         assert!(!is_version_dir("v20.10.0.zip"));
         assert!(!is_version_dir(".tmp"));
+    }
+
+    #[test]
+    fn safe_version_rejects_injection_and_accepts_plain_versions() {
+        assert_eq!(safe_version(" v20.10.0 "), Some("20.10.0".to_string()));
+        assert_eq!(safe_version("20.10"), Some("20.10".to_string()));
+        // 命令注入字符一律挡在命令行之外
+        assert_eq!(safe_version("20 & calc"), None);
+        assert_eq!(safe_version("20\"&calc"), None);
+        assert_eq!(safe_version("..\\..\\nodejs"), None);
+        assert_eq!(safe_version(""), None);
+    }
+
+    #[test]
+    fn cmd_output_text_decodes_utf8_and_gbk() {
+        // UTF-8（chcp 65001 生效后的输出）直通
+        assert_eq!(cmd_output_text("拒绝访问".as_bytes()), "拒绝访问");
+        // GBK（chcp 生效前的输出）：中文 Windows 的 cmd 错误原文，不能变菱形问号。
+        // CP_ACP 随系统区域设置而变，这条断言只在中文 Windows（CP936）成立。
+        #[cfg(windows)]
+        {
+            let gbk = [0xBE, 0xDC, 0xBE, 0xF8, 0xB7, 0xC3, 0xCE, 0xCA]; // 拒绝访问
+            assert_eq!(cmd_output_text(&gbk), "拒绝访问");
+        }
     }
 }

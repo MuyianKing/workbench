@@ -1146,6 +1146,14 @@ pub fn nvm_node_dir(version: String) -> Result<Option<String>, String> {
         .map(|dir| dir.to_string_lossy().into_owned()))
 }
 
+/// 全局切换 Node 版本：重建 NVM_SYMLINK 指向的 junction。需管理员（release 提权态）。
+/// 返回切换后重新探测的状态（复用 `NvmStatus`，无需新契约类型）。
+#[tauri::command(async)]
+pub fn nvm_use(version: String) -> Result<crate::nvm::NvmStatus, String> {
+    crate::nvm::use_version(&version)?;
+    Ok(crate::nvm::status())
+}
+
 // ---------- nrm ----------
 
 /// nrm（npm 镜像源管理器）状态：装没装、当前镜像、可切换的清单。

@@ -3,12 +3,14 @@ import type { PackageManagerKey } from '@/managers'
 import type { InstallablePackageManager, NrmRegistry } from '@/types'
 import { ArrowDown, Refresh } from '@element-plus/icons-vue'
 /**
- * 首页「系统状态」卡片：node / 包管理器 / nvm / nrm。
+ * 首页「系统状态」卡片：包管理器 / nvm / nrm。
  * 内容顶在上沿，卡片被拖矮时明细行自己滚。
  *
  * 包管理器与 nrm 这两行是本机环境的动作入口：没装的点一下走 npm 全局安装，
  * 安装过程把最后一行输出顶在明细下面，完整日志仍然在底部终端里；
  * nrm 装好之后那一行还是个镜像源开关 —— 值就是当前用的源，点开换一个。
+ * nvm 那一行同样是开关：列出已装版本，点一个就全局切过去（重建软链，影响所有新终端）。
+ * 单独的 node 行不画：当前版本已经由 nvm 行显示，再列一遍是重复。
  */
 import { computed } from 'vue'
 import { PACKAGE_MANAGERS } from '@/managers'
@@ -19,16 +21,9 @@ const environment = useEnvironmentStore()
 const managers = PACKAGE_MANAGERS
 
 /**
- * 探测还没回来时「null」的意思是「还没问到」，不能画成「未检测到」：
- * 三项都要起子进程，几百毫秒到几秒才回来，这段时间各行的值先说「检测中…」。
+ * 包管理器那一行：探测没回来前不画成三个「安装」按钮（点了也白点，结果还是错的）。
+ * `null` 的意思是「还没问到」而不是「没装」—— 探测要起子进程，几百毫秒到几秒才回来。
  */
-const nodeVersion = computed(() => {
-  if (!environment.packageManagers)
-    return environment.probing ? '检测中…' : '未检测到'
-  return environment.packageManagers.node || '未检测到'
-})
-
-/** 包管理器那一行：探测没回来前不画成三个「安装」按钮（点了也白点，结果还是错的） */
 const pmLabel = computed(() =>
   environment.packageManagers ? '' : environment.probing ? '检测中…' : '未检测到',
 )
@@ -46,6 +41,9 @@ async function install(key: PackageManagerKey): Promise<void> {
   await environment.installPackageManager(key as InstallablePackageManager)
 }
 
+const nvmVersions = computed(() => environment.nvm?.versions ?? [])
+
+/** 这一行显示什么：能切换时只显示当前版本，列表/当前读不出来时退回纯文字说明 */
 const nvmLabel = computed(() => {
   const nvm = environment.nvm
   if (!nvm)
@@ -53,9 +51,29 @@ const nvmLabel = computed(() => {
   if (!nvm.available)
     return '未检测到'
   return nvm.current
-    ? `已装 ${nvm.versions.length} 个 · 当前 ${nvm.current}`
+    ? `v${nvm.current}`
     : `已装 ${nvm.versions.length} 个版本`
 })
+
+const nvmTip = computed(() => {
+  const nvm = environment.nvm
+  if (!nvm)
+    return environment.probing ? '正在检测 nvm' : '没有检测到 nvm'
+  if (!nvm.available)
+    return nvm.error || '未检测到 nvm 安装'
+  return [
+    nvm.current ? `当前 v${nvm.current}` : '当前版本未知',
+    nvm.versions.length ? `已装 ${nvm.versions.length} 个版本 · 点击全局切换` : '',
+    nvm.error ?? '',
+  ]
+    .filter(Boolean)
+    .join('\n')
+})
+
+async function switchNvm(version: unknown): Promise<void> {
+  if (typeof version === 'string' && version)
+    await environment.useNvmVersion(version)
+}
 
 // ---------- nrm ----------
 
@@ -106,9 +124,10 @@ async function switchRegistry(name: unknown): Promise<void> {
     await environment.useNrmRegistry(name)
 }
 
-/** 重新检测本机环境：包管理器与 nrm 各探一次 */
+/** 重新检测本机环境：包管理器、nvm 与 nrm 各探一次 */
 function refresh(): void {
   void environment.refreshPackageManagers()
+  void environment.refreshNvm()
   void environment.refreshNrm()
 }
 </script>
@@ -132,12 +151,6 @@ function refresh(): void {
     </button>
 
     <dl class="facts panel__scroll">
-      <div class="fact">
-        <dt>node</dt>
-        <dd class="mono">
-          {{ nodeVersion }}
-        </dd>
-      </div>
       <div class="fact">
         <dt>包管理器</dt>
         <dd class="pms">
@@ -172,10 +185,51 @@ function refresh(): void {
           </template>
         </dd>
       </div>
+      <!--
+        nvm：列出已装版本，点一个就全局切过去（重建软链，影响所有新终端，需管理员）。
+        只有真的有版本可切时才画成下拉；探测中 / 没装时退回纯文字说明。
+      -->
       <div class="fact">
         <dt>nvm</dt>
-        <dd class="mono">
-          {{ nvmLabel }}
+        <dd class="nrm" :title="nvmTip">
+          <span v-if="!environment.nvm || !environment.nvm.available || !nvmVersions.length" class="mono">
+            {{ nvmLabel }}
+          </span>
+
+          <el-dropdown
+            v-else
+            trigger="click"
+            placement="bottom-end"
+            @command="switchNvm"
+          >
+            <button
+              class="nrm__pick"
+              type="button"
+              :disabled="!!environment.nvmSwitching"
+              :title="nvmTip"
+            >
+              <i class="pm__dot is-ok" aria-hidden="true" />
+              <span class="nrm__name mono truncate">{{ nvmLabel }}</span>
+              <el-icon class="nrm__caret">
+                <ArrowDown />
+              </el-icon>
+            </button>
+
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item
+                  v-for="v in nvmVersions"
+                  :key="v"
+                  :command="v === environment.nvm?.current ? '' : v"
+                  :class="{ 'is-current': v === environment.nvm?.current }"
+                  :disabled="!!environment.nvmSwitching"
+                >
+                  <span class="reg__name mono">v{{ v }}</span>
+                  <span v-if="v === environment.nvm?.current" class="reg__url">当前</span>
+                </el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
         </dd>
       </div>
 
@@ -349,8 +403,8 @@ function refresh(): void {
   color: var(--ink-3);
 }
 
-/* ---------- nrm ---------- */
-/* 这一行的值本身是镜像源开关，所以整块做成幽灵按钮，与其它行的纯文字等重 */
+/* ---------- nrm / nvm 的下拉行 ---------- */
+/* 这两行的值本身是开关（镜像源 / Node 版本），所以整块做成幽灵按钮，与其它行的纯文字等重 */
 .nrm {
   display: flex;
   align-items: center;
@@ -380,7 +434,8 @@ function refresh(): void {
   color: inherit;
   font-family: inherit;
   font-size: inherit;
-  font-weight: 600;
+  /* 与那一列的其它纯文字行等重，不因是按钮就加粗 */
+  font-weight: inherit;
   cursor: pointer;
   transition: background-color 0.15s ease;
 }

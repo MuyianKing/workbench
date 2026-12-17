@@ -45,8 +45,9 @@
   供工作页「从提交生成」按设备预选项目；设备 id 与清单都取工作日志那套口径（`workLogDevices` / `workLogDeviceLabel`），
   **别在路由之外另起一套设备身份**。写入前经 `sanitizeDeviceIds` 收敛（去空 / 去重），空数组表示不绑定。
   数据层只按 id 记归属，不存设备名 —— 名字跟着同步分片走，与工作页切换器同一份。
-- **nvm 只按项目前置 PATH**，不动全局软链、不需要管理员权限；**nrm 的镜像清单一律解析 `nrm ls` 输出**（不写死在代码里），
-  镜像名先进合法性检查再交给 shell。
+- **nvm 按项目启动只前置 PATH**，不动全局软链、不需要管理员权限；**全局软链只由系统状态卡片的显式切换动作改**
+  （重建 NVM_SYMLINK junction，需管理员、影响所有新开的 Node 进程，debug 态回明确提示）。
+  **nrm 的镜像清单一律解析 `nrm ls` 输出**（不写死在代码里），镜像名先进合法性检查再交给 shell。
 
 ## 实现
 
@@ -169,7 +170,8 @@
 
 - 读取 `package.json` 的 `engines.node` 或 `.nvmrc`，与系统 node 比对，不满足时提示（不阻断）。
 - 检测 nvm-windows 已安装的版本，可为单个项目指定 Node 版本：执行时把该版本目录前置到子进程的 `PATH`，不动全局软链、
-  不需要管理员权限，多个项目可以同时跑不同版本。
+  不需要管理员权限，多个项目可以同时跑不同版本。两者互不影响：全局软链只由首页系统状态卡片的 nvm 下拉改，
+  项目级前置 PATH 不碰它。
 - 应用被强杀 / 更新安装时被杀后，下次启动先处理上次留下的子进程：先核对记录里的 `ownerPid`（宿主还活着就一律不动），再按
   **进程创建时间 + 存活判据**（`OpenProcess` + `GetProcessTimes` + `GetExitCodeProcess`）认进程 —— 只判进程存在会把 PID 被复用
   的情况误当成「有主」而永远保留，而**已退出但进程对象尚未回收时创建时间依然可查**，得比对退出码才知道它已经死了；这两个坑
@@ -187,6 +189,25 @@
   定位 —— 这类孤儿清不掉。彻底解决要给每个会话建 Job Object（与退出确认里「直接退出（保留进程）」的语义冲突，需先定取舍）。
   **「直接退出（保留进程）」保留的 dev server 下次启动也按上面那条接管**：进程继续跑，卡片显示「运行中（外部）」。
 
+### nvm 全局版本切换
+
+- 系统状态卡片的 nvm 行是个下拉：列出 `NvmStatus.versions`（已装版本，Rust 按版本号降序），当前项高亮，点一个就全局切过去。
+  切完 `nvm.current` 与 node 行的 `node -v` 都重探落回界面，toast 如实提示「新开终端生效」。
+- **切换不走 nvm.exe**（GUI 直调会撞 GetConsoleMode，且 `nvm use` 要管理员）：Rust `nvm.rs::use_version` 自己用 `cmd /C`
+  的 `mklink /J` 删旧链、重建 NVM_SYMLINK 指向 `vX.Y.Z` 的 junction，整条命令带 `CREATE_NO_WINDOW` 不闪窗。
+  版本参数经 `safe_version` 白名单（纯数字与点）+ `match_installed_version` 双重校验，链接路径解析到 nvm 根目录内时拒绝操作。
+- **cmd 输出解码**：命令以 `chcp 65001` 让输出走 UTF-8；chcp 生效前那几行仍是 GBK。解码先严格试 UTF-8，失败再显式按
+  **CP936（不是 CP_ACP）**经 `MultiByteToWideChar` 解 —— 本机系统区域是 UTF-8，用 CP_ACP(0) 会把 GBK 字节二次编码成
+  「鎷掔粷璁块棶」这种乱码（截图里 diamond 问号则是 `from_utf8_lossy` 的结果）。
+  `rmdir` 的失败不吞（`2>nul` 会把它变成 mklink 的「文件已存在」，误导排查）。
+- **命令行必须用 `raw_arg` 传**：`Command::args(["/C", script])` 在 Windows 上会给整个 script 套外层引号并转义内部引号，
+  而 cmd 的 `/C` 引号规则很怪 —— 链接路径含空格（`C:\Program Files\nodejs`）时命令被拆坏，报
+  「文件名、目录名或卷标语法不正确」。用 `cmd.raw_arg("/C"); cmd.raw_arg(&script)` 原样交付；前提是路径已过
+  `quoted_path` 校验（拒绝 `"` / `%` / `&`），否则有注入风险。
+- **权限与范围**：重建 `C:\Program Files\nodejs` 要管理员，只有 release 提权态可用，debug 态回明确错误；
+  切的是全局，所有新开的终端 / 应用都受影响，已开进程不变。项目级 Node 版本仍是前置 PATH，不碰全局。
+- 命令 `nvm_use(version)` 复用 `NvmStatus` 作返回（切完重探），不新增契约类型；`contract:check` 无需改生成文件。
+
 ### npm 镜像源（nrm）
 
 - 系统状态卡片里多一行 nrm：能读到时显示**当前 npm 镜像**，点开下拉换一个（`nrm use <name>`）；命令行要等一次 node 冷
@@ -201,7 +222,7 @@
 ## 涉及文件
 
 ```
-  src/nvm.rs             nvm 只读探测（目录 / settings.txt / 软链）
+  src/nvm.rs             nvm 探测（目录 / settings.txt / 软链）+ 全局版本切换（重建 junction）
   src/nrm.rs             nrm 探测与镜像源切换（清单来自 nrm ls）
   src/project_git.rs     项目仓库的 git：提交记录只读读取 + 用户显式 git pull（pull --ff-only）
 ```

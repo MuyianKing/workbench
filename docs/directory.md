@@ -20,7 +20,7 @@ apps/desktop/            桌面应用（自包含：渲染层 + Rust + 随包资
   src/system.rs          端口检测（GetExtendedTcpTable）、资源管理器、ShellExecute
   src/env.rs             环境页：运行时 / MySQL / Redis 探测、服务路径缓存、脱离应用起进程
                          —— 注解见 modules/environment.md
-  src/nvm.rs             nvm 只读探测 —— 注解见 modules/projects.md
+  src/nvm.rs             nvm 探测 + 全局版本切换（重建 junction）—— 注解见 modules/projects.md
   src/nrm.rs             nrm 探测与镜像源切换 —— 注解见 modules/projects.md
   src/token.rs           用量数据源聚合 —— 注解见 modules/sync-and-auth.md
   src/notes.rs           笔记文件夹的扫描 / 读写 / 增删改名 —— 注解见 modules/notes.md

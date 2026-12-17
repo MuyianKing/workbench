@@ -32,6 +32,9 @@ export interface EnvironmentChannel {
   /** 读取 nvm 已安装的 Node 版本，用于项目级选择 */
   getNvmStatus: () => Promise<Result<NvmStatus>>
 
+  /** 全局切到某个已安装的 Node 版本（重建软链，需管理员）；返回切换后的新状态 */
+  useNvmVersion: (version: string) => Promise<Result<NvmStatus>>
+
   /** nrm 状态：装没装、当前镜像、可切换的镜像清单 */
   getNrmStatus: () => Promise<Result<NrmStatus>>
 

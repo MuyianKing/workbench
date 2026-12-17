@@ -1,14 +1,36 @@
-import type { NodeCheckResult, NvmStatus } from '@/types'
+import type { NodeCheckResult, NvmStatus, Result } from '@/types'
 /**
  * nvm 相关：探测本身是 fs 活（扫目录、读 settings.txt、解析软链），所以放在 Rust；
  * 但「项目要求的版本是否被满足」用的是 `@workbench/core.ts` 里的纯函数 —— 那部分有现成测试。
  */
-import { satisfiesNodeVersion } from '@workbench/core'
-import { invoke } from './bridge'
+import { fail, ok, satisfiesNodeVersion } from '@workbench/core'
+import { errorText, invoke } from './bridge'
 import * as state from './state'
 
 export function status(): Promise<NvmStatus> {
   return invoke<NvmStatus>('nvm_status')
+}
+
+/**
+ * 全局切到某个已安装的 Node 版本，成功后重新探测一次把新状态带回去。
+ *
+ * Rust 侧重建 NVM_SYMLINK 软链（需管理员），影响所有新开的终端；debug 态会拿到明确错误。
+ * 与 nrm 的 useRegistry 同款：失败值可能是被 reject 的字符串，不假设是 Error。
+ */
+export async function use(version: string): Promise<Result<NvmStatus>> {
+  try {
+    await invoke<null>('nvm_use', { version })
+  }
+  catch (error) {
+    // Rust 的 Err(String) 是被 Tauri 直接 reject 的字符串，不是 Error —— 用 errorText 取原文
+    return fail(errorText(error, '切换 Node 版本失败'))
+  }
+  try {
+    return ok(await status())
+  }
+  catch (error) {
+    return fail(errorText(error, '切换后重新探测失败'))
+  }
 }
 
 /** 项目指定的 nvm 版本对应的安装目录；没指定或没装返回 null */

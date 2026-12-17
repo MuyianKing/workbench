@@ -818,6 +818,7 @@ fn main() {
             commands::stop_session,
             commands::nvm_status,
             commands::nvm_node_dir,
+            commands::nvm_use,
             commands::nrm_status,
             commands::nrm_use,
             commands::extract_icon,
