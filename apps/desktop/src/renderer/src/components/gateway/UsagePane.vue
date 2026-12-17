@@ -61,8 +61,8 @@ const DIMENSIONS = [
   { label: '按账号', value: 'account' },
   { label: '按模型', value: 'model' },
 ]
-/** 明细表唯一的维度切换：用量列与积分列一起切，不再各留一个 */
-const dimension = ref<'account' | 'model'>('account')
+/** 明细表唯一的维度切换：默认按模型，用量列与积分列一起切 */
+const dimension = ref<'account' | 'model'>('model')
 const summary = ref<GatewayUsageSummary | null>(null)
 /** 窗口内的原始流水：图表固定看最近 24 小时，要从这里重新分桶 */
 const rows = ref<GatewayUsageRow[]>([])
@@ -456,7 +456,6 @@ onBeforeUnmount(() => {
       <div class="usage__section-head">
         <h3>用量明细</h3>
         <div class="usage__section-actions">
-          <span class="usage__dim">表头可排序</span>
           <el-segmented v-model="dimension" :options="DIMENSIONS" size="small" />
         </div>
       </div>
