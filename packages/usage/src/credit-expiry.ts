@@ -106,12 +106,35 @@ export interface SoonExpiryTotalsInput extends SoonestExpiryInput {
   size: number
 }
 
-/** 近三天到期积分的两个数（统计卡的「剩余 / 总额」） */
+/** 近三天到期积分的三个数（统计卡上「已用 / 总额」，`remain` 留作告警判定） */
 export interface SoonExpiryTotals {
-  /** 还有剩余、且近 3 个自然日内会作废的积分之和 */
+  /** 还有剩余、且近 3 个自然日内会作废的积分之和（不再上卡，只用于判断要不要转红） */
   remain: number
   /** 这些包的容量之和（卡上副数字「总额」） */
   size: number
+  /** 这批包里已经用掉的积分之和（卡上主数字，= 容量 − 剩余） */
+  used: number
+}
+
+/**
+ * 今日（UTC+8 自然日）会作废且有剩余的包，其容量之和 —— 「今日额度」卡的分母。
+ *
+ * 与 `soonExpiryTotals` 的 `today` 档同一条口径（同一批包），但不看 `d3`：
+ * 卡问的是「今天到期多少」，不是三天。花光 / 无期限（含企业周期重置）/
+ * 到期未知 / 已过期 / 明天以后到期的包都不算。
+ */
+export function todayExpiringSize<T extends SoonExpiryTotalsInput>(
+  packages: readonly T[],
+  now: number,
+  options: { enterprise?: boolean } = {},
+): number {
+  let size = 0
+  for (const item of packages) {
+    if (creditExpiry(item, now, options).tier !== 'today' || item.remain <= 0)
+      continue
+    size += item.size
+  }
+  return size
 }
 
 /**
@@ -135,7 +158,7 @@ export function soonExpiryTotals<T extends SoonExpiryTotalsInput>(
     remain += item.remain
     size += item.size
   }
-  return { remain, size }
+  return { remain, size, used: Math.max(0, size - remain) }
 }
 
 /** 包上的 Unix 秒 → UTC+8 日期键（`YYYY-MM-DD`），弹层里那列日期用它 */

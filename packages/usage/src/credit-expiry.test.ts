@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { creditExpiry, creditExpiryDate, soonestExpiry, soonExpiryTotals } from './credit-expiry'
+import { creditExpiry, creditExpiryDate, soonestExpiry, soonExpiryTotals, todayExpiringSize } from './credit-expiry'
 
 /** `2026-11-03 10:00` 这种 UTC+8 墙钟 → Unix 秒 */
 function utc8(text: string): number {
@@ -93,7 +93,7 @@ describe('soonExpiryTotals', () => {
   it('把今日与三天内的包加总，副数字取这些包的容量之和', () => {
     const today = pack({ expiresAt: utc8('2026-11-03 23:00'), remain: 4, size: 50 })
     const d3 = pack({ expiresAt: utc8('2026-11-06 10:00'), remain: 6, size: 80 })
-    expect(soonExpiryTotals([today, d3], NOW)).toEqual({ remain: 10, size: 130 })
+    expect(soonExpiryTotals([today, d3], NOW)).toEqual({ remain: 10, size: 130, used: 120 })
   })
 
   it('花光 / 无期限 / 未知 / 已过期 / 超过三天的包都不算', () => {
@@ -105,12 +105,41 @@ describe('soonExpiryTotals', () => {
       pack({ expiresAt: NOW - 1 }),
       pack({ expiresAt: utc8('2026-11-07 10:00') }), // 第 4 天
     ]
-    expect(soonExpiryTotals([...ignored, hot], NOW)).toEqual({ remain: 7, size: 20 })
+    expect(soonExpiryTotals([...ignored, hot], NOW)).toEqual({ remain: 7, size: 20, used: 13 })
   })
 
   it('企业周期重置不按作废计', () => {
     const cycle = pack({ expiresAt: utc8('2026-11-04 10:00'), noExpiry: true })
-    expect(soonExpiryTotals([cycle], NOW, { enterprise: true })).toEqual({ remain: 0, size: 0 })
+    expect(soonExpiryTotals([cycle], NOW, { enterprise: true })).toEqual({ remain: 0, size: 0, used: 0 })
+  })
+})
+
+describe('todayExpiringSize', () => {
+  function pack(over: Partial<{ expiresAt: number | null, noExpiry: boolean, remain: number, size: number }> = {}) {
+    return { expiresAt: utc8('2026-11-03 23:00'), noExpiry: false, remain: 10, size: 100, ...over }
+  }
+
+  it('只加今天到期且有剩余的包的容量', () => {
+    const today = pack({ expiresAt: utc8('2026-11-03 23:00'), remain: 4, size: 50 })
+    const alsoToday = pack({ expiresAt: utc8('2026-11-03 23:59'), remain: 6, size: 80 })
+    expect(todayExpiringSize([today, alsoToday], NOW)).toBe(130)
+  })
+
+  it('花光 / 无期限 / 未知 / 已过期 / 明天以后到期的包都不算', () => {
+    const hot = pack({ expiresAt: utc8('2026-11-03 23:00'), remain: 7, size: 20 })
+    const ignored = [
+      pack({ expiresAt: utc8('2026-11-03 23:00'), remain: 0 }),
+      pack({ expiresAt: utc8('2026-11-03 23:00'), noExpiry: true }),
+      pack({ expiresAt: null }),
+      pack({ expiresAt: NOW - 1 }),
+      pack({ expiresAt: utc8('2026-11-04 10:00') }), // 明天
+    ]
+    expect(todayExpiringSize([...ignored, hot], NOW)).toBe(20)
+  })
+
+  it('企业周期重置不按作废计', () => {
+    const cycle = pack({ expiresAt: utc8('2026-11-03 23:00'), noExpiry: true })
+    expect(todayExpiringSize([cycle], NOW, { enterprise: true })).toBe(0)
   })
 })
 
