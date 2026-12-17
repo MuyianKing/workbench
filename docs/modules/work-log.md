@@ -20,7 +20,10 @@
   本机**（正在看别的设备时写完把选择切回本机 —— 否则刚存的记录会从眼前消失）；**「从提交生成」可以选写到哪台设备**，默认取
   工作页当前看的那台，写完把选择切到那台；设备清单、显示名（`workLogDeviceLabel`）都取同一份，别另拍一套。
 - **「从提交生成」只读项目仓库**：`project_git.rs` 的 `log()` 只跑 `git log` 与 `git config user.email`，一个字节都不写仓库、不联网、
-  不新增网络出口；**日期范围由弹窗里选**（必选、默认今天，可快捷选今天 / 昨天 / 本周），按**作者时间**落在本地时区的哪一天判断
+  不新增网络出口；**默认只读 `dev` 分支**（没 `dev` 时退回当前签出分支，再退到最近提交的第一条），可按项目在预览行的项目名旁切换
+  分支（`projectGitBranches` → `for-each-ref refs/heads` + `rev-parse --abbrev-ref HEAD`，只列本地分支并按最近提交排序）。**切分支只是
+  换 `git log` 的 revision（`refs/heads/<name>`，先过 `check_branch` 防注入），不动工作区 / HEAD**；同一项目的多行共享同一分支选择，
+  空态里也摆着分支下拉（dev 没内容时能切到别的分支）。**日期范围由弹窗里选**（必选、默认今天，可快捷选今天 / 昨天 / 本周），按**作者时间**落在本地时区的哪一天判断
   （不是 git 的提交时间）；**项目可多选、也可不选**（不选 = 全部项目，生成前确认一次），选了几个就只读那几个仓库。**设备也在
   弹窗里选**（默认工作页当前看的那台；只有一台设备时不摆这颗下拉）：新建条目的 `by` 取它，去重与「追加到哪条」只认这台设备的
   记录（`entriesOfDevice` 先筛一遍）—— 别把提交接进别的设备的记录，也别拿别处的来源哈希去重；追加到已有记录时不动那条原本的
@@ -71,8 +74,12 @@
 - **工具带右侧还有「从提交生成」**（「记一条」左边，「待办」档也能用）：弹窗里选**设备**（默认工作页当前看的那台，选项与工具带
   同一份 `deviceOptions`、同一个 `workLogDeviceLabel`；只有一台设备时不摆）、**日期范围**（必选、默认今天；可快捷选今天 / 昨天 /
   本周）与**项目**（多选、默认按所选设备预选；空 = 全部可见项目，这时点生成会先确认一次），换设备等于换了去重与追加的依据，预览会跟着重读；按
-  选中的项目逐个项目读仓库提交（`git log --all --no-merges -- .`，以项目目录自身为范围 —— monorepo 的子目录不会把同仓库别的目录
-  的提交带进来；`--since` / `--until` 只按范围两端各放一天做粗筛），弹窗预览后写入。**项目下拉只列当前设备可见的项目**：绑定了当前设备的
+  选中的项目逐个项目读仓库提交（`git log --no-merges -- .`，默认带 `refs/heads/dev` 作 revision、可按项目换成另一条分支；
+  没指定分支时保留 `--all` 兼容旧调用；以项目目录自身为范围 —— monorepo 的子目录不会把同仓库别的目录的提交带进来；
+  `--since` / `--until` 只按范围两端各放一天做粗筛），弹窗预览后写入。**分支在预览行的项目名旁切换**：打开弹窗 / 换设备时先并行读
+  每个可见项目的分支清单（`project_git.rs::branches`，只列 `refs/heads` 本地分支、按最近提交排序，带当前签出分支），
+  默认有 `dev` 选 `dev`、否则退回当前分支，之后尊重手动切换（`initializedBranches` 只设一次）；切换走 `loadToken` + 120ms
+  debounce 重读，不切工作区。**项目下拉只列当前设备可见的项目**：绑定了当前设备的
   + 没绑定任何设备的（通用项目）；**绑定给别的设备（`deviceIds` 不含该 id）的项目从下拉里隐藏**，也不去读它的仓库（`visibleProjectsOfDevice`，
   见 [work-log-devices.ts](../../packages/work-log/src/work-log-devices.ts)）。当前设备绑定的项目自动预选（`projectsOfDevice`），通用项目列着但
   不预选；一个绑定项目都没有又没手勾时退回「全部可见项目 + 生成前确认」。**一个项目一天一条**：同项目同一天已有生成
@@ -133,7 +140,7 @@
 
 ```
     work-log.ts         工作日志的适配包装（workbench/，整份读 / 增删改后整份落盘；多机同步也在这里编排）
-  src/project_git.rs     项目仓库的 git：只读提交读取（git log / git config user.email）+ 用户显式 git pull
+  src/project_git.rs     项目仓库的 git：只读提交读取（git log / git config user.email / for-each-ref 分支清单 / rev-parse 当前分支）+ 用户显式 git pull
   packages/work-log      条目 / 时间轴 / 提交生成的纯逻辑（git-import.ts 管分组、去重与草稿；
                          work-log-sync.ts 管分片、后写胜出与墓碑合并；
                          work-log-devices.ts 管按设备筛条目、切换器的设备清单与显示名、按设备预选项目（projectsOfDevice）、按设备可见项目（visibleProjectsOfDevice）与归属设备收敛（sanitizeDeviceIds））

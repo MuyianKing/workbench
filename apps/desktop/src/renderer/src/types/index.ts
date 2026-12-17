@@ -145,7 +145,7 @@ export type {
 } from '@workbench/skills'
 export type { TokenUsageResult } from '@workbench/usage'
 export type { VideoNode, VideoSource } from '@workbench/video'
-export type { GitCommit, GitCommitLog, GitWorkLogDraft, WorkLogEntry, WorkLogInput, WorkLogPatch, WorkLogSource } from '@workbench/work-log'
+export type { GitCommit, GitCommitLog, GitWorkLogDraft, ProjectGitBranchList, WorkLogEntry, WorkLogInput, WorkLogPatch, WorkLogSource } from '@workbench/work-log'
 export type { ZentaoBrowse, ZentaoBug, ZentaoBugList, ZentaoSession } from '@workbench/zentao'
 
 export type ProjectStatus = 'idle' | 'installing' | 'running' | 'building' | 'success' | 'failed'

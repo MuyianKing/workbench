@@ -39,6 +39,31 @@ export interface GitWorkLogProject {
   path: string
 }
 
+/** 一个项目仓库的本地分支清单（只读）：短名按最近提交排序，current 是当前签出的分支 */
+export interface ProjectGitBranchList {
+  branches: string[]
+  current: string
+}
+
+/** 宿主侧分支清单返回值 → 可用形状（通道契约的常规兜底：脏数据不该让下拉崩掉） */
+export function parseProjectGitBranchList(raw: unknown): ProjectGitBranchList {
+  const input = (raw ?? {}) as Partial<ProjectGitBranchList>
+  const branches: string[] = []
+  if (Array.isArray(input.branches)) {
+    for (const item of input.branches) {
+      if (typeof item !== 'string')
+        continue
+      const name = item.trim()
+      if (name && !branches.includes(name))
+        branches.push(name)
+    }
+  }
+  return {
+    branches,
+    current: typeof input.current === 'string' ? input.current.trim() : '',
+  }
+}
+
 /** 一个项目 + 它的提交读取结果 */
 export interface GitWorkLogInput {
   project: GitWorkLogProject

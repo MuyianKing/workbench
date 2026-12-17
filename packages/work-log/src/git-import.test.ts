@@ -1,7 +1,24 @@
 import type { GitCommit, GitWorkLogInput } from './git-import'
 import type { WorkLogEntry } from './work-log'
 import { describe, expect, it } from 'vitest'
-import { appendGitContent, buildGitDrafts, mergeGitCommits, parseGitCommitLog } from './git-import'
+import { appendGitContent, buildGitDrafts, mergeGitCommits, parseGitCommitLog, parseProjectGitBranchList } from './git-import'
+
+describe('parseProjectGitBranchList', () => {
+  it('收短名、去重、去空白，current 去空白', () => {
+    expect(parseProjectGitBranchList({
+      branches: ['main', ' dev ', '', null, 'dev', 'feature/x'],
+      current: ' main ',
+    })).toEqual({
+      branches: ['main', 'dev', 'feature/x'],
+      current: 'main',
+    })
+  })
+
+  it('脏数据给空清单', () => {
+    expect(parseProjectGitBranchList(null)).toEqual({ branches: [], current: '' })
+    expect(parseProjectGitBranchList({ branches: 'main', current: 1 })).toEqual({ branches: [], current: '' })
+  })
+})
 
 function commit(
   hash: string,

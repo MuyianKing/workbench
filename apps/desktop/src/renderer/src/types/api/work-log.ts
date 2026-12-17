@@ -8,6 +8,7 @@ import type { WorkLogSyncOutcome } from '@workbench/work-log'
 import type {
   GitCommitLog,
   GitWorkLogDraft,
+  ProjectGitBranchList,
   WorkLogEntry,
   WorkLogInput,
   WorkLogPatch,
@@ -46,8 +47,20 @@ export interface WorkLogChannel {
    *
    * `since` / `until` 是毫秒时间戳，宿主侧拿它们做 git `--since` / `--until` 的粗筛；
    * 精确到天的过滤与按项目 / 按天分组在 `@workbench/work-log` 里。不是 git 仓库时 `isRepo: false`。
+   * `branch` 有值时只读 `refs/heads/<branch>`（换 revision，不动工作区），没传时读全部分支。
    */
-  projectGitLog: (dir: string, since?: number, until?: number) => Promise<Result<GitCommitLog>>
+  projectGitLog: (
+    dir: string,
+    since?: number,
+    until?: number,
+    branch?: string,
+  ) => Promise<Result<GitCommitLog>>
+
+  /**
+   * 读一个项目仓库的本地分支清单（只读）：短名按最近提交排序、`current` 是当前签出的分支。
+   * 给「从提交生成」的分支下拉用；分支名不合法 / 非仓库时返回空清单，不报错。
+   */
+  projectGitBranches: (dir: string) => Promise<Result<ProjectGitBranchList>>
 
   /**
    * 把「从提交生成」预览里确认过的草稿写进工作日志。

@@ -55,7 +55,9 @@ const domainsApi = {
   updateWorkLog: (id: string, patch: Parameters<WorkbenchApi['updateWorkLog']>[1]) =>
     workLog.updateWorkLog(id, patch),
   removeWorkLog: (id: string) => workLog.removeWorkLog(id),
-  projectGitLog: (dir: string, since?: number, until?: number) => workLog.projectGitLog(dir, since, until),
+  projectGitLog: (dir: string, since?: number, until?: number, branch?: string) =>
+    workLog.projectGitLog(dir, since, until, branch),
+  projectGitBranches: (dir: string) => workLog.projectGitBranches(dir),
   importGitDrafts: (
     drafts: Parameters<WorkbenchApi['importGitDrafts']>[0],
     deviceId?: string,

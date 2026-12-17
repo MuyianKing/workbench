@@ -1,4 +1,4 @@
-import type { GitCommitLog, GitWorkLogDraft, WorkLogEntry, WorkLogFile, WorkLogInput, WorkLogPatch, WorkLogShard, WorkLogSyncOutcome } from '@workbench/work-log'
+import type { GitCommitLog, GitWorkLogDraft, ProjectGitBranchList, WorkLogEntry, WorkLogFile, WorkLogInput, WorkLogPatch, WorkLogShard, WorkLogSyncOutcome } from '@workbench/work-log'
 import type { Result } from '@/types'
 import { fail, ok } from '@workbench/core'
 /**
@@ -11,7 +11,7 @@ import { fail, ok } from '@workbench/core'
  * 文件是懒加载的：首屏不读它，第一次进「工作」页时才把整份取回来，
  * 之后一直在内存里维护，每次改动整份落盘（防抖在 Rust 侧）。
  */
-import { appendGitContent, createWorkLogEntry, emptyWorkLog, mergeGitCommits, mergeWorkLogShards, parseGitCommitLog, parseWorkLog, patchWorkLogEntry, sameWorkLogFile, sanitizeCommitHashes, sanitizeWorkLogShard, workLogShardOf } from '@workbench/work-log'
+import { appendGitContent, createWorkLogEntry, emptyWorkLog, mergeGitCommits, mergeWorkLogShards, parseGitCommitLog, parseProjectGitBranchList, parseWorkLog, patchWorkLogEntry, sameWorkLogFile, sanitizeCommitHashes, sanitizeWorkLogShard, workLogShardOf } from '@workbench/work-log'
 import { recordActivity } from './activity'
 import { errorText, invoke } from './bridge'
 import { localDevice } from './token'
@@ -150,13 +150,24 @@ export async function projectGitLog(
   dir: string,
   since?: number,
   until?: number,
+  branch?: string,
 ): Promise<Result<GitCommitLog>> {
   try {
-    const raw = await invoke<unknown>('project_git_log', { dir, since, until })
+    const raw = await invoke<unknown>('project_git_log', { dir, since, until, branch })
     return ok(parseGitCommitLog(raw))
   }
   catch (error) {
     return fail(errorText(error, '读取项目提交记录失败'))
+  }
+}
+
+/** 读一个项目仓库的本地分支清单（只读，给分支下拉用）。 */
+export async function projectGitBranches(dir: string): Promise<Result<ProjectGitBranchList>> {
+  try {
+    return ok(parseProjectGitBranchList(await invoke<unknown>('project_git_branches', { dir })))
+  }
+  catch (error) {
+    return fail(errorText(error, '读取项目分支清单失败'))
   }
 }
 

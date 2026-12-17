@@ -139,8 +139,19 @@ pub fn work_log_save(value: Value) {
 /// 读一个项目仓库的提交记录（只读、本地；工作日志的「从提交生成」用）。
 /// 会起 git 子进程，异步执行 —— 阻塞在主线程上会把窗口消息循环一起堵住。
 #[tauri::command(async)]
-pub fn project_git_log(dir: String, since: Option<i64>, until: Option<i64>) -> Result<Value, String> {
-    crate::project_git::log(&dir, since, until)
+pub fn project_git_log(
+    dir: String,
+    since: Option<i64>,
+    until: Option<i64>,
+    branch: Option<String>,
+) -> Result<Value, String> {
+    crate::project_git::log(&dir, since, until, branch.as_deref())
+}
+
+/// 读一个项目仓库的本地分支清单（只读，给「从提交生成」的分支下拉用）。
+#[tauri::command(async)]
+pub fn project_git_branches(dir: String) -> Result<crate::project_git::ProjectGitBranches, String> {
+    crate::project_git::branches(&dir)
 }
 
 /// 项目卡的 git pull：用户点它才在项目目录里跑一次 `git pull --ff-only`。

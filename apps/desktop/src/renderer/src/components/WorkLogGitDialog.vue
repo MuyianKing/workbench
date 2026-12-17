@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { ProjectColor } from '@workbench/core'
-import type { GitWorkLogDraft, GitWorkLogInput, WorkLogDevice, WorkLogEntry } from '@workbench/work-log'
+import type { GitWorkLogDraft, GitWorkLogInput, ProjectGitBranchList, WorkLogDevice, WorkLogEntry } from '@workbench/work-log'
 import { DocumentAdd } from '@element-plus/icons-vue'
 import { addDays, dayKey, projectColorVar, sanitizeProjectColor } from '@workbench/core'
 import { buildGitDrafts, dateOfDayKey, dayMeta, entriesOfDevice, projectsOfDevice, visibleProjectsOfDevice, workLogDeviceLabel } from '@workbench/work-log'
@@ -19,6 +19,9 @@ import { ElMessage } from 'element-plus'
  *
  * 一个项目一天一条：同项目同一天已经有生成记录时标「追加」，新提交接在它后面；
  * 否则新建一条「已完成」。勾掉的行不写，正文被清空的行也跳过。
+ *
+ * 分支：默认只读 `dev` 分支（没有就退回当前签出分支），每条草稿行的项目名旁可以切换；
+ * 切分支只是换 `git log` 的 revision，不动工作区 / HEAD。同一项目的多行共享同一分支选择。
  */
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import AppDialog from '@/components/AppDialog.vue'
@@ -60,6 +63,10 @@ const deviceId = ref('')
 const dateRange = ref<[string, string]>([dayKey(Date.now()), dayKey(Date.now())])
 /** 选中的项目 id：空 = 全部可见项目（默认空，可以不选） */
 const selectedIds = ref<string[]>([])
+/** 每个项目当前选的分支（项目 id → 分支名）：默认 dev，没有就退回当前分支 */
+const projectBranches = ref<Record<string, string>>({})
+/** 每个项目的分支清单 + 当前签出分支（项目 id → 分支信息），给下拉用 */
+const branchInfo = ref<Record<string, ProjectGitBranchList>>({})
 
 /** 设备下拉的选项：本机恒在第一位，名字与工具带同一个口径 */
 const deviceOptions = computed(() => props.devices.map(item => ({
@@ -171,9 +178,56 @@ function boundsOf(from: string, to: string): { since: number, until: number } | 
   return { since: start - 86_400_000, until: end + 2 * 86_400_000 }
 }
 
-/** 在途读取的代号：改日期 / 改项目后，早先那次读回来的结果直接丢掉 */
+/** 在途读取的代号：改日期 / 改项目 / 改分支后，早先那次读回来的结果直接丢掉 */
 let loadToken = 0
 let reloadTimer: number | null = null
+
+/** 当前实际要读的项目：选了就只读这几个，不选 = 全部可见项目（绑定给别处的不读） */
+const pickedProjects = computed(() =>
+  selectedIds.value.length
+    ? visibleProjects.value.filter(project => selectedIds.value.includes(project.id))
+    : visibleProjects.value,
+)
+
+/**
+ * 默认分支：有 dev 选 dev；没有就退回当前签出分支（detached 的 HEAD 不算）；
+ * 再没有就取最近提交的第一条；都没有仍落 dev（按 dev 去读，读不到是空态）。
+ */
+function defaultBranchOf(info: ProjectGitBranchList): string {
+  if (info.branches.includes('dev'))
+    return 'dev'
+  if (info.current && info.current !== 'HEAD' && info.branches.includes(info.current))
+    return info.current
+  return info.branches[0] ?? 'dev'
+}
+
+/** 已经初始化过分支选择的项目：默认只设一次，之后尊重用户手动切换 */
+const initializedBranches = new Set<string>()
+
+/** 给要读的项目补齐分支清单与默认选择；失败的项目按空清单 + dev 处理，不阻塞 */
+async function ensureBranches(): Promise<void> {
+  const pending = pickedProjects.value.filter(project =>
+    project.path.trim() && !initializedBranches.has(project.id))
+  if (!pending.length)
+    return
+
+  const reads = await Promise.all(pending.map(async project => ({
+    project,
+    result: await window.workbench.projectGitBranches(project.path),
+  })))
+
+  for (const { project, result } of reads) {
+    // 并发里另一轮可能先初始化了同一项目，不覆盖
+    if (initializedBranches.has(project.id))
+      continue
+    const info: ProjectGitBranchList = result.ok && result.data
+      ? result.data
+      : { branches: [], current: '' }
+    branchInfo.value = { ...branchInfo.value, [project.id]: info }
+    projectBranches.value = { ...projectBranches.value, [project.id]: defaultBranchOf(info) }
+    initializedBranches.add(project.id)
+  }
+}
 
 async function load(): Promise<void> {
   const token = ++loadToken
@@ -190,14 +244,22 @@ async function load(): Promise<void> {
     if (!bounds)
       return
 
-    // 选了项目就只读这几个仓库；不选 = 全部可见项目（绑定给别处的不读）
-    const picked = selectedIds.value.length
-      ? visibleProjects.value.filter(project => selectedIds.value.includes(project.id))
-      : visibleProjects.value
-    const reads = await Promise.all(picked.map(async (project) => {
+    await ensureBranches()
+    if (token !== loadToken)
+      return
+
+    const reads = await Promise.all(pickedProjects.value.map(async (project) => {
       if (!project.path.trim())
         return { project, result: null }
-      return { project, result: await window.workbench.projectGitLog(project.path, bounds.since, bounds.until) }
+      return {
+        project,
+        result: await window.workbench.projectGitLog(
+          project.path,
+          bounds.since,
+          bounds.until,
+          projectBranches.value[project.id],
+        ),
+      }
     }))
     if (token !== loadToken)
       return
@@ -255,6 +317,9 @@ watch(open, (value) => {
   const today = dayKey(Date.now())
   deviceId.value = props.defaultDeviceId
   dateRange.value = [today, today]
+  initializedBranches.clear()
+  projectBranches.value = {}
+  branchInfo.value = {}
   preselectProjects()
   requestLoad()
 })
@@ -265,10 +330,14 @@ watch([dateRange, selectedIds, deviceId], () => {
     requestLoad()
 }, { deep: true })
 
-/** 设备一变就重算预选；与上面的重读 watch 合并到同一轮 debounce */
+/** 设备一变就重算预选；分支默认也跟着新设备可见的项目重算 */
 watch(deviceId, () => {
-  if (open.value)
+  if (open.value) {
+    initializedBranches.clear()
+    projectBranches.value = {}
+    branchInfo.value = {}
     preselectProjects()
+  }
 })
 
 onBeforeUnmount(() => {
@@ -415,13 +484,36 @@ async function commit(closeAfter: boolean): Promise<void> {
 
       <PanelLoading v-if="loading" text="正在读取项目提交记录…" />
 
-      <EmptyState
-        v-else-if="!rows.length"
-        compact
-        :icon="DocumentAdd"
-        :text="emptyText"
-        :hint="emptyHint"
-      />
+      <template v-else-if="!rows.length">
+        <EmptyState
+          compact
+          :icon="DocumentAdd"
+          :text="emptyText"
+          :hint="emptyHint"
+        />
+        <!-- 空态也要能切分支：dev 没内容时换到有提交的分支，不然没法从空态里走出来 -->
+        <div v-if="pickedProjects.length" class="branch-bar">
+          <label class="branch-bar__label">分支</label>
+          <div v-for="project in pickedProjects" :key="project.id" class="branch-bar__item">
+            <span class="branch-bar__name">{{ project.name }}</span>
+            <el-select
+              v-model="projectBranches[project.id]"
+              class="branch-bar__select"
+              size="small"
+              filterable
+              placeholder="分支"
+              @change="requestLoad"
+            >
+              <el-option
+                v-for="name in branchInfo[project.id]?.branches ?? []"
+                :key="name"
+                :label="name"
+                :value="name"
+              />
+            </el-select>
+          </div>
+        </div>
+      </template>
 
       <template v-else>
         <p class="git__summary">
@@ -439,6 +531,22 @@ async function commit(closeAfter: boolean): Promise<void> {
               <span class="draft__project">
                 <ProjectTag :name="row.projectName" :color="colorOf(row.projectId)" />
               </span>
+              <!-- 分支切换：只换读取的 ref，不动工作区；同一项目的多行共享同一分支 -->
+              <el-select
+                v-model="projectBranches[row.projectId]"
+                class="draft__branch"
+                size="small"
+                filterable
+                placeholder="分支"
+                @change="requestLoad"
+              >
+                <el-option
+                  v-for="name in branchInfo[row.projectId]?.branches ?? []"
+                  :key="name"
+                  :label="name"
+                  :value="name"
+                />
+              </el-select>
               <span class="draft__date">{{ dayMeta(row.date, now).title }}</span>
               <span class="draft__count mono">{{ row.commits.length }} 条提交</span>
               <el-tag v-if="row.appendTo" class="draft__append" size="small" type="info" effect="plain">
@@ -565,6 +673,44 @@ async function commit(closeAfter: boolean): Promise<void> {
 .draft__date {
   font-size: var(--fs-meta);
   color: var(--ink-2);
+}
+
+/* 分支下拉：项目名旁边那颗，窄一点；同一项目多行共享一个值 */
+.draft__branch {
+  width: 110px;
+  flex-shrink: 0;
+}
+
+/* 空态里的分支条：dev 没内容时还能切到别的分支 */
+.branch-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-4);
+  padding: var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--bg-subtle);
+}
+
+.branch-bar__label {
+  font-size: var(--fs-meta);
+  color: var(--ink-3);
+}
+
+.branch-bar__item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.branch-bar__name {
+  font-size: var(--fs-meta);
+  color: var(--ink-2);
+}
+
+.branch-bar__select {
+  width: 120px;
 }
 
 .draft__count {

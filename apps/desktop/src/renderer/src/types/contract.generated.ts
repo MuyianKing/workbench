@@ -113,6 +113,11 @@ export interface PortCheckResult {
   processName?: string | null
 }
 
+export interface ProjectGitBranches {
+  branches: string[]
+  current: string
+}
+
 export interface ProjectGitPull {
   branch: string
   received: boolean

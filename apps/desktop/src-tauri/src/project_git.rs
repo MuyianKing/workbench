@@ -1,7 +1,9 @@
-//! 项目仓库的 git 操作：提交记录（只读）与用户显式触发的 `git pull`。
+//! 项目仓库的 git 操作：提交记录（只读）、分支清单（只读）与用户显式触发的 `git pull`。
 //!
-//! 工作日志的「从提交生成」走 `log()`：对仓库一个字节都不写，只跑 `git log` 与
+//! 工作日志的「从提交生成」走 `log()`：默认只读 `dev` 分支、可按项目切换（换 `git log`
+//! 的 revision，不动工作区 / HEAD），对仓库一个字节都不写，只跑 `git log` 与
 //! `git config user.email`，不 add、不 commit、不 push，也不碰远端配置。
+//! `branches()` 只读本地分支清单（`for-each-ref` + `rev-parse`），给切换下拉用。
 //!
 //! `pull()` 对应项目卡「⋯」里的 git pull，**只在用户点它时才跑**：只做快进，不合并 /
 //! 不 rebase、不 autostash，分叉与未提交改动都交给用户自己处理。
@@ -24,6 +26,32 @@ use crate::sync::{describe, run, run_git_quiet, GIT_TIMEOUT};
 /// 少的是最早那几条，而不是最新的一批。
 const MAX_COMMITS: usize = 1000;
 
+/// 校验从界面传来的分支名：它是 `refs/heads/<name>` 的一部分，
+/// 不能让分支名改变 git 参数语义（选项注入 / 跳到别的 ref）。
+/// 规则抄自 `git check-ref-format` 里影响安全那几条，纯字符串判断、不再起一个进程。
+fn check_branch(name: &str) -> Result<&str, String> {
+    let name = name.trim();
+    let bad = name.is_empty()
+        || name.starts_with('-')
+        || name.starts_with('/')
+        || name.ends_with('/')
+        || name.ends_with('.')
+        || name.ends_with(".lock")
+        || name.contains("..")
+        || name.contains("//")
+        || name.contains("@{")
+        || name == "@"
+        || name.chars().any(|c| {
+            c.is_control()
+                || c.is_whitespace()
+                || matches!(c, '~' | '^' | ':' | '?' | '*' | '[' | '\\')
+        });
+    if bad {
+        return Err(format!("分支名不合法：{name}"));
+    }
+    Ok(name)
+}
+
 /// 读一个项目目录的提交。
 ///
 /// `since` / `until` 是毫秒时间戳（调用方按选中那天的前后各放一天算好）：
@@ -31,9 +59,12 @@ const MAX_COMMITS: usize = 1000;
 /// git 这两个参数按提交时间算，而分组按作者时间，两者在 rebase / cherry-pick 之后
 /// 会差很远，不能拿它们当边界。
 ///
+/// `branch` 有值时只读 `refs/heads/<branch>` 这一条分支（换 revision，不动工作区 / HEAD）；
+/// 没传时兼容旧口径读全部分支（`--all`）。分支名来自界面，先过 `check_branch`。
+///
 /// 不是 git 仓库时返回 `isRepo: false`（这是正常情况，不是错误）；
 /// 目录不存在、git 起不来、git 自己报错才是 `Err`。
-pub fn log(dir: &str, since: Option<i64>, until: Option<i64>) -> Result<Value, String> {
+pub fn log(dir: &str, since: Option<i64>, until: Option<i64>, branch: Option<&str>) -> Result<Value, String> {
     let dir = dir.trim();
     if dir.is_empty() {
         return Err("还没有选择项目文件夹".into());
@@ -44,14 +75,15 @@ pub fn log(dir: &str, since: Option<i64>, until: Option<i64>) -> Result<Value, S
         return Err(format!("找不到项目文件夹：{dir}"));
     }
 
+    let branch_ref = branch
+        .map(|name| check_branch(name).map(|_| format!("refs/heads/{name}")))
+        .transpose()?;
+
     let since_arg = since.map(|ms| format!("--since=@{}", (ms.max(0) / 1000)));
     let until_arg = until.map(|ms| format!("--until=@{}", (ms.max(0) / 1000)));
     let max_arg = format!("--max-count={MAX_COMMITS}");
     let mut args: Vec<&str> = vec![
         "log",
-        // 分支上还没合回来的提交也算：当天切过分支再切走，工作记录不该少一截。
-        // 重复由 git 自己按提交去重，作者过滤与日期过滤在调用方。
-        "--all",
         // 合并提交不产生「做了什么」，只会把两个分支的标题重复一遍
         "--no-merges",
         "--format=%H%x1f%at%x1f%ae%x1f%s",
@@ -63,6 +95,14 @@ pub fn log(dir: &str, since: Option<i64>, until: Option<i64>) -> Result<Value, S
         args.push(arg.as_str());
     }
     args.push(max_arg.as_str());
+    // 指定分支：把 ref 当 revision 传给 log，只读这一条（不动工作区，与 Git 页的「切换分支」同口径）。
+    // 没指定：保留旧的 --all，兼容还没传 branch 的调用方；分支上还没合回来的提交也算。
+    if let Some(rev) = &branch_ref {
+        args.push(rev.as_str());
+    }
+    else {
+        args.push("--all");
+    }
     args.push("--");
     args.push(".");
 
@@ -118,6 +158,72 @@ pub fn log(dir: &str, since: Option<i64>, until: Option<i64>) -> Result<Value, S
         "userEmail": user_email,
         "commits": commits,
     }))
+}
+
+/// 一个项目仓库的本地分支清单（只读，给分支下拉用）。
+// @contract
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectGitBranches {
+    /// 本地分支短名，按最近提交排序
+    pub branches: Vec<String>,
+    /// 当前签出的分支（detached 时是 "HEAD"，空仓库是空串）
+    pub current: String,
+}
+
+/// 读一个项目仓库的本地分支清单（只读、不动工作区）。
+///
+/// 分支短名按最近提交排序（`for-each-ref`），另带当前签出的分支（`rev-parse --abbrev-ref HEAD`，
+/// detached 时是 `HEAD`）。界面据此画出分支下拉：默认选 `dev`，没有则退回当前分支。
+/// 不是仓库 / 空仓库都照常返回（空仓库分支清单为空、current 为空），只有 git 起不来或
+/// 目录出问题才是 Err。
+pub fn branches(dir: &str) -> Result<ProjectGitBranches, String> {
+    let dir = dir.trim();
+    if dir.is_empty() {
+        return Err("还没有选择项目文件夹".into());
+    }
+    let root = Path::new(dir);
+    if !root.is_dir() {
+        return Err(format!("找不到项目文件夹：{dir}"));
+    }
+    if !run_git_quiet(&["rev-parse", "--is-inside-work-tree"], root) {
+        return Ok(ProjectGitBranches { branches: Vec::new(), current: String::new() });
+    }
+
+    let names = run(
+        &[
+            "for-each-ref",
+            "--sort=-committerdate",
+            "--format=%(refname)",
+            "refs/heads",
+        ],
+        Some(root),
+        GIT_TIMEOUT,
+    )?;
+    if names.timed_out {
+        return Err("读取项目分支清单超时".into());
+    }
+    if !names.ok() {
+        return Err(describe("for-each-ref", &names));
+    }
+
+    let mut branches: Vec<String> = Vec::new();
+    for line in names.stdout.lines() {
+        let name = line.trim();
+        let Some(short) = name.strip_prefix("refs/heads/") else {
+            continue;
+        };
+        // 分支名筛一遍：挡掉脏数据，且与 log() 的检查口径一致
+        if !short.is_empty() && check_branch(short).is_ok() {
+            branches.push(short.to_string());
+        }
+    }
+
+    let current = run(&["rev-parse", "--abbrev-ref", "HEAD"], Some(root), GIT_TIMEOUT)
+        .map(|outcome| outcome.stdout.trim().to_string())
+        .unwrap_or_default();
+
+    Ok(ProjectGitBranches { branches, current })
 }
 
 /// 一次 git pull 的结果：当前分支 + 有没有拉到新提交（界面据此选提示语）。
@@ -193,6 +299,101 @@ mod tests {
 
     fn git(args: &[&str], cwd: Option<&Path>) {
         git_ok(&args.iter().map(|arg| (*arg).to_string()).collect::<Vec<_>>(), cwd);
+    }
+
+    /// 分支清单：列出本地 dev / main，当前签出的分支也带回来；按最近提交排序。
+    #[test]
+    fn branches_lists_local_branches_and_current() {
+        if proc::probe_version("git").is_none() {
+            eprintln!("跳过：本机没有 git");
+            return;
+        }
+
+        let root = std::env::temp_dir().join(format!("wb-project-branches-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let root_s = root.to_string_lossy().into_owned();
+
+        git(&["init"], Some(&root));
+        // 空仓库上直接定未出世的分支名，避开老版本 git 的 checkout -b 限制
+        git(&["symbolic-ref", "HEAD", "refs/heads/dev"], Some(&root));
+        git(&["config", "user.email", "workbench@localhost"], Some(&root));
+        git(&["config", "user.name", "Workbench"], Some(&root));
+
+        std::fs::write(root.join("a.txt"), "one").unwrap();
+        git(&["add", "a.txt"], Some(&root));
+        git(&["commit", "-m", "first"], Some(&root));
+        // main 上再补一笔：它比 dev 新，排序应当排在前面
+        git(&["branch", "main"], Some(&root));
+        git(&["checkout", "main"], Some(&root));
+        std::fs::write(root.join("b.txt"), "two").unwrap();
+        git(&["add", "b.txt"], Some(&root));
+        git(&["commit", "-m", "second"], Some(&root));
+
+        let list = branches(root_s.as_str()).unwrap();
+        // 两条分支都要列出来；committerdate 在同一秒内可能并列，顺序不在这里较真
+        assert_eq!(list.branches.len(), 2, "应列出 dev / main 两条本地分支");
+        assert!(list.branches.iter().any(|b| b == "dev"));
+        assert!(list.branches.iter().any(|b| b == "main"));
+        assert_eq!(list.current, "main");
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// 指定分支时只读那一条 ref：dev 上独有的提交不会从 main 串进来。
+    #[test]
+    fn log_with_branch_reads_only_that_branch() {
+        if proc::probe_version("git").is_none() {
+            eprintln!("跳过：本机没有 git");
+            return;
+        }
+
+        let root = std::env::temp_dir().join(format!("wb-project-log-branch-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let root_s = root.to_string_lossy().into_owned();
+
+        git(&["init"], Some(&root));
+        git(&["symbolic-ref", "HEAD", "refs/heads/dev"], Some(&root));
+        git(&["config", "user.email", "workbench@localhost"], Some(&root));
+        git(&["config", "user.name", "Workbench"], Some(&root));
+
+        // dev / main 从同一笔「common」分叉，各自再补一笔独有的提交
+        std::fs::write(root.join("common.txt"), "c").unwrap();
+        git(&["add", "common.txt"], Some(&root));
+        git(&["commit", "-m", "common"], Some(&root));
+        git(&["checkout", "-b", "main"], Some(&root));
+        std::fs::write(root.join("main.txt"), "m").unwrap();
+        git(&["add", "main.txt"], Some(&root));
+        git(&["commit", "-m", "main-only"], Some(&root));
+        git(&["checkout", "dev"], Some(&root));
+        std::fs::write(root.join("dev.txt"), "d").unwrap();
+        git(&["add", "dev.txt"], Some(&root));
+        git(&["commit", "-m", "dev-only"], Some(&root));
+
+        let dev_log = log(&root_s, None, None, Some("dev")).unwrap();
+        let dev_subjects = subjects_of(&dev_log);
+        assert!(dev_subjects.iter().any(|s| s == "dev-only"), "dev 该有自己的提交");
+        assert!(!dev_subjects.iter().any(|s| s == "main-only"), "dev 不该带出 main 的提交");
+
+        let main_log = log(&root_s, None, None, Some("main")).unwrap();
+        let main_subjects = subjects_of(&main_log);
+        assert!(main_subjects.iter().any(|s| s == "main-only"), "main 该有自己的提交");
+        assert!(!main_subjects.iter().any(|s| s == "dev-only"), "main 不该带出 dev 的提交");
+
+        // 不传 branch 时保持旧口径：两条分支的提交都在
+        let all_log = log(&root_s, None, None, None).unwrap();
+        let all_subjects = subjects_of(&all_log);
+        assert!(all_subjects.iter().any(|s| s == "dev-only") && all_subjects.iter().any(|s| s == "main-only"));
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    fn subjects_of(log: &Value) -> Vec<String> {
+        log["commits"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["subject"].as_str().unwrap().to_string())
+            .collect()
     }
 
     /// 真跑一遍：A 推一笔 → B 拉下来（快进）→ 再拉一次应当「没有新提交」。
