@@ -309,6 +309,11 @@ hover 进来直接画上一次的结果（排行一直在攒），卡片带淡�
   详见验证一节）。**关键坑**：`QueryAllTracesW` 前必须把每块 `EVENT_TRACE_PROPERTIES.Wnode.BufferSize` 初始化为
   缓冲大小，否则它返回成功但 `count=0`、什么会话都枚举不到——2026-12-16 就是漏了这步导致修复形同虚设、只能重启
   清残留。`start` / `stop` 都幂等。
+- **卡在 Starting 自愈**：启动时若撞上竞态、会话没建起来，`state` 会停在 `Starting`；而 `start()` 的幂等守卫见
+  `Starting` 就直接返回、永不重试，球窗口又一直开着不会再调 `start()`——于是只能重启（2026-12-17 安装版就是这样，
+  同一份代码在开发版能正常建会话）。`ensure_running()` 在每秒的 `net_process_usage` 查询里兜底：`Starting` 且超过
+  `START_TIMEOUT_MS`（3s）没推进到 `Running` 就判僵死，收掉线程、清掉会话重建。`Shared.starting_at` 记进入 Starting
+  的时刻；正常启动到 Running 只有几毫秒，3s 远够宽，不会误伤。这样下次开球/启动即使撞竞态，一秒后也能自恢复。
 - **失败分档**：`StartTrace` 或 `EnableTraceEx2` 返回 5（`ERROR_ACCESS_DENIED`）就是 `need-privilege`
   （没以管理员运行），其余错误记 `error.log` 并报 `failed`；这两种都不进「没流量」那一档。已经在跑的会话 / 没权限时
   不重复起。

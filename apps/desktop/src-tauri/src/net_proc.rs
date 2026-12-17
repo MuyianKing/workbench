@@ -65,6 +65,9 @@ const KEYWORDS: u64 = 0x10 | 0x20;
 const LEVEL: u8 = 4;
 /// 累计数很久没动的 PID 直接丢掉（PID 复用时不把旧账并到新进程上）
 const PRUNE_MS: u64 = 5 * 60 * 1000;
+/// Starting 超过这么久还没变成 Running 就判僵死、重建会话（启动时偶发竞态会让会话建不起来，
+/// 而 `start` 的幂等守卫遇上卡住的 Starting 会永不重试 —— 只能重启应用。每秒查询时自愈）。
+const START_TIMEOUT_MS: u64 = 3000;
 
 static SHARED: OnceLock<Mutex<Shared>> = OnceLock::new();
 static CLOCK: OnceLock<Instant> = OnceLock::new();
@@ -116,6 +119,8 @@ struct Counting {
 #[derive(Default)]
 struct Shared {
     state: State,
+    /// 最近一次进入 Starting 的时刻（now_ms）。用来识别「卡在 Starting 不动」的僵死启动
+    starting_at: u64,
     counters: HashMap<u32, Counting>,
     /// `StartTraceW` 拿到的会话句柄（0 = 没有）
     control: u64,
@@ -487,9 +492,36 @@ pub fn start() {
             return;
         }
         state.state = State::Starting;
+        state.starting_at = now_ms();
     }
     let thread = std::thread::spawn(session_thread);
     shared().thread = Some(thread);
+}
+
+/// 每秒查询时兜底：会话卡在 Starting（启动竞态导致 session_thread 没能推进到 Running）时，
+/// 强制收掉僵死线程、清掉残留会话重来。正常 Running 完全不碰。
+fn ensure_running() {
+    let stuck = {
+        let state = shared();
+        state.state == State::Starting && now_ms().saturating_sub(state.starting_at) > START_TIMEOUT_MS
+    };
+    if !stuck {
+        return;
+    }
+    // 先把状态从 Starting 摘下来，stop() 才会真正去收线程（它只处理 Starting / Running）
+    {
+        let mut state = shared();
+        state.state = State::Stopping;
+        if state.control != 0 {
+            stop_control(state.control, &session_name());
+            state.control = 0;
+        }
+    }
+    if let Some(thread) = shared().thread.take() {
+        let _ = thread.join();
+    }
+    shared().state = State::Stopped;
+    start();
 }
 
 /// 收采样（球窗口关掉时）。停会话、关消费、等那条线程退干净 —— 同名的下一次启动才不会撞车。
@@ -539,6 +571,8 @@ fn collect_counters() -> (&'static str, Vec<(u32, u64, u64)>) {
 /// 「没流量」必须在界面上分得开。
 #[tauri::command(async)]
 pub fn net_process_usage() -> ProcessUsage {
+    // 球开着但会话卡在 Starting 时自愈重建（启动竞态兜底，见 ensure_running）
+    ensure_running();
     let (state, counters) = collect_counters();
     if state != "ok" {
         return ProcessUsage {
