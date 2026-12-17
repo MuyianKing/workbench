@@ -12,7 +12,8 @@ import { dayKey } from '@workbench/core'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 
 const REPO = 'git@example.com:me/sync.git'
-const REMOTE_DAY = '2026-10-30'
+/** 远端那台机器的账期固定错开在本机「昨天」，绝不和本机的今天重合（否则主机分片会盖上远端分片） */
+const REMOTE_DAY = dayKey(Date.now() - 24 * 3600 * 1000)
 const ACCOUNT: AccountProfile = {
   provider: 'github',
   id: '1',

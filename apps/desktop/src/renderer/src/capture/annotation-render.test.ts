@@ -65,8 +65,9 @@ describe('文字第一行的基线落点', () => {
    */
   it('半行距 + ascender（与输入框里的那一行对齐）', () => {
     // 24px 字号、ascender 24 / descender 6：行盒 31.2、内容高 30 → 半行距 0.6 → 基线 24.6
-    expect(textBaselineOffset(ctxWith(24, 6), 24)).toBeCloseTo((24 * TEXT_LINE_HEIGHT - 30) / 2 + 24, 6)
     expect(textBaselineOffset(ctxWith(24, 6), 24)).toBeCloseTo(24.6, 6)
+    // 换一组度量再钉一次：16px、ascender 16 / descender 4 → 行盒 20.8、内容 20 → 半行距 0.4 → 16.4
+    expect(textBaselineOffset(ctxWith(16, 4), 16)).toBeCloseTo(16.4, 6)
   })
 
   /** 度量给不出来时（0 / NaN）宁可粗估，也不要摆到行盒外面去 */

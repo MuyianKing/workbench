@@ -1,4 +1,4 @@
-import type { ZentaoBug, ZentaoBugDiff, ZentaoBugList, ZentaoSession } from './index'
+import type { ZentaoBug, ZentaoBugDiff } from './index'
 import { describe, expect, it, vi } from 'vitest'
 import {
   diffZentaoBugs,
@@ -6,7 +6,6 @@ import {
   mergeZentaoUnread,
   sanitizeZentaoPollMinutes,
   sanitizeZentaoUnreadBugs,
-  ZENTAO_DEFAULT_URL,
   ZENTAO_POLL_MINUTES_DEFAULT,
   ZENTAO_UNREAD_MAX,
 } from './index'
@@ -30,16 +29,6 @@ function bugs(rows: unknown[] = [bug(1)], page = 1, total = rows.length, limit =
 function readWithBug(raw: unknown) {
   return (productId: number | null) => Promise.resolve(productId === null ? products() : raw)
 }
-
-describe('禅道类型契约', () => {
-  it('后端会话只含管理句柄、地址和账号，列表字段可从桶导出', () => {
-    const session: ZentaoSession = { id: 'managed-id', baseUrl: ZENTAO_DEFAULT_URL, account: 'user' }
-    const item: ZentaoBug = { id: 1, title: '标题', productId: 2, productName: '产品', status: 'active', severity: null, pri: null, openedDate: '', assignedTo: 'me', openedBy: 'someone' }
-    const list: ZentaoBugList = { bugs: [item], productCount: 1, checkedAt: '' }
-    expect(session).not.toHaveProperty('password')
-    expect(list.bugs[0].productId).toBe(2)
-  })
-})
 
 function bugItem(id: number, title = `Bug ${id}`): ZentaoBug {
   return { id, title, productId: 1, productName: '产品', status: 'active', severity: null, pri: null, openedDate: '', assignedTo: 'me', openedBy: 'someone' }

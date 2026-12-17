@@ -395,8 +395,11 @@ describe('每源调度策略', () => {
   })
 
   it('退避封顶在 2 小时', () => {
-    expect(backoffDelayMs(0)).toBe(AI_NEWS_BACKOFF_BASE_MS)
-    expect(backoffDelayMs(10)).toBe(AI_NEWS_BACKOFF_MAX_MS)
+    // 期望写死具体时长，不抄实现常量：常量被人改成 1 小时而实现跟着变时，这里必须红。
+    expect(backoffDelayMs(0)).toBe(5 * 60 * 1000)
+    // 指数已经远超上限的那一档，必须钉死在 2 小时
+    expect(backoffDelayMs(10)).toBe(2 * 60 * 60 * 1000)
+    expect(AI_NEWS_BACKOFF_MAX_MS).toBe(2 * 60 * 60 * 1000)
   })
 })
 
@@ -424,10 +427,14 @@ describe('合并视图', () => {
     expect(merged[0].source).toBe('A')
   })
 
-  it('截断到总上限', () => {
+  it('截断到总上限，留下的是最新的一批', () => {
     const many = Array.from({ length: 60 }, (_, i) => item(`第 ${i} 条`, i))
     const merged = mergedItems(cacheOf({ qbitai: many }), ['qbitai'])
-    expect(merged.length).toBeLessThanOrEqual(AI_NEWS_MERGED_MAX)
+    // 精确钉住上限：只写 <= 40 对「截成 1 条」也放行
+    expect(merged).toHaveLength(AI_NEWS_MERGED_MAX)
+    // 按 pubDate 从新到旧，留下的是 pubDate 最大的那 40 条（59..20），不是旧条目
+    expect(merged[0].title).toBe('第 59 条')
+    expect(merged.at(-1)?.title).toBe('第 20 条')
   })
 
   it('没有任何源时返回空数组', () => {

@@ -13,9 +13,10 @@ describe('模型配置的收敛', () => {
     expect(sanitizeAiName(null)).toBe('')
   })
 
-  it('aPI 形态只认登记过的那两个', () => {
+  it('aPI 形态只认登记过的那三个', () => {
     expect(sanitizeAiApiFormat('openai-completions')).toBe('openai-completions')
     expect(sanitizeAiApiFormat('anthropic-messages')).toBe('anthropic-messages')
+    expect(sanitizeAiApiFormat('openai-responses')).toBe('openai-responses')
     expect(sanitizeAiApiFormat('grpc')).toBe('')
     expect(sanitizeAiApiFormat(undefined)).toBe('')
   })
@@ -164,6 +165,7 @@ describe('模型配置的收敛', () => {
   it('认得出的预设与界面上那个名字', () => {
     expect(sanitizeAiPreset('deepseek')).toBe('deepseek')
     expect(sanitizeAiPreset('没这个厂商')).toBe('')
+    // 预设地址必须是 https，否则用户密钥会走明文（这条兜住清单被人填了 http 的误改）
     expect(AI_PROVIDER_PRESETS.every(preset => /^https:\/\//.test(preset.baseUrl))).toBe(true)
     expect(sanitizeAiLabel('  我的   网关 ')).toBe('我的 网关')
     expect(sanitizeAiLabel('x'.repeat(80))).toHaveLength(40)

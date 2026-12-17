@@ -6,6 +6,7 @@ import {
   parseCommitDetail,
   parseCommitPage,
   parseCompare,
+  parseFileContent,
   parseGitPatch,
   parseRepoInfo,
   parseTreePage,
@@ -17,10 +18,12 @@ const HASH = '0123456789abcdef0123456789abcdef01234567'
 const OTHER = '89abcdef0123456789abcdef0123456789abcdef'
 
 describe('isCommitHash / shortHash', () => {
-  it('只认 7~64 位十六进制', () => {
+  it('只认 7~64 位十六进制，上下界都测到', () => {
     expect(isCommitHash('0123456')).toBe(true)
-    expect(isCommitHash(HASH)).toBe(true)
-    expect(isCommitHash('012345')).toBe(false)
+    expect(isCommitHash(HASH)).toBe(true) // 40 位 SHA-1
+    expect(isCommitHash('a'.repeat(64))).toBe(true) // 上界 64 位
+    expect(isCommitHash('012345')).toBe(false) // 下界差一位
+    expect(isCommitHash('a'.repeat(65))).toBe(false) // 上界差一位：把 <=64 改成 <=41 之类这里会红
     expect(isCommitHash('--all')).toBe(false)
     expect(isCommitHash('xyz1234')).toBe(false)
     expect(isCommitHash(null)).toBe(false)
@@ -200,6 +203,32 @@ describe('parseCompare / parseGitPatch / statusLabel', () => {
     expect(statusLabel('A')).toBe('新增')
     expect(statusLabel('M')).toBe('修改')
     expect(statusLabel('D')).toBe('删除')
+    expect(statusLabel('R')).toBe('重命名')
+    expect(statusLabel('C')).toBe('复制')
+    expect(statusLabel('T')).toBe('类型变化')
     expect(statusLabel('?')).toBe('修改')
+  })
+})
+
+describe('parseFileContent', () => {
+  it('全文文本与标志收敛', () => {
+    expect(parseFileContent({ text: 'a\nb\n', binary: false, lossy: 1, truncated: true })).toEqual({
+      text: 'a\nb\n',
+      binary: false,
+      tooLarge: false,
+      lossy: false,
+      truncated: true,
+    })
+  })
+
+  it('缺字段按空文本、全 false 收敛', () => {
+    expect(parseFileContent(null)).toEqual({
+      text: '',
+      binary: false,
+      tooLarge: false,
+      lossy: false,
+      truncated: false,
+    })
+    expect(parseFileContent({ text: 42, tooLarge: true }).text).toBe('')
   })
 })

@@ -108,11 +108,13 @@ describe('示例页面（74 套真实数据）', () => {
     }
   })
 
-  it('主文字与画布色有可读的明暗差 —— 浅色设计给深字、深色设计给亮字', () => {
+  it('主文字与画布色拉开足够的明暗差，74 套真实数据都读得清', () => {
+    // demoPalette 的兜底保证是「绝对亮度差 ≥ 0.2」（pickReadable 的 minDiff），不保证方向：
+    // 极少数深色画布的设计 ink 比画布还深，但只要差得够就看得清。这里按真实契约钉 0.2。
     for (const style of styles) {
       const palette = demoPalette(style)
       const diff = Math.abs(relativeLuminance(palette.ink) - relativeLuminance(palette.canvas))
-      expect(diff, `${style.brand} 的 ink/canvas 对比`).toBeGreaterThan(0.15)
+      expect(diff, `${style.brand} 的 ink/canvas 对比`).toBeGreaterThanOrEqual(0.2)
     }
   })
 

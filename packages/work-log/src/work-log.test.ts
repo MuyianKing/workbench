@@ -1,5 +1,5 @@
 import type { WorkLogEntry, WorkLogStatus } from './work-log'
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import { completedEntriesOn, createWorkLogEntry, dayMeta, DELETED_PROJECT_ID, emptyWorkLog, groupByProject, paginate, parseWorkLog, patchWorkLogEntry, rangeBounds, sanitizeWorkLogStatus, sanitizeWorkRange, sanitizeWorkRangeBounds, sanitizeWorkSort, timelineOf, toggleWorkLogStatus, WORK_PAGE_DAYS, WORK_RANGE_DEFAULT, WORK_RANGES, WORK_SORT_DEFAULT, WORK_SORTS } from './work-log'
 
 /** 2026-09-15 是周二，本周 = 09-14（周一）~ 09-20（周日） */
@@ -7,6 +7,12 @@ const NOW = new Date(2026, 8, 15, 10, 30).getTime()
 
 let counter = 0
 const uuid = (): string => `id-${(counter += 1)}`
+
+// counter 是模块级的，用例必须自包含：每条用例前归零，否则「补的 id 是 id-1」会依赖前面
+// 有没有别的用例生成过 id，插入/调换用例顺序就挂。
+beforeEach(() => {
+  counter = 0
+})
 
 function entry(
   date: string,

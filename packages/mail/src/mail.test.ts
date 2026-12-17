@@ -493,7 +493,11 @@ describe('hTML 附件的预览文档', () => {
   })
 
   it('坏 base64 给空文档（弹层里就是一块白）', () => {
-    expect(attachmentHtml({ name: '呼吸.html', contentType: 'text/html', contentId: '', base64: '不是 base64' })).toContain('Content-Security-Policy')
+    const doc = attachmentHtml({ name: '呼吸.html', contentType: 'text/html', contentId: '', base64: '不是 base64' })
+    // 沙箱头仍在（任何输出都得带），但正文必须是空的：坏 base64 解不出字节，解出来是垃圾的话这里会露出来
+    expect(doc).toContain('Content-Security-Policy')
+    const body = doc.replace(/<meta[^>]*>/g, '')
+    expect(body.trim()).toBe('')
   })
 })
 

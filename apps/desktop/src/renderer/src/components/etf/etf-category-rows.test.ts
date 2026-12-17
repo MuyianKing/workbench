@@ -43,7 +43,14 @@ describe('sortCategoryRows', () => {
     const sorted = sortCategoryRows(rows, 'category', 'ascending')
     expect(sorted.at(-1)?.category).toBe('全部')
     expect(sorted).toHaveLength(rows.length)
-    expect(sorted.map(r => r.category).sort()).toEqual(rows.map(r => r.category).sort())
+    // 钉住中文排序的结果本身：两边各自 .sort() 再比多重集是恒真的，测不出有没有真排序
+    expect(sorted.slice(0, -1).map(r => r.category))
+      .toEqual(['创业板', '沪深300', '中证500'])
+  })
+
+  it('按类别列降序，合计行仍在末行', () => {
+    expect(sortCategoryRows(rows, 'category', 'descending').map(r => r.category))
+      .toEqual(['中证500', '沪深300', '创业板', '全部'])
   })
 
   it('不改动传入数组', () => {

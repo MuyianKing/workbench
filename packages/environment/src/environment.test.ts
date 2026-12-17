@@ -139,6 +139,10 @@ describe('展示口径', () => {
     expect(formatUptime(0)).toBe('0 秒')
     expect(formatUptime(59)).toBe('59 秒')
     expect(formatUptime(60)).toBe('1 分钟')
+    // 整点 / 整天不带余数（rest > 0 / restHours > 0 的假分支）也要钉住
+    expect(formatUptime(3600)).toBe('1 小时')
+    expect(formatUptime(2 * 3600)).toBe('2 小时')
+    expect(formatUptime(86400)).toBe('1 天')
     expect(formatUptime(2 * 3600 + 18 * 60)).toBe('2 小时 18 分')
     expect(formatUptime(24 * 3600 + 3 * 3600)).toBe('1 天 3 小时')
   })

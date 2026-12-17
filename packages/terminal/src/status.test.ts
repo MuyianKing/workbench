@@ -2,13 +2,10 @@ import { describe, expect, it } from 'vitest'
 import { describeHolder, RUNNING_STATUS } from './status'
 
 describe('运行状态常量', () => {
-  it('三个在途状态都在列，且不含终态', () => {
-    expect(RUNNING_STATUS).toContain('running')
-    expect(RUNNING_STATUS).toContain('installing')
-    expect(RUNNING_STATUS).toContain('building')
-    expect(RUNNING_STATUS).not.toContain('idle')
-    expect(RUNNING_STATUS).not.toContain('success')
-    expect(RUNNING_STATUS).not.toContain('failed')
+  // 这是「哪些状态算在途」的口径，被渲染层用来决定终端按钮/项目卡是否显示停止、是否重连。
+  // 精确钉住这三档：原先用 toContain/not.toContain，多塞一个在途状态也照样全绿。
+  it('在途状态恰好是 running / installing / building 三档，不含终态', () => {
+    expect([...RUNNING_STATUS]).toEqual(['running', 'installing', 'building'])
   })
 })
 

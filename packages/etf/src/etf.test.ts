@@ -37,7 +37,8 @@ describe('parseSseShares', () => {
         { SEC_CODE: '510050', SEC_NAME: '', TOT_VOL: 0 },
       ],
     })
-    expect(parseSseShares(body)).toEqual({ 510300: 123456.78 * 10000 })
+    // 万份 → 份乘 10000，期望写死换算后的数值，不照抄实现里的公式
+    expect(parseSseShares(body)).toEqual({ 510300: 1234567800 })
   })
 
   it('结构对但没有数据（节假日 / 未发布）返回空对象而不是 null', () => {
@@ -112,8 +113,10 @@ describe('parseSzseShares', () => {
 
 describe('parseNavScript', () => {
   it('从 pingzhongdata 脚本里摘出单位净值序列，时间戳按东八区折日期', () => {
-    // 2024-01-02 00:00 +08:00 = 2024-01-01T16:00Z；2024-01-03 00:00Z 也应折成同一天口径下的 0103
-    const body = 'var f_sname = "沪深300ETF";\nvar Data_netWorthTrend = [{"x":1704153600000,"y":3.9,"equityReturn":0.01},{"x":1704230400000,"y":3.92,"equityReturn":0.005}];\nvar Data_currentFundManager = ...'
+    // 跨 UTC 日界的边界必须真的进数据，否则「按东八区折」根本没测到（用纯 UTC 折会差一天）：
+    // 1704124800000 = 2024-01-02 00:00 +08:00 = 01-01T16:00Z → 折成 0102；
+    // 1704211200000 = 2024-01-03 00:00 +08:00 = 01-02T16:00Z → 折成 0103。
+    const body = 'var f_sname = "沪深300ETF";\nvar Data_netWorthTrend = [{"x":1704124800000,"y":3.9,"equityReturn":0.01},{"x":1704211200000,"y":3.92,"equityReturn":0.005}];\nvar Data_currentFundManager = ...'
     expect(parseNavScript(body)).toEqual({ 20240102: 3.9, 20240103: 3.92 })
   })
 
@@ -192,7 +195,7 @@ describe('合并', () => {
 
 describe('planSseDates', () => {
   it('空缓存从五年前同日起，跳过周末，到今天为止', () => {
-    const now = new Date(2024, 0, 10) // 周三；起点 2019-01-10 也是周三
+    const now = new Date(2024, 0, 10) // 周三；起点 2019-01-10 是周四
     const dates = planSseDates(emptyEtfCache(), now)
     expect(dates[0]).toBe('20190110')
     expect(dates[dates.length - 1]).toBe('20240110')
@@ -237,6 +240,9 @@ describe('isStaleEmptyDate', () => {
   it('隔两天以上才算「早已过去」（节假日），今天与昨天不算', () => {
     const now = new Date(2024, 0, 5)
     expect(isStaleEmptyDate('20240101', now)).toBe(true)
+    // 紧邻边界：隔 3 天（gap 刚过 2 天）必须 true，隔 2 天必须 false。
+    // 只测 4 天 / 2 天会跳过这个临界点，把 >2 天误改成 >3 天也照样全绿。
+    expect(isStaleEmptyDate('20240102', now)).toBe(true)
     expect(isStaleEmptyDate('20240103', now)).toBe(false)
     expect(isStaleEmptyDate('20240104', now)).toBe(false)
     expect(isStaleEmptyDate('20240105', now)).toBe(false)
@@ -350,7 +356,7 @@ describe('buildOverview', () => {
     expect(overview.days).toEqual([])
     expect(overview.totals.todayYi).toBe(0)
     expect(overview.etfs).toHaveLength(23)
-    expect(overview.categories.length).toBeGreaterThan(0)
+    expect(overview.categories).toHaveLength(11) // 清单里 11 个类别，空数据也各归一类，不是「大于 0」就放行
   })
 })
 

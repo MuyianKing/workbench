@@ -675,7 +675,8 @@ describe('落盘判据', () => {
     expect(sameShardContent(undefined, {})).toBe(false)
     expect(sameShardContent({ a: 1 }, 'x')).toBe(false)
     // 磁盘上什么都没有（首次运行）与空对象也不等价：那份得写下去
-    expect(sameShardContent(null, null)).toBe(true)
+    expect(sameShardContent(null, {})).toBe(false)
+    expect(sameShardContent(null, null)).toBe(true) // 两边都没有才算等价，不写
   })
 
   it('落盘再读回来判等，不会每轮都写', () => {

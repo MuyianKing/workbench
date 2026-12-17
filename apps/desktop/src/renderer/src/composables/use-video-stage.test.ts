@@ -3,7 +3,8 @@ import { setVideoStageHost, useVideoStageHost } from './use-video-stage'
 
 describe('use-video-stage', () => {
   it('注册的宿主元素从读取方原样拿到', () => {
-    // 测的只是「注册什么读出什么」的引用传递，不需要真 DOM（测试环境没有 document）
+    // 钉的是 identity 不被 reactive 代理：实现用 shallowRef 正是为了这条，
+    // 若哪天换成 ref，这里会红——传送目标必须是同一个 DOM 元素，不能是代理。
     const el = {} as HTMLElement
     setVideoStageHost(el)
     expect(useVideoStageHost().value).toBe(el)
