@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import type { AccountCardView } from './AccountCards.vue'
-import type { GatewayAccess, GatewayAccount, GatewayCredits, GatewayGrantAccount, GatewayStatus, GatewayUsageSummary, GatewayUsageWindow } from '@/workbench/gateway'
+import type { GatewayAccess, GatewayAccount, GatewayCredits, GatewayStatus, GatewayUsageSummary, GatewayUsageWindow } from '@/workbench/gateway'
 import { AlarmClock, CircleCheck, CircleClose, Coin, Download, Plus, Refresh, Timer, Upload, User, Warning } from '@element-plus/icons-vue'
-import { creditsSinceDayStart, gatewayBucketUnit, soonExpiryTotals, summarizeGatewayRows, todayGrantedCredits } from '@workbench/usage'
+import { creditsSinceDayStart, gatewayBucketUnit, soonExpiryTotals, summarizeGatewayRows, todayExpiringSize } from '@workbench/usage'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { computed, onActivated, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useCreditPool } from '@/composables/use-credit-pool'
@@ -59,8 +59,6 @@ const { credits, pending: creditPending, pruneCredits, throttled: poolThrottled,
 const usage = ref<GatewayUsageSummary | null>(null)
 /** 30 天原始流水：今日额度卡按 UTC+8 自然日现算分子（今日已用） */
 const usageRows = ref<GatewayUsageWindow['rows']>([])
-/** 今日发放积分流水：今日额度卡的分母（今日发放总额 = 今日剩余 + 今日已用） */
-const grants = ref<GatewayGrantAccount[]>([])
 const access = ref<GatewayAccess | null>(null)
 const accessOpen = ref(false)
 /** 账号导出 / 导入弹层：两个模式共用一个实例，`transferMode` 决定打开哪个 */
@@ -112,17 +110,14 @@ const stats = computed(() => {
   // 总额 = 剩余 + 近 30 天已用（与用量页「近 30 天 · 扣除积分」同一份流水，含同步进来的别的机器）；
   // 不再取包容量之和 —— 包的窗口长短不一、过期包会把总量带走，横向比不了。无流水的号按 0 计。
   const used30 = accounts.value.reduce((sum, account) => sum + (usageOf(account.uid)?.credits ?? 0), 0)
-  // 今日额度：今天的账 —— 分子 = 今日（UTC+8 零点起）已用积分，分母 = 今日发放总额。
-  // 今日剩余 = 今日发放 − 今日已用，所以「今日剩余 + 今日已用」正好等于今日发放总额。
-  // 全部合计（剩余 + 近 30 天已用）另在末列那张卡，不混进来。每轮按当前时钟重算，跨午夜自动跟着走。
+  // 今日额度：分子 = 今日（UTC+8 零点起）已用积分；分母 = 今日到期的积分总额
+  // （Today 档临期包的容量和，与近三天卡同口径但只取今天）。两者都按当前时钟现算，跨午夜自动跟着走。
   const now = Math.floor(Date.now() / 1000)
+  const packages = Object.values(credits.value).flatMap(item => item.packages)
   const todayUsed = creditsSinceDayStart(usageRows.value, now)
-  const todaySize = todayGrantedCredits(grants.value, now)
+  const todaySize = todayExpiringSize(packages, now)
   // 近三天临期：只加还有剩余、且今日/3 日内作废的包（与账号卡行尾天数、明细弹层红档同一口径）
-  const expiring = soonExpiryTotals(
-    Object.values(credits.value).flatMap(item => item.packages),
-    Math.floor(Date.now() / 1000),
-  )
+  const expiring = soonExpiryTotals(packages, now)
   return { total: list.length, usable, disabled, quota, remain, size: remain + used30, todayUsed, todaySize, expiring }
 })
 
@@ -372,17 +367,6 @@ async function queryOne(account: GatewayAccount): Promise<void> {
 }
 
 /**
- * 读今日发放流水（今日额度卡的分母）。与余额一样是上游只读 POST，按一分钟节流，
- * 挂在进页面 / 手动刷新积分上，不进 15 秒轮询。失败的号只在自己那条带 error，
- * 不把整批拖住 —— 那几个号就按没发过算，和福利页同一条口径。
- */
-async function loadGrants(): Promise<void> {
-  const result = await window.workbench.gatewayCreditGrants()
-  if (result.ok && result.data)
-    grants.value = result.data
-}
-
-/**
  * 把所有账号的余额查一遍。
  *
  * **并发，不排队**：每个号是一次上游往返（1~3 秒），`for + await` 排着查时第二个号
@@ -536,7 +520,6 @@ async function enter(): Promise<void> {
     // 放在首屏之后：拉远端要走网络，不该挡住本机数字上屏
     void pullRemote()
     await queryAllCredits()
-    void loadGrants()
   }
   finally {
     entering = false
@@ -626,8 +609,8 @@ onBeforeUnmount(() => {
             <el-icon><AlarmClock /></el-icon>
           </span>
           <div class="gw__stat-body">
-            <span class="gw__stat-label">近三天到期积分 / 总额</span>
-            <span class="gw__stat-value truncate">{{ number(stats.expiring.remain) }} <span class="gw__stat-dim">/ {{ number(stats.expiring.size) }}</span></span>
+            <span class="gw__stat-label">近三天到期已用 / 总额</span>
+            <span class="gw__stat-value truncate">{{ number(stats.expiring.used) }} <span class="gw__stat-dim">/ {{ number(stats.expiring.size) }}</span></span>
           </div>
         </div>
         <div class="panel gw__stat-card is-credit">
