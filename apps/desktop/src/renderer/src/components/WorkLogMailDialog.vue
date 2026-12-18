@@ -182,6 +182,14 @@ async function send(): Promise<void> {
 .send__preview :deep(ul) {
   margin: 0;
   padding-left: 20px;
+  /* global.css 的 reset 把 ul 清成 list-style: none，这里把圆点写回来 */
+  list-style: disc;
+}
+
+.send__preview :deep(ol) {
+  margin: 0;
+  padding-left: 20px;
+  list-style: decimal;
 }
 
 .send__preview :deep(li) {

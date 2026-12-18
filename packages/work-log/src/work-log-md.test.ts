@@ -187,6 +187,7 @@ describe('工作日志邮件的 HTML 档', () => {
     expect(html.startsWith('<!DOCTYPE html>')).toBe(true)
     expect(html).toContain('<meta charset="utf-8">')
     expect(html).toContain('.mail h2')
+    expect(html).toContain('.mail ul { margin: 0; padding-left: 22px; list-style: disc; }')
     expect(html).toContain('修复按钮字段不一致')
     // 邮件里只这一份文档：没有外链样式 / 脚本 / 图片
     expect(html).not.toMatch(/<link|<script|<img/i)
