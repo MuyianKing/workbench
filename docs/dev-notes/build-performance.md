@@ -128,9 +128,15 @@ Rust 两行与前端用什么打包器无关；**合计两行仍是 vite 7 那�
 **`test` 与 `cargo` 不要同时跑**：两边抢 CPU 会把那几条基于真实 git 的重用例撞成 5 秒超时（假失败），
 复跑单独那一个包即可确认，别当成真失败去改代码 —— 这也是上面 `test` 在 `verify` 里串行、独占 CPU 的原因。
 
-**工具版本钉死**：TypeScript 锁 6.0.x、vue-tsc 锁 3.3.13。vue-tsc 跑不了 TS 7，别升 7；
-3.3.14 的模板 dot-value 断言会把以 `Record<…>` 常量做下标的表达式误判成缺 `.value`
-（`AccountDialog.vue` 曾因此报三处 TS2339），先停在 3.3.13。
+**工具版本钉死**：TypeScript 锁 6.0.x，别升 7（vue-tsc 与 TS 版本配套，升 TS 要连 vue-tsc 一起验）。
+vue-tsc 曾锁 3.3.13 —— 当时 3.3.14 的模板 dot-value 断言会把以 `Record<…>` 常量做下标的表达式
+误判成缺 `.value`（`AccountDialog.vue` 曾因此报三处 TS2339）。2026-12-18 实测升到 **3.4.2**：
+peer 是 `typescript >=5.0.0`（不禁止 TS 7），`pnpm run typecheck` 全绿、那三处 TS2339 不再复现；
+判据是**升级必须连 `pnpm run typecheck` 一起跑**，别按版本号推断兼容性。
+`@antfu/eslint-config` 从 9.5.1 升到 10.0.0（2026-12-18）：v10 启用 `antfu/reasonable-newline`、
+稳定 `consistent-list-newline`，`eslint.config.mjs` 的选项没有破坏性变更；但首次 `lint:fix` 会一次性
+重排全仓库 .ts/.vue（三元展开、数组/对象拆行、单语句 if 加大括号，纯格式无语义），当时 379 个文件
+约 +12k/-3k 行。这是升级带来的**一次性**改动，跑过一遍后 `lint:fix` 幂等，不必再动。
 
 **第一遍是例外**：没有 `.eslintcache` 时实测 40.2s（其中 `lint:fix` 一个人跑了 19.5s），得跑第二遍才落到 23.5s。
 缓存落在仓库根（`.eslintcache`，已 ignore、不提交）；CI 上每次都是空的，等于每次多付约 1s 冷启动。
@@ -251,16 +257,41 @@ powershell -NoProfile -Command "@(Get-CimInstance Win32_Process -Filter \"Name='
 
 ### `cargo update` 后锁文件里多出的 html5ever / selectors 不进 Windows 编译图
 
-`wry 0.57.2` 的 `dom_query ^0.29` 挂在 `cfg(target_os = "android")` 下，但 `cargo update` 仍会把
+`wry` 的 `dom_query` 挂在 `cfg(target_os = "android")` 下，但 `cargo update` 仍会把
 html5ever / cssparser / selectors / servo_arc / string_cache / phf / web_atoms 一整套写进 `Cargo.lock`。
-它们在本机**不编译**，别按「新增编译单元」把它们退回：
+它们在本机**不编译**，别按「新增编译单元」把它们退回。`dom_query` 的版本随 `wry` 漂移
+（2026-12 的 `cargo update`：wry 0.57.2→0.58.2，dom_query 0.29→0.30，web_atoms 0.2.6 那条随之消失），
+判据看的是 `cfg(target_os)` 而非钉死的版本号：
 
 ```bash
-cargo tree -e normal -i html5ever@0.40.1 --target x86_64-pc-windows-msvc   # nothing to print
+cargo tree -e normal -i html5ever@<lock里的版本> --target x86_64-pc-windows-msvc   # nothing to print
 ```
 
-核实要带 `--target`，包名同版本共存时还得带 `@版本`（`tauri-utils` 自己那条 `html5ever 0.39 / dom_query 0.28`
-在 Windows 图里，和 wry 那条 `0.40 / 0.29` 重名，只写包名会报 ambiguous）。
+核实要带 `--target`，包名同版本共存时还得带 `@版本`（`tauri-utils` 自己也有一条 `dom_query` / `html5ever`
+在 Windows 图里，和 wry 那条重名，只写包名会报 ambiguous）。
+
+### 跨主版本升 Rust 依赖：先看 MSRV 与 clippy 的联动，再看 breaking change
+
+约束内的 `cargo update` 只改 `Cargo.lock`；跨主版本要改 `Cargo.toml` + 调用代码。评估这些升级时：
+
+- **MSRV 与 clippy 联动（大坑）**：把 `rust-version` 提到高版本后，clippy 1.100 会按它启用一批新 lint
+  （`is_none_or`、`is_multiple_of`、`chunks_exact` 常量长度、`map_or` 简化等），`cargo clippy -- -D warnings`
+  会报一二十处与本模块无关的错。本项目 2026-12 升 rusqlite 0.44（MSRV 1.89）时**把 `rust-version` 从 1.77
+  提到 1.89 做实**，并用 `cargo clippy --fix --allow-dirty --bin workbench -- -D warnings` 批量修掉这批 lint
+  （语义等价的机械替换：`chunks_exact(N)`→`as_chunks::<N>().0`、`map_or(true,f)`→`is_none_or(f)`、
+  `% N == 0`→`is_multiple_of(N)`）。判断 lint 是否由 MSRV 触发：临时把 `rust-version` 改回 1.77 重跑 clippy，
+  全绿即证实因果。CI 与本机都用最新 stable，所以 MSRV 声明跟着依赖实际要求走不会卡构建。
+- **walkdir 3（2→3）**：完全重写（修 TOCTOU，改走 openat/fstatat），顶层 API 基本兼容，但
+  `DirEntry::metadata()` 返回 `walkdir::Metadata` 而非 `std::fs::Metadata`。项目里的应对是把取 mtime 的辅助
+  改成收 `io::Result<SystemTime>`（两种 Metadata 的 `.modified()` 都能传），保持 fd-based 元数据不退化成按路径重读。
+- **tungstenite 0.26+**：`Message::Text` 的 payload 由 `String` 改 `Utf8Bytes`、`Binary` 由 `Vec<u8>` 改 `Bytes`，
+  发送处加 `.into()`；读侧 `&msg` 仍能当 `&str`，不用改。0.28 把 `Error` 内部 box 化（体积 136→32），
+  匹配变体的写法不变。
+- **sha1 0.11 / hmac 0.13 必须配套升**：两者都换到 `digest ^0.11`，单独升一个会让 `Hmac<Sha1>` 的 trait bound
+  对不上；且 `new_from_slice` 移到 `KeyInit` trait，调用方要补 `use hmac::KeyInit;`。
+
+评估不确定某个 API 改没改时，别只读 changelog：在临时目录建个最小 cargo 工程、用项目里同款写法写编译探针，
+`cargo check` 报错信息会精确指出要改哪几行。
 
 ### `.cargo/config.toml` 的位置：`apps/desktop/.cargo/`，别放 `apps/desktop/src-tauri/` 里
 
