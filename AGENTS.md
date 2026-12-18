@@ -53,7 +53,7 @@
   其余见 [projects.md](docs/modules/projects.md)、[screenshot.md](docs/modules/screenshot.md)、[ai.md](docs/modules/ai.md)，动手前先读。
 - 测试用 Vitest（各包子目录 `vitest.config.ts` 是配置来源；根 `pnpm test` 走根 `vitest.config.ts` 的 `test.projects`，
   把 20 个项目收进**一个**进程跑全量，别退回 `pnpm -r test`；渲染层用例在 `@workbench/desktop` 包）+ `cargo test`（同文件 `#[cfg(test)] mod tests`）。
-  TypeScript 锁 6.0.x、vue-tsc 锁 3.3.13（理由见 [build-performance.md](docs/dev-notes/build-performance.md)）。
+  TypeScript 锁 6.0.x、vue-tsc 跟到 3.4.2（升级须连 `pnpm run typecheck` 一起验，理由见 [build-performance.md](docs/dev-notes/build-performance.md)）。
 - 仅 Windows，不做 macOS / Linux 适配。
 
 ## 2. 文件落位

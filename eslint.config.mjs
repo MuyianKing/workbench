@@ -47,7 +47,12 @@ export default antfu(
        * 那个标签会被当成认不出的元素渲染成空，现象是「按钮在、点下去什么都没发生」，
        * 2026-10 在密码页的「分组设置」弹框上踩过一次。
        */
-      'vue/no-undef-components': ['error', { ignorePatterns: ['^(el|El)'] }],
+      'vue/no-undef-components': [
+        'error',
+        {
+          ignorePatterns: ['^(el|El)'],
+        },
+      ],
       // 终端 ANSI 解析、文件名清理的正则里控制字符与冷僻区间是有意写的，不动语义
       'no-control-regex': 'off',
       'regexp/no-unused-capturing-group': 'off',
@@ -58,7 +63,10 @@ export default antfu(
       // while ((match = re.exec(x)) !== null) 是惯用的正则扫描写法
       'no-cond-assign': ['error', 'except-parens'],
       // 常量声明在使用之后（函数体内引用，模块初始化顺序有保证）
-      'ts/no-use-before-define': ['error', { functions: false, classes: false, variables: false }],
+      'ts/no-use-before-define': [
+        'error',
+        { functions: false, classes: false, variables: false },
+      ],
     },
   },
   {

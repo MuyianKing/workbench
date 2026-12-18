@@ -11,7 +11,7 @@
     "postal-mime": "^4.2.1"
   },
   "devDependencies": {
-    "vitest": "^5.1.0"
+    "vitest": "^5.1.2"
   },
   "scripts": {
     "test": "vitest run",
