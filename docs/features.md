@@ -207,6 +207,8 @@
   （调色板只在 [MailListRow.vue](../apps/desktop/src/renderer/src/components/MailListRow.vue)，同一发件人恒色），只上这一枚
   圆片；③ 环境页 Node / Java / Python / MySQL / Redis 各自的身份色，只上图标、版本标签、卡片上沿与左上角淡色晕，
   运行状态仍取 `--st-*`（口径见 [environment.md](modules/environment.md)）。前两处完整实现见 [mail.md](modules/mail.md)。
+  另有 Git 页「全文」视图的**代码语法高亮**：色值走 tokens.css 的 `--code-*`（取 highlight.js 的 GitHub 亮 / 暗两套），
+  只给 token 上色、不铺整片底（见 [git-client.md](modules/git-client.md)）。
 - **项目标识色**（[project-color.ts](../packages/core/src/project-color.ts)）：预设色存名字不存色值，自定义色 `#rrggbb` 一律经
   `sanitizeProjectColor()` 收敛；颜色怎么分配只在那一个文件里定义。项目标签统一走
   [ProjectTag.vue](../apps/desktop/src/renderer/src/components/ProjectTag.vue)（`el-tag` + `effect="dark"`），别自绘浅底同色字

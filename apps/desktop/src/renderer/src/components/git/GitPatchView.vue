@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import type { GitChangedFile, GitFileContent, GitPatch, ParsedPatch, PatchRow, SplitRow } from '@workbench/git'
+import type { Highlighter } from '@/highlight'
 import { ArrowDown, Close, Document, FullScreen, Warning } from '@element-plus/icons-vue'
-import { buildSplitRows, parsePatch, shortHash } from '@workbench/git'
-import { computed } from 'vue'
+import { buildSplitRows, languageOf, parsePatch, shortHash, splitHighlightedLines } from '@workbench/git'
+import { computed, shallowRef, watch } from 'vue'
 import EmptyState from '@/components/EmptyState.vue'
 import { formatTimestamp } from '@/format'
+import { loadHighlighter } from '@/highlight'
 /**
  * 单文件补丁：把 `git diff -U3` 的原文拆成可读的差异表。
  *
@@ -12,8 +14,10 @@ import { formatTimestamp } from '@/format'
  *  - **并排**（split）：左旧右新，连续的删除块与新增块按顺序一一配对成「修改行」，
  *    多余的单边显示；口径在 `@workbench/git` 的 `buildSplitRows`（有单测）。
  *  - **统一**（unified）：Git 原生的一列排布，顺着看大段上下文更省横向空间。
- *  - **全文**（full）：显示所选提交（新版 / 对比目标）下这个文件的完整内容，带行号；
- *    内容由宿主 `repo_git_file` 按需读取，切到这一档时是瞬时的。
+ *  - **全文**（full）：显示所选提交（新版 / 对比目标）下这个文件的完整内容、带行号；
+ *    内容由宿主 `repo_git_file` 按需读取，切到这一档时是瞬时的。按扩展名选语言后用
+ *    随包 highlight.js 做语法高亮（整段高亮再拆回带行号的表，见 `@workbench/git` 的
+ *    `languageOf` / `splitHighlightedLines`）；语言认不出、内容过大或加载失败回落纯文本。
  *
  * 全屏（补丁栏最右那颗开关）只是把意图报给宿主：状态与落点归 GitDiffPane（它负责把
  * 这块代码区 Teleport 出去铺满内容区），组件自己不知道 fixed 与坐标。
@@ -119,12 +123,48 @@ function versionLabel(version?: { hash: string, time: number } | null): string {
     : hash
 }
 
-/** 全文按行拆开（保留末尾空行），每行带行号；只有全文视图渲染时用 */
-const fullLines = computed<{ no: number, text: string }[]>(() => {
+/** 全文超过这么多字符就不高亮（回落纯文本）：整段 highlight.js 在主线程同步跑，大文件会卡住界面 */
+const HIGHLIGHT_MAX_CHARS = 300 * 1024
+
+/** 随包 highlight.js：切到「全文」且有可显示的文本时才按需加载，失败保持 null（纯文本） */
+const highlighter = shallowRef<Highlighter | null>(null)
+
+watch(
+  () => [props.view, props.fileContent] as const,
+  ([view, content]) => {
+    if (view !== 'full' || !content || content.binary || content.tooLarge || !content.text || highlighter.value)
+      return
+    void loadHighlighter().then((hljs) => {
+      if (hljs)
+        highlighter.value = hljs
+    })
+  },
+  { immediate: true },
+)
+
+/** 全文按行拆开（保留末尾空行），每行带行号与高亮后的 HTML（语言认不出 / 失败为 null，模板回落纯文本）；只有全文视图渲染时用 */
+const fullLines = computed<{ no: number, text: string, html: string | null }[]>(() => {
   const content = props.fileContent
   if (!content || content.binary || content.tooLarge || !content.text)
     return []
-  return content.text.split('\n').map((text, index) => ({ no: index + 1, text }))
+  const lines = content.text.split('\n')
+  const hl = highlighter.value
+  const language = hl && props.file && content.text.length <= HIGHLIGHT_MAX_CHARS
+    ? languageOf(props.file.path)
+    : null
+  if (hl && language && hl.getLanguage(language)) {
+    try {
+      const highlighted = hl.highlight(content.text, { language, ignoreIllegals: true }).value
+      const htmlLines = splitHighlightedLines(highlighted)
+      // 行数对不上（理论上不会）就当没高亮，保住行号与内容对齐
+      if (htmlLines.length === lines.length)
+        return lines.map((text, index) => ({ no: index + 1, text, html: htmlLines[index] }))
+    }
+    catch {
+      // 高亮失败不影响查看：回落纯文本
+    }
+  }
+  return lines.map((text, index) => ({ no: index + 1, text, html: null }))
 })
 </script>
 
@@ -244,7 +284,11 @@ const fullLines = computed<{ no: number, text: string }[]>(() => {
                   {{ line.no }}
                 </td>
                 <td class="full__code">
-                  {{ line.text }}
+                  <!-- 高亮 HTML 由 highlight.js 输出（原文里的标签已被它转义），这里只负责挂上去 -->
+                  <span v-if="line.html !== null" v-html="line.html" />
+                  <template v-else>
+                    {{ line.text }}
+                  </template>
                 </td>
               </tr>
             </tbody>
@@ -561,6 +605,79 @@ const fullLines = computed<{ no: number, text: string }[]>(() => {
   color: var(--ink);
 }
 
+/* 全文语法高亮：highlight.js 输出的是 `.hljs-*` token span（v-html 内容拿不到 scoped 属性，走 :deep）；
+   配色取 tokens.css 的 --code-*，与笔记页代码块同一套 GitHub 亮 / 暗口径 */
+.full__code :deep(.hljs-doctag),
+.full__code :deep(.hljs-keyword),
+.full__code :deep(.hljs-meta .hljs-keyword),
+.full__code :deep(.hljs-template-tag),
+.full__code :deep(.hljs-template-variable),
+.full__code :deep(.hljs-type),
+.full__code :deep(.hljs-variable.language_) {
+  color: var(--code-keyword);
+}
+
+.full__code :deep(.hljs-title),
+.full__code :deep(.hljs-title.class_),
+.full__code :deep(.hljs-title.class_.inherited__),
+.full__code :deep(.hljs-title.function_) {
+  color: var(--code-title);
+}
+
+.full__code :deep(.hljs-attr),
+.full__code :deep(.hljs-attribute),
+.full__code :deep(.hljs-literal),
+.full__code :deep(.hljs-meta),
+.full__code :deep(.hljs-number),
+.full__code :deep(.hljs-operator),
+.full__code :deep(.hljs-selector-attr),
+.full__code :deep(.hljs-selector-class),
+.full__code :deep(.hljs-selector-id),
+.full__code :deep(.hljs-variable) {
+  color: var(--code-number);
+}
+
+.full__code :deep(.hljs-meta .hljs-string),
+.full__code :deep(.hljs-regexp),
+.full__code :deep(.hljs-string) {
+  color: var(--code-string);
+}
+
+.full__code :deep(.hljs-built_in),
+.full__code :deep(.hljs-symbol) {
+  color: var(--code-builtin);
+}
+
+.full__code :deep(.hljs-code),
+.full__code :deep(.hljs-comment),
+.full__code :deep(.hljs-formula) {
+  color: var(--code-comment);
+}
+
+.full__code :deep(.hljs-name),
+.full__code :deep(.hljs-quote),
+.full__code :deep(.hljs-selector-pseudo),
+.full__code :deep(.hljs-selector-tag) {
+  color: var(--code-tag);
+}
+
+.full__code :deep(.hljs-section) {
+  color: var(--code-number);
+  font-weight: 600;
+}
+
+.full__code :deep(.hljs-bullet) {
+  color: var(--code-bullet);
+}
+
+.full__code :deep(.hljs-emphasis) {
+  font-style: italic;
+}
+
+.full__code :deep(.hljs-strong) {
+  font-weight: 600;
+}
+
 /* ---------- 统一视图：旧行号 / 新行号 / 标记 / 内容 ---------- */
 
 /* 列宽写在 colgroup 上：表首行是 colspan=4 的 hunk 头，靠 td 定宽会被均分 */
@@ -621,9 +738,10 @@ tr.is-del .patch__no {
   cursor: default;
 }
 
+/* 版本头 td 不写 width：表格是 table-layout: fixed，第一行里带宽度的跨列单元格会被均分到
+   它跨的每一列（50% ÷ 2 = 每列 25%），把 colgroup 里 3.2em 的行号列宽盖掉，行号列就和代码列
+   一样宽了；宽留给 colspan=2 与 colgroup 自己决定（两列代码平分剩余空间，两半自然相等） */
 .split__version {
-  display: table-cell;
-  width: 50%;
   white-space: nowrap;
 }
 

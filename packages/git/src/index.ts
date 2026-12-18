@@ -1,3 +1,4 @@
+export * from './highlight'
 export * from './parse'
 export * from './patch'
 export * from './repos'

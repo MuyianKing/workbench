@@ -115,7 +115,7 @@
   /* 日志里的地址：终端始终深色，用这一档绿，两种主题下取同一个值 */
   --term-link: #3fb37f;
 
-  /* ---------- 状态色（界面上仅有的彩色） ---------- */
+  /* ---------- 状态色（界面上仅有的彩色，另见下面的代码语法高亮） ---------- */
   --st-idle: #9ba4b0;
   --st-run: #c77f0a;
   --st-ok: #0b8a57;
@@ -125,6 +125,19 @@
   --st-ok-soft: #e8f5ee;
   --st-fail-soft: #fbecec;
   --st-idle-soft: #f0f2f5;
+
+  /* ---------- 代码语法高亮 ----------
+   * 只服务 Git 页「全文」视图（随包 Vditor 那份 highlight.js 输出的 `.hljs-*` 类）；
+   * 色值取自 highlight.js 的 GitHub 亮 / 暗两套主题，与笔记页代码块同一配色口径。
+   * 只给 token 上色，代码区底色仍是 --bg-inset，不铺整片色。 */
+  --code-keyword: #d73a49;
+  --code-title: #6f42c1;
+  --code-number: #005cc5;
+  --code-string: #032f62;
+  --code-builtin: #e36209;
+  --code-comment: #6a737d;
+  --code-tag: #22863a;
+  --code-bullet: #735c0f;
 
   /* ---------- 字体 ---------- */
   --font-ui: system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei',
@@ -283,6 +296,15 @@
   --st-ok-soft: rgba(63, 179, 127, 0.14);
   --st-fail-soft: rgba(239, 115, 115, 0.14);
   --st-idle-soft: rgba(107, 119, 135, 0.16);
+
+  --code-keyword: #ff7b72;
+  --code-title: #d2a8ff;
+  --code-number: #79c0ff;
+  --code-string: #a5d6ff;
+  --code-builtin: #ffa657;
+  --code-comment: #8b949e;
+  --code-tag: #7ee787;
+  --code-bullet: #f2cc60;
 
   --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.4), 0 1px 1px rgba(0, 0, 0, 0.3);
   --shadow-hover: 0 8px 20px -8px rgba(0, 0, 0, 0.6);

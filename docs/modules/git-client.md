@@ -36,6 +36,10 @@
   视图）。
 - **空仓库、根提交、合并提交**：空仓库也能打开（`empty: true`，不报错）；根提交用 `git show` 取补丁（没有父提交，`base` 是
   空串）；合并提交只对比第一父提交，界面上标明。
+- **全文语法高亮复用随包 highlight.js**：`public/vditor/dist/js/highlight.js/highlight.min.js`（`sync-vditor-assets.mjs`
+  已经随包带了一份，见 [notes.md](notes.md)），渲染层按 `BASE_URL` 按需加载同源本地脚本，**不新增依赖、不走 CDN、不出网**。
+  语言按路径扩展名选（`packages/git/src/highlight.ts` 的 `languageOf`，有单测）；认不出、内容超过 300 KB、加载失败都回落纯文本。
+  必须整段高亮再按行拆（`splitHighlightedLines` 维护未闭合的 span 栈），别逐行喂给 highlight.js。
 
 ## 实现
 
@@ -109,13 +113,18 @@
   （单侧超过 1 MB 回 `tooLarge`）、非 UTF-8 按替换字符收并标 `lossy`、超 `PATCH_MAX` 截断并标 `truncated`、blob 含 NUL 标
   `binary`。TS 侧 `parseFileContent` 收敛成 `GitFileContent`（`text` / `binary` / `tooLarge` / `lossy` / `truncated`）。
   全文顶部标当前版本的短号与时间（`newVersion`，与并排新版头同一来源）；二进制 / 过大 / 非 UTF-8 / 截断各有对应提示，空文件明说。
+  全文带**语法高亮**：按扩展名选语言（`languageOf`），整段高亮后再经 `splitHighlightedLines` 拆回带行号的表格（跨行的块注释 /
+  模板字符串在每行补开闭 span，颜色不断），`v-html` 挂 highlight.js 转义后的片段；语言认不出 / 超过 300 KB / 加载失败时
+  那一列走纯文本（`line.html` 为 `null`）。颜色只给 `.hljs-*` token（`tokens.css` 的 `--code-*`，GitHub 亮 / 暗两套），
+  代码区底色仍是 `--bg-inset`，不铺整片色。并排 / 统一两种差异视图不做语法高亮（行底色已表达增删）。
   全文是新增的只读命令，**仍只跑读命令**，不写仓库、不联网。
 - **并排视图顶部标左右两侧的版本时间**：一行「旧版 / 新版」各占一半，旧版红（`--st-fail`）、新版绿（`--st-ok`），
   与下面差异行的着色语义一致，不然左右两列分不出谁是新的。每个版本写短号 + `formatTimestamp`（作者时间，`MM-DD HH:mm`）。
   单个提交时右侧是所选提交（`detail.time`），左侧是第一父提交 —— 宿主在 `commit` 里额外用 `git show -s --format=%at`
   取父提交时间作 `baseTime`（毫秒；根提交没有父，为 0，界面显示「无父提交」），收敛在 `GitCommitDetail.baseTime`；
   对比时两侧直接取 `compareBase` / `compareTarget`（完整 `GitCommit`，自带 `time`）。版本标签只在并排视图渲染，
-  统一视图没有左右两列，不标。
+  统一视图没有左右两列，不标。版本头 `td` 上**不能写宽度**：并排表格是 `table-layout: fixed`，第一行里带宽度的跨列
+  单元格会被均分到它跨的每列，盖掉 `colgroup` 的行号列宽（3.2em），行号列会和代码列一样宽。
 - 提交列表可按**日期范围 + 作者**筛：标题下是**两个日期框**（开始 / 结束，`el-date-picker type=date`；固定窄宽 104px 并排、中间一个
   「至」（与 daterange 的读法一致，不占窄宽、换行时留在上一行末尾），中栏放不下才换行，日期不会像 daterange 那样被裁掉半边，
   也不占满一整行；可以只填一侧）和一颗**作者下拉**（`el-select clearable filterable`：选项取自当前分支的提交作者
