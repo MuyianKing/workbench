@@ -196,6 +196,12 @@
   [environment.md](modules/environment.md)）；用户配的主题色只管交互态、首页活跃度图的色阶与网关用量页
   那张柱状图（口径在 [accent-color.ts](../packages/appearance/src/accent-color.ts) 的文件头，别扩到别处）；终端面板始终深色
   （`--term-*`）。
+- **输入 / 下拉聚焦时只留一层细边框，不叠粗框**：这些控件的焦点落在内部原生 input / textarea 上，键盘聚焦会同时命中
+  全局 `:focus-visible` 的 `outline`（2px）与 Element Plus 自己那圈 1px 内描边，叠成「内外两层框」。这里把内部
+  input / textarea 的 `:focus-visible` outline 去掉（见 [global.css](../apps/desktop/src/renderer/src/styles/global.css)
+  的「键盘可达性」处 `.el-select__input:focus-visible` 等，特异性 (0,3,0) 盖住全局那条的 (0,1,0)），
+  于是只剩 EP 原生的 1px 细边框（聚焦时取主题色）。别处的 `:focus-visible` 仍是中性 `--border-strong` 焦点环，
+  不受影响；用户配的绿照常表达选中项与聚焦态，不再多出一圈粗轮廓。
 - **界面上只有三处彩色例外**（不许扩到别处、也不许拿它给整片上色）：① 邮箱附件片左首那枚类型图标按文件类型着色，色阶口径
   只在 [parse.ts](../packages/mail/src/parse.ts) 的 `attachmentTint`；② 邮箱清单行的发件人首字头像按展示名稳定散到 8 档柔和色
   （调色板只在 [MailListRow.vue](../apps/desktop/src/renderer/src/components/MailListRow.vue)，同一发件人恒色），只上这一枚

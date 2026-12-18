@@ -157,13 +157,23 @@ body.is-resizing-video-float * {
 /* ---------- 键盘可达性 ---------- */
 
 /**
- * 焦点环是「交互态」最直接的表达，所以跟主色走（而不是 --ink）：
- * 默认的中性主色与 --ink 是同一个值，视觉不变；用户挑了主题色之后，
- * 键盘焦点才和开关、选中态用的是同一个颜色。
+ * 键盘可达性的焦点环固定用中性色，不跟主题色走：主题色只表达运行状态与选中项，
+ * 聚焦时那圈高饱和绿会在每个按钮 / 输入框上闪一遍，既扎眼又和「选中」的绿混淆。
  */
 :focus-visible {
-  outline: 2px solid var(--el-color-primary);
+  outline: 2px solid var(--border-strong);
   outline-offset: 2px;
+}
+
+/**
+ * 输入 / 下拉聚焦时只保留 Element Plus 自己那圈 1px 细边框（聚焦取主题色）。
+ * 别处的 :focus-visible 仍有中性焦点环，但这些控件的焦点本来就落在内部原生 input 上，
+ * 再画一圈 2px outline 会和 EP 的细边框叠成「内外两层框」，所以要单独摘掉。
+ */
+.el-select .el-select__input:focus-visible,
+.el-input .el-input__inner:focus-visible,
+.el-textarea .el-textarea__inner:focus-visible {
+  outline: none;
 }
 
 /* ---------- 滚动条 ---------- */
