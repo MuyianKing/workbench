@@ -67,7 +67,9 @@ export const useAiStore = defineStore('ai', () => {
    * 一段新的）是空串 —— 空串就是右栏画起始那一屏、左栏哪一行都不铺底色。
    */
   const activeId = computed(() =>
-    drafting.value ? '' : pickAiActiveSession(sessions.value, settings.settings.aiActiveSession),
+    drafting.value
+      ? ''
+      : pickAiActiveSession(sessions.value, settings.settings.aiActiveSession),
   )
   const activeSession = computed(
     () => sessions.value.find(session => session.id === activeId.value) ?? null,
@@ -410,7 +412,9 @@ export const useAiStore = defineStore('ai', () => {
    */
   function launchFor(session: AiSession) {
     const cfg = configOf(session)
-    return piLaunch(runtimeSource.value === 'bundled' ? cliPath.value : null, {
+    return piLaunch(runtimeSource.value === 'bundled'
+      ? cliPath.value
+      : null, {
       provider: cfg.providerName,
       model: cfg.model,
       thinking: cfg.thinking,
@@ -591,7 +595,12 @@ export const useAiStore = defineStore('ai', () => {
     runState.stopping = false
     runState.startedAt = Date.now()
     // 消耗从零攒起：这一轮自己的账（上一轮的已经跟「用时」落在那一行了）
-    runState.usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
+    runState.usage = {
+      input: 0,
+      output: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+    }
     // 上一轮万一还留着没冲掉的流式尾巴（正常路径下不会有）：这一轮开场前清掉，别串到新话里
     endStream(runState)
     endThink(runState)
@@ -604,12 +613,20 @@ export const useAiStore = defineStore('ai', () => {
       {
         kind: 'user',
         text,
-        ...(attached.length ? { images: attached.map(image => image.dataUrl) } : {}),
+        ...(attached.length
+          ? {
+              images: attached.map(image => image.dataUrl),
+            }
+          : {}),
       },
       // 进程还没起过（或换过参数）时把「这一轮跑的是什么」记一行：完整命令行（含绝对路径的
       // cli.js 与那一串开关）收进 detail —— 它是排障用的，摆在一行正文里只会把日志开头堵死
       // （界面拿它当悬停提示，见 AiRunPanel）。同一个进程接着聊时不必每轮都写一遍
-      ...(runState.live ? [] : [noteProcess(session, launch)]),
+      ...(runState.live
+        ? []
+        : [
+            noteProcess(session, launch),
+          ]),
     ]
 
     // 起进程这一趟与「收下这句」拆开：到这儿输入就算收下了（校验过了、会话有着落了、

@@ -187,7 +187,12 @@ describe('路径拼接与摘要', () => {
     })
 
     const noMd = toSkillEntry({ id: 'beta', skillMd: null })
-    expect(noMd).toMatchObject({ id: 'beta', name: 'beta', version: '', hasSkillMd: false })
+    expect(noMd).toMatchObject({
+      id: 'beta',
+      name: 'beta',
+      version: '',
+      hasSkillMd: false,
+    })
     const badVersion = toSkillEntry({ id: 'gamma', skillMd: '---\nversion: 0.1\n---\n' })
     expect(badVersion).toMatchObject({ id: 'gamma', version: '' })
     expect(toSkillEntry({ id: '  ' })).toBeNull()
@@ -202,15 +207,23 @@ describe('路径拼接与摘要', () => {
 describe('mergeVersionCopies', () => {
   it('base 是现在这份、incoming 是所选那一版，两侧都在的看内容差异', () => {
     const merged = mergeVersionCopies(
-      [{ rel: 'SKILL.md', content: '现在的\n' }],
-      [{ rel: 'SKILL.md', content: '那一版\n' }],
+      [
+        { rel: 'SKILL.md', content: '现在的\n' },
+      ],
+      [
+        { rel: 'SKILL.md', content: '那一版\n' },
+      ],
     )
-    expect(merged).toEqual([{ rel: 'SKILL.md', base: '现在的\n', incoming: '那一版\n' }])
+    expect(merged).toEqual([
+      { rel: 'SKILL.md', base: '现在的\n', incoming: '那一版\n' },
+    ])
   })
 
   it('那一版有、现在删掉的文件照样列出来（incoming 有内容、base 为空）', () => {
     const merged = mergeVersionCopies(
-      [{ rel: 'SKILL.md', content: '现在的\n' }],
+      [
+        { rel: 'SKILL.md', content: '现在的\n' },
+      ],
       [
         { rel: 'SKILL.md', content: '那一版\n' },
         { rel: '旧脚本.sh', content: 'echo 1\n' },
@@ -226,7 +239,9 @@ describe('mergeVersionCopies', () => {
         { rel: 'SKILL.md', content: '现在的\n' },
         { rel: '后来加的.md', content: '新内容\n' },
       ],
-      [{ rel: 'SKILL.md', content: '那一版\n' }],
+      [
+        { rel: 'SKILL.md', content: '那一版\n' },
+      ],
     )
     expect(merged).toEqual([
       { rel: 'SKILL.md', base: '现在的\n', incoming: '那一版\n' },
@@ -236,16 +251,27 @@ describe('mergeVersionCopies', () => {
 
   it('读不出文本的（二进制）如实留空串 / null，不编内容', () => {
     const merged = mergeVersionCopies(
-      [{ rel: 'logo.png', content: null }],
-      [{ rel: 'logo.png', content: null }],
+      [
+        { rel: 'logo.png', content: null },
+      ],
+      [
+        { rel: 'logo.png', content: null },
+      ],
     )
-    expect(merged).toEqual([{ rel: 'logo.png', base: '', incoming: null }])
+    expect(merged).toEqual([
+      { rel: 'logo.png', base: '', incoming: null },
+    ])
   })
 
   it('结果按 rel 的码点顺序排（与 Rust 递回来的那一侧同一口径），与输入顺序无关', () => {
     const merged = mergeVersionCopies(
-      [{ rel: 'z.md', content: 'z' }, { rel: 'a.md', content: 'a' }],
-      [{ rel: 'm.md', content: 'm' }],
+      [
+        { rel: 'z.md', content: 'z' },
+        { rel: 'a.md', content: 'a' },
+      ],
+      [
+        { rel: 'm.md', content: 'm' },
+      ],
     )
     expect(merged.map(file => file.rel)).toEqual(['a.md', 'm.md', 'z.md'])
   })
@@ -261,10 +287,16 @@ describe('compareSkillCopy', () => {
     rel: SKILL_FILE,
     content: `---\nversion: ${version}\n---\n${body}\n`,
   })
-  const library: SkillFileCopy[] = [skillMd('0.3.1'), { rel: 'AGENT_COMMON.md', content: '通用约束\n' }]
+  const library: SkillFileCopy[] = [
+    skillMd('0.3.1'),
+    { rel: 'AGENT_COMMON.md', content: '通用约束\n' },
+  ]
 
   it('项目里多出来的文件也算差异（版本一个没动）——「只看 version」漏掉的就是这一种', () => {
-    const result = compareSkillCopy(library, [...library, { rel: 'DOC_TEMPLATE.md', content: '文档模板\n' }])
+    const result = compareSkillCopy(library, [
+      ...library,
+      { rel: 'DOC_TEMPLATE.md', content: '文档模板\n' },
+    ])
     expect(result.versionOrder).toBe(0)
     expect(result.added).toEqual(['DOC_TEMPLATE.md'])
     expect(result.changed).toEqual([])
@@ -285,7 +317,10 @@ describe('compareSkillCopy', () => {
   })
 
   it('版本相同、只是附属文件内容不同也要提（保存附属文件本来就不动 version）', () => {
-    const result = compareSkillCopy(library, [skillMd('0.3.1'), { rel: 'AGENT_COMMON.md', content: '改过一版\n' }])
+    const result = compareSkillCopy(library, [
+      skillMd('0.3.1'),
+      { rel: 'AGENT_COMMON.md', content: '改过一版\n' },
+    ])
     expect(result.versionOrder).toBe(0)
     expect(result.added).toEqual([])
     expect(result.changed).toEqual(['AGENT_COMMON.md'])
@@ -293,23 +328,35 @@ describe('compareSkillCopy', () => {
   })
 
   it('版本更低一律不摆：应用了更高的那条之后，旧副本自己从页面上掉下去', () => {
-    const older: SkillFileCopy[] = [skillMd('0.2.0'), { rel: 'AGENT_COMMON.md', content: '老内容\n' }]
+    const older: SkillFileCopy[] = [
+      skillMd('0.2.0'),
+      { rel: 'AGENT_COMMON.md', content: '老内容\n' },
+    ]
     const plain = compareSkillCopy(library, older)
     expect(plain.versionOrder).toBe(-1)
     expect(plain.changed).toEqual(['AGENT_COMMON.md', 'SKILL.md'])
     expect(plain.needsAttention).toBe(false)
 
     // 旧副本里多出来的文件也不摆：那是一个旧快照，内容不能往回搬（搬了就是把库降级）
-    const withExtra = compareSkillCopy(library, [...older, { rel: '额外.md', content: 'x\n' }])
+    const withExtra = compareSkillCopy(library, [
+      ...older,
+      { rel: '额外.md', content: 'x\n' },
+    ])
     expect(withExtra.added).toEqual(['额外.md'])
     expect(withExtra.needsAttention).toBe(false)
   })
 
   it('库的版本涨上去之后（应用了别处那条更新），原来同版本的副本就变成「更低」而不再摆了', () => {
-    const copy = [skillMd('0.3.1'), { rel: 'AGENT_COMMON.md', content: '改过一版\n' }]
+    const copy = [
+      skillMd('0.3.1'),
+      { rel: 'AGENT_COMMON.md', content: '改过一版\n' },
+    ]
     expect(compareSkillCopy(library, copy).needsAttention).toBe(true)
 
-    const bumped: SkillFileCopy[] = [skillMd('0.3.2'), { rel: 'AGENT_COMMON.md', content: '通用约束\n' }]
+    const bumped: SkillFileCopy[] = [
+      skillMd('0.3.2'),
+      { rel: 'AGENT_COMMON.md', content: '通用约束\n' },
+    ]
     expect(compareSkillCopy(bumped, copy).needsAttention).toBe(false)
   })
 
@@ -329,7 +376,10 @@ describe('compareSkillCopy', () => {
   })
 
   it('库里有、项目里没有的文件不算差异（那是项目那份落后，不是能搬回来的更新）', () => {
-    const result = compareSkillCopy([...library, { rel: 'README.md', content: '库里的\n' }], library)
+    const result = compareSkillCopy([
+      ...library,
+      { rel: 'README.md', content: '库里的\n' },
+    ], library)
     expect(result.added).toEqual([])
     expect(result.changed).toEqual([])
     expect(result.needsAttention).toBe(false)
@@ -337,7 +387,10 @@ describe('compareSkillCopy', () => {
   })
 
   it('对比清单取并集：只在项目里的文件列出来，取的是项目那一侧（incoming）', () => {
-    const result = compareSkillCopy(library, [skillMd('0.3.1'), { rel: 'DOC_TEMPLATE.md', content: '文档模板\n' }])
+    const result = compareSkillCopy(library, [
+      skillMd('0.3.1'),
+      { rel: 'DOC_TEMPLATE.md', content: '文档模板\n' },
+    ])
     expect(result.files).toEqual([
       { rel: 'AGENT_COMMON.md', base: '通用约束\n', incoming: null },
       { rel: 'DOC_TEMPLATE.md', base: '', incoming: '文档模板\n' },
@@ -346,16 +399,25 @@ describe('compareSkillCopy', () => {
   })
 
   it('二进制（读不出文本）比不了：项目里新增的二进制不算差异', () => {
-    const result = compareSkillCopy(library, [...library, { rel: 'logo.png', content: null }])
+    const result = compareSkillCopy(library, [
+      ...library,
+      { rel: 'logo.png', content: null },
+    ])
     expect(result.added).toEqual([])
     expect(result.needsAttention).toBe(false)
   })
 
   it('库那份读不出文本、项目那份读得出：内容不同是事实，如实记成 changed', () => {
-    const result = compareSkillCopy([{ rel: 'logo.png', content: null }, ...library], [...library])
+    const result = compareSkillCopy([
+      { rel: 'logo.png', content: null },
+      ...library,
+    ], [...library])
     expect(result.changed).toEqual([])
 
-    const flipped = compareSkillCopy([{ rel: 'logo.png', content: null }, ...library], [
+    const flipped = compareSkillCopy([
+      { rel: 'logo.png', content: null },
+      ...library,
+    ], [
       { rel: 'logo.png', content: '其实是个文本\n' },
       ...library,
     ])
@@ -363,7 +425,9 @@ describe('compareSkillCopy', () => {
   })
 
   it('项目那份没有 SKILL.md：版本按 0.0.0 兜底，不会误报成更新', () => {
-    const result = compareSkillCopy(library, [{ rel: 'AGENT_COMMON.md', content: '通用约束\n' }])
+    const result = compareSkillCopy(library, [
+      { rel: 'AGENT_COMMON.md', content: '通用约束\n' },
+    ])
     expect(result.version).toBe('0.0.0')
     expect(result.versionOrder).toBe(-1)
     expect(result.needsAttention).toBe(false)
@@ -371,8 +435,12 @@ describe('compareSkillCopy', () => {
 
   it('两边版本都读不出时是「相同」（都按 0.0.0），不是「更低」', () => {
     const result = compareSkillCopy(
-      [{ rel: SKILL_FILE, content: '没有 frontmatter\n' }],
-      [{ rel: SKILL_FILE, content: '也没有\n' }],
+      [
+        { rel: SKILL_FILE, content: '没有 frontmatter\n' },
+      ],
+      [
+        { rel: SKILL_FILE, content: '也没有\n' },
+      ],
     )
     expect(result.versionOrder).toBe(0)
     expect(result.changed).toEqual(['SKILL.md'])
@@ -381,16 +449,29 @@ describe('compareSkillCopy', () => {
 })
 
 describe('withoutSkillDir', () => {
-  const node = (rel: string): NoteNode => ({ id: rel, rel, name: rel, kind: 'folder', children: [] })
+  const node = (rel: string): NoteNode => ({
+    id: rel,
+    rel,
+    name: rel,
+    kind: 'folder',
+    children: [],
+  })
 
   it('顶层同名的目录被藏掉，其余原样保留', () => {
-    const nodes = [node('skills'), node('工作'), node('skills/inner')]
+    const nodes = [
+      node('skills'),
+      node('工作'),
+      node('skills/inner'),
+    ]
     const kept = withoutSkillDir(nodes, 'skills')
     expect(kept.map(item => item.rel)).toEqual(['工作', 'skills/inner'])
   })
 
   it('多段的技能库路径与空路径都原样返回', () => {
-    const nodes = [node('AI'), node('skills')]
+    const nodes = [
+      node('AI'),
+      node('skills'),
+    ]
     expect(withoutSkillDir(nodes, 'AI/skills')).toHaveLength(2)
     expect(withoutSkillDir(nodes, '')).toHaveLength(2)
   })

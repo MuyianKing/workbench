@@ -10,7 +10,9 @@ function entry(id: string, by?: string): WorkLogEntry {
     status: 'done',
     createdAt: 100,
     updatedAt: 100,
-    ...(by ? { by } : {}),
+    ...(by
+      ? { by }
+      : {}),
   }
 }
 
@@ -27,7 +29,11 @@ describe('deviceOfEntry', () => {
 })
 
 describe('entriesOfDevice', () => {
-  const entries = [entry('old'), entry('local', 'dev-local'), entry('remote', 'dev-remote')]
+  const entries = [
+    entry('old'),
+    entry('local', 'dev-local'),
+    entry('remote', 'dev-remote'),
+  ]
 
   it('只留这台设备的条目：老数据跟着本机走', () => {
     expect(entriesOfDevice(entries, 'dev-local', LOCAL.id).map(item => item.id)).toEqual(['old', 'local'])
@@ -39,7 +45,9 @@ describe('entriesOfDevice', () => {
   })
 
   it('不改入参', () => {
-    const source = [entry('a', 'dev-remote')]
+    const source = [
+      entry('a', 'dev-remote'),
+    ]
     entriesOfDevice(source, 'dev-local', LOCAL.id)
     expect(source.map(item => item.id)).toEqual(['a'])
   })
@@ -47,7 +55,15 @@ describe('entriesOfDevice', () => {
 
 describe('sanitizeDeviceIds', () => {
   it('只留非空字符串、去重、去空白，保持顺序', () => {
-    expect(sanitizeDeviceIds([' dev-a ', '', 'dev-b', 'dev-a', '   ', 42 as unknown as string, null as unknown as string]))
+    expect(sanitizeDeviceIds([
+      ' dev-a ',
+      '',
+      'dev-b',
+      'dev-a',
+      '   ',
+      42 as unknown as string,
+      null as unknown as string,
+    ]))
       .toEqual(['dev-a', 'dev-b'])
   })
 
@@ -60,8 +76,14 @@ describe('sanitizeDeviceIds', () => {
 
 describe('projectsOfDevice', () => {
   const projects = [
-    { id: 'wb', deviceIds: ['dev-a', 'dev-b'] },
-    { id: 'notes', deviceIds: ['dev-b'] },
+    {
+      id: 'wb',
+      deviceIds: ['dev-a', 'dev-b'],
+    },
+    {
+      id: 'notes',
+      deviceIds: ['dev-b'],
+    },
     { id: 'shared' },
   ]
 
@@ -78,9 +100,18 @@ describe('projectsOfDevice', () => {
 
 describe('visibleProjectsOfDevice', () => {
   const projects = [
-    { id: 'wb', deviceIds: ['dev-a', 'dev-b'] },
-    { id: 'icu', deviceIds: ['dev-b'] },
-    { id: 'anes', deviceIds: ['dev-a'] },
+    {
+      id: 'wb',
+      deviceIds: ['dev-a', 'dev-b'],
+    },
+    {
+      id: 'icu',
+      deviceIds: ['dev-b'],
+    },
+    {
+      id: 'anes',
+      deviceIds: ['dev-a'],
+    },
     { id: 'shared' },
     { id: 'empty', deviceIds: [] },
   ]
@@ -113,7 +144,9 @@ describe('workLogDevices', () => {
     expect(workLogDevices([], LOCAL, [])).toEqual([
       { id: 'dev-local', name: '本机', self: true },
     ])
-    expect(workLogDevices([entry('old')], LOCAL, [])).toHaveLength(1)
+    expect(workLogDevices([
+      entry('old'),
+    ], LOCAL, [])).toHaveLength(1)
   })
 
   it('本机名字还没取到时留空串（按钮上显示「本机」由界面兜）', () => {
@@ -142,7 +175,9 @@ describe('workLogDevices', () => {
   })
 
   it('条目里出现、分片清单里没有的设备也要列（id 前 8 位兜底）', () => {
-    const devices = workLogDevices([entry('a', '0123456789abcdef')], LOCAL, [])
+    const devices = workLogDevices([
+      entry('a', '0123456789abcdef'),
+    ], LOCAL, [])
     expect(devices[1]).toEqual({ id: '0123456789abcdef', name: '设备 01234567' })
   })
 })

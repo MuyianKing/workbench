@@ -36,7 +36,12 @@ describe('模型配置的收敛', () => {
       'not-an-object',
       null,
       // 新的两样：最大输出与「能看图」，老数据文件里没有就按「不知道 / 不能」落
-      { id: 'glm-5.2', maxTokens: 384_000, imageInput: true, maxTokensBogus: 'x' },
+      {
+        id: 'glm-5.2',
+        maxTokens: 384_000,
+        imageInput: true,
+        maxTokensBogus: 'x',
+      },
     ])
     // 老数据文件里只有 id 与 enabled：显示名回 id、上下文 0（不知道）、不支持思考
     expect(models).toEqual([
@@ -121,7 +126,13 @@ describe('模型配置的收敛', () => {
         contextWindow: 0,
         maxTokens: 0,
         reasoning: true,
-        levels: ['off', 'minimal', 'low', 'medium', 'high'],
+        levels: [
+          'off',
+          'minimal',
+          'low',
+          'medium',
+          'high',
+        ],
         imageInput: false,
       }),
     ).toBeUndefined()
@@ -134,7 +145,13 @@ describe('模型配置的收敛', () => {
         contextWindow: 0,
         maxTokens: 0,
         reasoning: true,
-        levels: ['off', 'low', 'medium', 'high', 'xhigh'],
+        levels: [
+          'off',
+          'low',
+          'medium',
+          'high',
+          'xhigh',
+        ],
         imageInput: false,
       }),
     ).toEqual({ minimal: null, xhigh: 'xhigh' })
@@ -154,7 +171,13 @@ describe('模型配置的收敛', () => {
   })
 
   it('思考档位回退：挑的不支持就退默认档，默认档也不支持就退它支持的最高一档', () => {
-    const base = ['off', 'minimal', 'low', 'medium', 'high']
+    const base = [
+      'off',
+      'minimal',
+      'low',
+      'medium',
+      'high',
+    ]
     expect(pickAiThinking(base, 'high')).toBe('high')
     expect(pickAiThinking(base, 'max')).toBe('medium')
     expect(pickAiThinking(['off', 'low'], 'high')).toBe('low')
@@ -185,12 +208,41 @@ describe('模型配置的收敛', () => {
         baseUrl: ' https://api.deepseek.com/v1 ',
         apiFormat: 'openai-completions',
         preset: 'deepseek',
-        models: [{ id: 'deepseek-chat' }],
+        models: [
+          { id: 'deepseek-chat' },
+        ],
       },
-      { id: 'deepseek', label: '重名的', baseUrl: 'https://x', apiFormat: 'openai-completions', models: [{ id: 'a' }] },
-      { id: 'no-models', baseUrl: 'https://x', apiFormat: 'openai-completions', models: [] },
-      { id: 'bad-url', baseUrl: 'x', apiFormat: 'openai-completions', models: [{ id: 'a' }] },
-      { id: 'bad-api', baseUrl: 'https://x', apiFormat: 'grpc', models: [{ id: 'a' }] },
+      {
+        id: 'deepseek',
+        label: '重名的',
+        baseUrl: 'https://x',
+        apiFormat: 'openai-completions',
+        models: [
+          { id: 'a' },
+        ],
+      },
+      {
+        id: 'no-models',
+        baseUrl: 'https://x',
+        apiFormat: 'openai-completions',
+        models: [],
+      },
+      {
+        id: 'bad-url',
+        baseUrl: 'x',
+        apiFormat: 'openai-completions',
+        models: [
+          { id: 'a' },
+        ],
+      },
+      {
+        id: 'bad-api',
+        baseUrl: 'https://x',
+        apiFormat: 'grpc',
+        models: [
+          { id: 'a' },
+        ],
+      },
       null,
     ])
     expect(providers).toHaveLength(1)
@@ -212,7 +264,18 @@ describe('模型配置的收敛', () => {
         apiFormat: 'openai-completions',
         preset: '',
         enabled: false,
-        models: [{ id: 'a1', enabled: true, name: 'a1', contextWindow: 0, maxTokens: 0, reasoning: false, levels: ['off'], imageInput: false }],
+        models: [
+          {
+            id: 'a1',
+            enabled: true,
+            name: 'a1',
+            contextWindow: 0,
+            maxTokens: 0,
+            reasoning: false,
+            levels: ['off'],
+            imageInput: false,
+          },
+        ],
       },
       {
         id: 'b',
@@ -222,8 +285,26 @@ describe('模型配置的收敛', () => {
         preset: '',
         enabled: true,
         models: [
-          { id: 'b1', enabled: false, name: 'b1', contextWindow: 0, maxTokens: 0, reasoning: false, levels: ['off'], imageInput: false },
-          { id: 'b2', enabled: true, name: 'B 二号', contextWindow: 200_000, maxTokens: 0, reasoning: true, levels: ['off', 'high'], imageInput: true },
+          {
+            id: 'b1',
+            enabled: false,
+            name: 'b1',
+            contextWindow: 0,
+            maxTokens: 0,
+            reasoning: false,
+            levels: ['off'],
+            imageInput: false,
+          },
+          {
+            id: 'b2',
+            enabled: true,
+            name: 'B 二号',
+            contextWindow: 200_000,
+            maxTokens: 0,
+            reasoning: true,
+            levels: ['off', 'high'],
+            imageInput: true,
+          },
         ],
       },
     ]
@@ -252,7 +333,18 @@ describe('模型配置的收敛', () => {
       apiFormat: 'openai-completions',
       preset: '',
       enabled: true,
-      models: [{ id: 'a1', enabled: true, name: 'a1', contextWindow: 0, maxTokens: 0, reasoning: false, levels: ['off'], imageInput: false }],
+      models: [
+        {
+          id: 'a1',
+          enabled: true,
+          name: 'a1',
+          contextWindow: 0,
+          maxTokens: 0,
+          reasoning: false,
+          levels: ['off'],
+          imageInput: false,
+        },
+      ],
     }
     expect(aiProviderReady(base)).toBe(true)
     expect(aiProviderReady({ ...base, id: '' })).toBe(false)
@@ -260,7 +352,12 @@ describe('模型配置的收敛', () => {
     expect(aiProviderReady({ ...base, apiFormat: '' })).toBe(false)
     expect(aiProviderReady({ ...base, models: [] })).toBe(false)
     expect(
-      aiProviderReady({ ...base, models: [{ ...base.models[0], enabled: false }] }),
+      aiProviderReady({
+        ...base,
+        models: [
+          { ...base.models[0], enabled: false },
+        ],
+      }),
     ).toBe(false)
   })
 
@@ -281,7 +378,13 @@ describe('模型配置的收敛', () => {
             contextWindow: 128_000,
             maxTokens: 32_768,
             reasoning: true,
-            levels: ['off', 'low', 'medium', 'high', 'xhigh'],
+            levels: [
+              'off',
+              'low',
+              'medium',
+              'high',
+              'xhigh',
+            ],
             imageInput: true,
           },
           {
@@ -304,7 +407,16 @@ describe('模型配置的收敛', () => {
         preset: '',
         enabled: false,
         models: [
-          { id: 'b1', enabled: true, name: 'b1', contextWindow: 0, maxTokens: 0, reasoning: false, levels: ['off'], imageInput: false },
+          {
+            id: 'b1',
+            enabled: true,
+            name: 'b1',
+            contextWindow: 0,
+            maxTokens: 0,
+            reasoning: false,
+            levels: ['off'],
+            imageInput: false,
+          },
         ],
       },
       // 清单空的服务（不该进 models.json：Pi 那边会当成一个有凭据但没模型的端点）
@@ -387,7 +499,13 @@ describe('模型配置的收敛', () => {
       contextWindow: 65_536,
       maxTokens: 0,
       reasoning: true,
-      levels: ['off', 'minimal', 'low', 'medium', 'high'],
+      levels: [
+        'off',
+        'minimal',
+        'low',
+        'medium',
+        'high',
+      ],
       imageInput: false,
     })
     expect(
@@ -503,7 +621,13 @@ describe('会话（一个目录里的一段连续对话）', () => {
     expect(kept?.permission).toBe('full')
 
     const [dropped] = sanitizeAiSessions([
-      session({ id: 'b', provider: '坏 名 字!', model: '   ', thinking: '最大', permission: '全部' }),
+      session({
+        id: 'b',
+        provider: '坏 名 字!',
+        model: '   ',
+        thinking: '最大',
+        permission: '全部',
+      }),
     ])
     expect(dropped?.provider).toBeUndefined()
     expect(dropped?.model).toBeUndefined()
@@ -511,20 +635,28 @@ describe('会话（一个目录里的一段连续对话）', () => {
     expect(dropped?.permission).toBeUndefined()
 
     // 老文件里没有这些字段，原样有效
-    const [legacy] = sanitizeAiSessions([session({ id: 'c' })])
+    const [legacy] = sanitizeAiSessions([
+      session({ id: 'c' }),
+    ])
     expect(legacy?.provider).toBeUndefined()
     expect(legacy?.thinking).toBeUndefined()
   })
 
   it('记一条会话：同 id 的换到最前面（标题与时间跟着更新），超上限从末尾丢', () => {
-    const list = [session({ id: 'a' }), session({ id: 'b' })]
+    const list = [
+      session({ id: 'a' }),
+      session({ id: 'b' }),
+    ]
     const updated = rememberAiSession(list, session({ id: 'b', title: '新标题', updatedAt: 3000 }))
     expect(updated.map(item => item.id)).toEqual(['b', 'a'])
     expect(updated[0].title).toBe('新标题')
   })
 
   it('打开哪个会话：点过的那个还在就用它，被删了回最近说过话的，一个都没有是空串', () => {
-    const list = [session({ id: 'a', updatedAt: 1000 }), session({ id: 'b', updatedAt: 5000 })]
+    const list = [
+      session({ id: 'a', updatedAt: 1000 }),
+      session({ id: 'b', updatedAt: 5000 }),
+    ]
     expect(pickAiActiveSession(list, 'a')).toBe('a')
     expect(pickAiActiveSession(list, 'gone')).toBe('b')
     expect(pickAiActiveSession(list, '')).toBe('b')
@@ -585,7 +717,10 @@ describe('对话按轮切（过程 / 答案 / 收据）', () => {
   })
 
   it('没说过话的那一轮（停了一半 / 只读回历史）：整个过程都收着，没有答案', () => {
-    const turns = aiTurns([line('thinking', '嗯'), line('tool', '执行 git status --short')])
+    const turns = aiTurns([
+      line('thinking', '嗯'),
+      line('tool', '执行 git status --short'),
+    ])
     expect(turns).toHaveLength(1)
     expect(turns[0].user).toBeNull()
     expect(turns[0].answer).toBeNull()
@@ -766,17 +901,29 @@ describe('事件流的读法', () => {
   })
 
   it('工具调用：读只描述，写与改记下文件（用来汇总）', () => {
-    expect(parse({ type: 'tool_execution_start', toolName: 'read', args: { path: 'kb/a.md' } })).toEqual({
+    expect(parse({
+      type: 'tool_execution_start',
+      toolName: 'read',
+      args: { path: 'kb/a.md' },
+    })).toEqual({
       kind: 'tool',
       text: '读取 kb/a.md',
     })
 
     expect(
-      parse({ type: 'tool_execution_start', toolName: 'write', args: { path: 'kb/b.md' } }),
+      parse({
+        type: 'tool_execution_start',
+        toolName: 'write',
+        args: { path: 'kb/b.md' },
+      }),
     ).toEqual({ kind: 'tool', text: '写入 kb/b.md', path: 'kb/b.md' })
 
     expect(
-      parse({ type: 'tool_execution_start', toolName: 'edit', args: { file_path: 'kb/c.md' } }),
+      parse({
+        type: 'tool_execution_start',
+        toolName: 'edit',
+        args: { file_path: 'kb/c.md' },
+      }),
     ).toEqual({ kind: 'tool', text: '修改 kb/c.md', path: 'kb/c.md' })
 
     // 认不出的工具也如实说，但不当作「写下的条目」
@@ -788,7 +935,11 @@ describe('事件流的读法', () => {
 
   it('report_artifact 单独收成产物，不混进过程文件的 path', () => {
     expect(
-      parse({ type: 'tool_execution_start', toolName: 'report_artifact', args: { path: 'E:\\proj\\报告.xlsx' } }),
+      parse({
+        type: 'tool_execution_start',
+        toolName: 'report_artifact',
+        args: { path: 'E:\\proj\\报告.xlsx' },
+      }),
     ).toEqual({ kind: 'tool', text: '产物 E:\\proj\\报告.xlsx', artifact: 'E:\\proj\\报告.xlsx' })
     // 没给路径也给一行说明，不静默吞掉
     expect(parse({ type: 'tool_execution_start', toolName: 'report_artifact', args: {} })).toEqual({
@@ -799,16 +950,28 @@ describe('事件流的读法', () => {
 
   it('命令类工具（bash / powershell）把命令原文贴出来，多行照原样', () => {
     expect(
-      parse({ type: 'tool_execution_start', toolName: 'bash', args: { command: 'git status --short', timeout: 30 } }),
+      parse({
+        type: 'tool_execution_start',
+        toolName: 'bash',
+        args: { command: 'git status --short', timeout: 30 },
+      }),
     ).toEqual({ kind: 'tool', text: '执行 git status --short' })
 
     expect(
-      parse({ type: 'tool_execution_start', toolName: 'powershell', args: { command: 'Get-ChildItem' } }),
+      parse({
+        type: 'tool_execution_start',
+        toolName: 'powershell',
+        args: { command: 'Get-ChildItem' },
+      }),
     ).toEqual({ kind: 'tool', text: '执行 Get-ChildItem' })
 
     // 多行命令不折：「执行 」之后原样跟一整段（窄行是 pre-wrap，画出来还是几行）
     expect(
-      parse({ type: 'tool_execution_start', toolName: 'bash', args: { command: 'cd /e/x &&\npnpm test' } }),
+      parse({
+        type: 'tool_execution_start',
+        toolName: 'bash',
+        args: { command: 'cd /e/x &&\npnpm test' },
+      }),
     ).toEqual({ kind: 'tool', text: '执行 cd /e/x &&\npnpm test' })
 
     // 参数里没有命令（半截的调用）时退回「动词 + 工具名」，不画一个空的「执行 」
@@ -833,7 +996,11 @@ describe('事件流的读法', () => {
         type: 'tool_execution_end',
         toolName: 'read',
         isError: true,
-        result: { content: [{ type: 'text', text: 'EISDIR: illegal operation on a directory, read' }] },
+        result: {
+          content: [
+            { type: 'text', text: 'EISDIR: illegal operation on a directory, read' },
+          ],
+        },
       }),
     ).toEqual({ kind: 'error', text: 'read：EISDIR: illegal operation on a directory, read' })
 
@@ -870,13 +1037,22 @@ describe('事件流的读法', () => {
       parse({
         type: 'tool_execution_end',
         toolName: 'read',
-        result: { content: [{ type: 'text', text: '文件正文' }] },
+        result: {
+          content: [
+            { type: 'text', text: '文件正文' },
+          ],
+        },
       }),
     ).toBeNull()
 
     // 失败但结果里一个字都没有：兜底文案还在
     expect(
-      parse({ type: 'tool_execution_end', toolName: 'bash', isError: true, result: { content: [] } }),
+      parse({
+        type: 'tool_execution_end',
+        toolName: 'bash',
+        isError: true,
+        result: { content: [] },
+      }),
     ).toEqual({ kind: 'error', text: 'bash：工具调用失败' })
   })
 
@@ -886,25 +1062,54 @@ describe('事件流的读法', () => {
       text: '汇总：新建 2 条',
     })
     expect(
-      parse({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: '第一段' }, { type: 'text', text: '第二段' }] } }),
+      parse({
+        type: 'message_end',
+        message: {
+          role: 'assistant',
+          content: [
+            { type: 'text', text: '第一段' },
+            { type: 'text', text: '第二段' },
+          ],
+        },
+      }),
     ).toEqual({ kind: 'text', text: '第一段\n第二段' })
-    expect(parse({ type: 'message_end', message: { content: [] } })).toBeNull()
+    expect(parse({
+      type: 'message_end',
+      message: { content: [] },
+    })).toBeNull()
     // @文件 的回显长在用户消息里：整段提示词画进日志只会把有用的几行淹掉
-    expect(parse({ type: 'message_end', message: { role: 'user', content: '整段提示词…' } })).toBeNull()
+    expect(parse({
+      type: 'message_end',
+      message: { role: 'user', content: '整段提示词…' },
+    })).toBeNull()
   })
 
   it('模型侧的失败（errorMessage）落成错误行', () => {
     expect(
-      parse({ type: 'message_end', message: { role: 'assistant', content: [], stopReason: 'error', errorMessage: '403 Request not allowed' } }),
+      parse({
+        type: 'message_end',
+        message: {
+          role: 'assistant',
+          content: [],
+          stopReason: 'error',
+          errorMessage: '403 Request not allowed',
+        },
+      }),
     ).toEqual({ kind: 'error', text: '403 Request not allowed' })
   })
 
   it('逐字增量不画，只有出错才留一行', () => {
     expect(
-      parse({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', delta: '整' } }),
+      parse({
+        type: 'message_update',
+        assistantMessageEvent: { type: 'text_delta', delta: '整' },
+      }),
     ).toBeNull()
     expect(
-      parse({ type: 'message_update', assistantMessageEvent: { type: 'error', error: '被限流' } }),
+      parse({
+        type: 'message_update',
+        assistantMessageEvent: { type: 'error', error: '被限流' },
+      }),
     ).toEqual({ kind: 'error', text: '被限流' })
   })
 
@@ -968,27 +1173,62 @@ describe('事件流的读法', () => {
         message: {
           role: 'assistant',
           content: [],
-          usage: { input: 12, output: 34, cacheRead: 56, cacheWrite: 7, totalTokens: 109, cost: {} },
+          usage: {
+            input: 12,
+            output: 34,
+            cacheRead: 56,
+            cacheWrite: 7,
+            totalTokens: 109,
+            cost: {},
+          },
         },
       }),
-    ).toEqual({ input: 12, output: 34, cacheRead: 56, cacheWrite: 7 })
+    ).toEqual({
+      input: 12,
+      output: 34,
+      cacheRead: 56,
+      cacheWrite: 7,
+    })
     // @文件 的回显是用户消息，没有消耗
     expect(
       usage({
         type: 'message_end',
-        message: { role: 'user', content: '整段提示词', usage: { input: 9, output: 9 } },
+        message: {
+          role: 'user',
+          content: '整段提示词',
+          usage: { input: 9, output: 9 },
+        },
       }),
     ).toBeNull()
     // 端点没报（缺字段 / 全 0 / 形状不对）：当没有 —— 收据上就不写这段
-    expect(usage({ type: 'message_end', message: { role: 'assistant', content: [] } })).toBeNull()
+    expect(usage({
+      type: 'message_end',
+      message: { role: 'assistant', content: [] },
+    })).toBeNull()
     expect(
       usage({
         type: 'message_end',
-        message: { role: 'assistant', content: [], usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } },
+        message: {
+          role: 'assistant',
+          content: [],
+          usage: {
+            input: 0,
+            output: 0,
+            cacheRead: 0,
+            cacheWrite: 0,
+          },
+        },
       }),
     ).toBeNull()
     expect(
-      usage({ type: 'message_end', message: { role: 'assistant', content: [], usage: { input: -5, output: 'x' } } }),
+      usage({
+        type: 'message_end',
+        message: {
+          role: 'assistant',
+          content: [],
+          usage: { input: -5, output: 'x' },
+        },
+      }),
     ).toBeNull()
     expect(usage({ type: 'agent_settled' })).toBeNull()
     expect(parsePiUsage('npm warn 之类的一行')).toBeNull()
@@ -1001,10 +1241,20 @@ describe('事件流的读法', () => {
     expect(formatTokensShort(1_234_567)).toBe('1.2m')
 
     expect(
-      formatUsageSummary({ input: 1000, output: 1534, cacheRead: 56_000, cacheWrite: 6_000 }),
+      formatUsageSummary({
+        input: 1000,
+        output: 1534,
+        cacheRead: 56_000,
+        cacheWrite: 6_000,
+      }),
     ).toBe('输入 63k · 输出 1.5k')
     // 端点没报：空串 —— 收据上只有「用时」
-    expect(formatUsageSummary({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 })).toBe('')
+    expect(formatUsageSummary({
+      input: 0,
+      output: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+    })).toBe('')
   })
 
   it('协议里的其余事件丢掉，非 JSON 的行原样留下（还要清控制序列）', () => {
@@ -1037,12 +1287,19 @@ describe('事件流的读法', () => {
     ]
     expect(artifactEntries(lines)).toEqual(['E:\\p\\a.xlsx', 'E:\\p\\b.xlsx'])
     // 过程文件不混进产物
-    expect(artifactEntries([{ kind: 'tool', text: '写入 gen.py', path: 'gen.py' }])).toEqual([])
+    expect(artifactEntries([
+      { kind: 'tool', text: '写入 gen.py', path: 'gen.py' },
+    ])).toEqual([])
   })
 
   it('rPC 的应答：成功的不画（每一条命令都有一条，画出来全是噪音），失败的留一句', () => {
     expect(parse({ type: 'response', command: 'prompt', success: true })).toBeNull()
-    expect(parse({ type: 'response', command: 'prompt', success: false, error: '会话忙不过来' })).toEqual(
+    expect(parse({
+      type: 'response',
+      command: 'prompt',
+      success: false,
+      error: '会话忙不过来',
+    })).toEqual(
       { kind: 'error', text: '会话忙不过来' },
     )
     expect(parse({ type: 'response', command: 'get_state', success: false })).toEqual({
@@ -1058,8 +1315,16 @@ describe('打开旧会话：历史消息 → 日志行（续聊的界面从这�
       {
         role: 'assistant',
         content: [
-          { type: 'toolCall', name: 'report_artifact', arguments: { path: 'E:\\proj\\报告.xlsx' } },
-          { type: 'toolCall', name: 'write', arguments: { path: 'gen.py' } },
+          {
+            type: 'toolCall',
+            name: 'report_artifact',
+            arguments: { path: 'E:\\proj\\报告.xlsx' },
+          },
+          {
+            type: 'toolCall',
+            name: 'write',
+            arguments: { path: 'gen.py' },
+          },
         ],
       },
     ])
@@ -1072,8 +1337,20 @@ describe('打开旧会话：历史消息 → 日志行（续聊的界面从这�
   it('认用户与助手、认工具调用与思考块；系统消息丢掉，没失败的工具结果也丢掉', () => {
     const lines = sessionMessagesToLines([
       // 系统消息是提示词与工具清单那一堆，不是对话
-      { role: 'system', content: '', sections: { cwd: '<cwd>C:\\work</cwd>' }, toolsAdded: [{ name: 'read' }] },
-      { role: 'user', content: [{ type: 'text', text: '第一条：你好' }] },
+      {
+        role: 'system',
+        content: '',
+        sections: { cwd: '<cwd>C:\\work</cwd>' },
+        toolsAdded: [
+          { name: 'read' },
+        ],
+      },
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: '第一条：你好' },
+        ],
+      },
       {
         role: 'assistant',
         content: [
@@ -1082,17 +1359,35 @@ describe('打开旧会话：历史消息 → 日志行（续聊的界面从这�
           { type: 'text', text: 'pong' },
         ],
       },
-      { role: 'toolResult', content: [{ type: 'text', text: '几百行文件原文…' }] },
+      {
+        role: 'toolResult',
+        content: [
+          { type: 'text', text: '几百行文件原文…' },
+        ],
+      },
       {
         role: 'assistant',
         content: [
-          { type: 'toolCall', name: 'read', arguments: { path: 'kb/a.md' } },
-          { type: 'toolCall', name: 'write', arguments: { path: 'kb/b.md' } },
+          {
+            type: 'toolCall',
+            name: 'read',
+            arguments: { path: 'kb/a.md' },
+          },
+          {
+            type: 'toolCall',
+            name: 'write',
+            arguments: { path: 'kb/b.md' },
+          },
           { type: 'text', text: '读完了，写了 b.md' },
         ],
       },
       // 被厂商脱敏过的思考块一个字都没有：不画
-      { role: 'assistant', content: [{ type: 'thinking', thinking: '', redacted: true }] },
+      {
+        role: 'assistant',
+        content: [
+          { type: 'thinking', thinking: '', redacted: true },
+        ],
+      },
       { role: 'user', content: '字符串形状的正文也要认' },
     ])
 
@@ -1110,18 +1405,34 @@ describe('打开旧会话：历史消息 → 日志行（续聊的界面从这�
   it('认不出的形状当成没有消息（读不回历史不该把界面弄崩）', () => {
     expect(sessionMessagesToLines(null)).toEqual([])
     expect(sessionMessagesToLines({ messages: [] })).toEqual([])
-    expect(sessionMessagesToLines([null, 42, { role: 'user' }, { role: 'assistant', content: [] }])).toEqual([])
+    expect(sessionMessagesToLines([
+      null,
+      42,
+      { role: 'user' },
+      { role: 'assistant', content: [] },
+    ])).toEqual([])
   })
 
   it('失败的工具结果在历史里也留一行（成功的原文照旧丢掉，与实时那条同一句话）', () => {
     const lines = sessionMessagesToLines([
-      { role: 'assistant', content: [{ type: 'toolCall', name: 'bash', arguments: { command: 'ls' } }] },
+      {
+        role: 'assistant',
+        content: [
+          {
+            type: 'toolCall',
+            name: 'bash',
+            arguments: { command: 'ls' },
+          },
+        ],
+      },
       {
         role: 'toolResult',
         toolName: 'bash',
         isError: true,
         // 落盘的那一份形状：原文在 content 里、isError 长在消息上（句级没有这个字段）
-        content: [{ type: 'text', text: 'No bash shell found. Options:\n  1. Install Git for Windows' }],
+        content: [
+          { type: 'text', text: 'No bash shell found. Options:\n  1. Install Git for Windows' },
+        ],
       },
     ])
     expect(lines).toEqual([
@@ -1185,8 +1496,21 @@ describe('打开旧会话：历史消息 → 日志行（续聊的界面从这�
 
   it('打开旧会话：用户那条消息（完整提示词）在对话里只显示原文那一段', () => {
     const lines = sessionMessagesToLines([
-      { role: 'user', content: [{ type: 'text', text: taskPrompt({ dir: 'E:\\work\\kb', instruction: '你好' }) }] },
-      { role: 'assistant', content: [{ type: 'text', text: 'pong' }] },
+      {
+        role: 'user',
+        content: [
+          {
+            type: 'text',
+            text: taskPrompt({ dir: 'E:\\work\\kb', instruction: '你好' }),
+          },
+        ],
+      },
+      {
+        role: 'assistant',
+        content: [
+          { type: 'text', text: 'pong' },
+        ],
+      },
     ])
     expect(lines).toEqual([
       { kind: 'user', text: '你好' },
@@ -1196,9 +1520,16 @@ describe('打开旧会话：历史消息 → 日志行（续聊的界面从这�
 
   it('助手那段正文里的控制序列要清掉（与实时那条同一条清理）', () => {
     const lines = sessionMessagesToLines([
-      { role: 'assistant', content: [{ type: 'text', text: '\u001B[31m红字\u001B[0m' }] },
+      {
+        role: 'assistant',
+        content: [
+          { type: 'text', text: '\u001B[31m红字\u001B[0m' },
+        ],
+      },
     ])
-    expect(lines).toEqual([{ kind: 'text', text: '红字' }])
+    expect(lines).toEqual([
+      { kind: 'text', text: '红字' },
+    ])
   })
 
   it('用户那句里贴的图：落盘的是 base64，界面上换回数据 URL（只有图没有字的那句也画）', () => {
@@ -1215,7 +1546,10 @@ describe('打开旧会话：历史消息 → 日志行（续聊的界面从这�
       {
         role: 'user',
         content: [
-          { type: 'text', text: taskPrompt({ dir: 'E:\\work', instruction: '' }) },
+          {
+            type: 'text',
+            text: taskPrompt({ dir: 'E:\\work', instruction: '' }),
+          },
           { type: 'image', data: 'AAAA', mimeType: 'image/jpeg' },
         ],
       },
@@ -1228,14 +1562,23 @@ describe('打开旧会话：历史消息 → 日志行（续聊的界面从这�
         images: ['data:image/png;base64,iVBORw0KGgo='],
       },
       // 提示词那行脚手架照剥；剥完没有字，但图在，所以这条还在
-      { kind: 'user', text: '', images: ['data:image/jpeg;base64,AAAA'] },
+      {
+        kind: 'user',
+        text: '',
+        images: ['data:image/jpeg;base64,AAAA'],
+      },
     ])
   })
 })
 
 describe('贴在输入框里的图（随这一句发出去）', () => {
   it('只收 png / jpeg / webp / gif 这四种（Pi 能直接内联给模型的那几种）', () => {
-    expect(AI_IMAGE_TYPES).toEqual(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
+    expect(AI_IMAGE_TYPES).toEqual([
+      'image/png',
+      'image/jpeg',
+      'image/webp',
+      'image/gif',
+    ])
     expect(aiImageAccepted('image/png')).toBe(true)
     expect(aiImageAccepted('IMAGE/JPEG')).toBe(true)
     // 带参数的 mime（浏览器有时这么报）认前半段
@@ -1326,7 +1669,12 @@ describe('确认帧（扩展问「这条命令让不让跑」）', () => {
   })
 
   it('别的 UI 方法、别的帧、不是帧的行一律不认', () => {
-    expect(confirm({ type: 'extension_ui_request', id: 'n1', method: 'notify', message: '嗨' })).toBeNull()
+    expect(confirm({
+      type: 'extension_ui_request',
+      id: 'n1',
+      method: 'notify',
+      message: '嗨',
+    })).toBeNull()
     expect(confirm({ type: 'extension_ui_request', id: 's1', method: 'setStatus' })).toBeNull()
     expect(confirm({ type: 'agent_settled' })).toBeNull()
     // 没有 id 就答不回去（RPC 靠它配对），当成不认
@@ -1354,13 +1702,30 @@ describe('会话运行配置的解析', () => {
       baseUrl: 'https://x.example',
       apiKey: '',
       enabled: true,
-      models: [{ id: 'm1', label: '模型一', enabled: true, levels: ['off', 'high'] }],
+      models: [
+        {
+          id: 'm1',
+          label: '模型一',
+          enabled: true,
+          levels: ['off', 'high'],
+        },
+      ],
     },
   ] as unknown as AiProvider[]
-  const defaults = { provider: 'p1', model: 'p1/m1', thinking: 'off', permission: AI_PERMISSION_DEFAULT }
+  const defaults = {
+    provider: 'p1',
+    model: 'p1/m1',
+    thinking: 'off',
+    permission: AI_PERMISSION_DEFAULT,
+  }
 
   it('会话记过就用会话自己的，没记过回落默认', () => {
-    const pinned = resolveAiRunConfig(providers, { provider: 'p1', model: 'p1/m1', thinking: 'high', permission: 'full' } as AiSession, defaults)
+    const pinned = resolveAiRunConfig(providers, {
+      provider: 'p1',
+      model: 'p1/m1',
+      thinking: 'high',
+      permission: 'full',
+    } as AiSession, defaults)
     expect(pinned.providerName).toBe('p1')
     expect(pinned.model).toBe('m1')
     expect(pinned.thinking).toBe('high')
@@ -1376,7 +1741,12 @@ describe('会话运行配置的解析', () => {
   it('会话指着的模型被删了就退回默认；一个能挑的都没有就全空', () => {
     const gone = resolveAiRunConfig(providers, { provider: 'p1', model: 'p1/ghost' } as AiSession, defaults)
     expect(gone.model).toBe('m1')
-    const empty = resolveAiRunConfig([], null, { provider: 'ghost', model: 'x', thinking: 'off', permission: 'confirm' })
+    const empty = resolveAiRunConfig([], null, {
+      provider: 'ghost',
+      model: 'x',
+      thinking: 'off',
+      permission: 'confirm',
+    })
     expect(empty.choice).toBeNull()
     expect(empty.providerName).toBe('')
     expect(empty.model).toBe('')

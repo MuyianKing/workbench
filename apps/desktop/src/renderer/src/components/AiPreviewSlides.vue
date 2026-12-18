@@ -44,12 +44,18 @@ async function load(): Promise<void> {
       pdfjs: false,
       externalMedia: 'block',
     })
-    await viewer.open(buffer, { renderMode: 'list', listOptions: { showSlideLabels: true } })
+    await viewer.open(buffer, {
+      renderMode: 'list',
+      listOptions: { showSlideLabels: true },
+    })
   }
   catch (err) {
     dispose()
-    if (id === runId)
-      error.value = err instanceof Error ? err.message : '这个文件画不出来'
+    if (id === runId) {
+      error.value = err instanceof Error
+        ? err.message
+        : '这个文件画不出来'
+    }
   }
 }
 

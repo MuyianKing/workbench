@@ -32,7 +32,9 @@ export function clampVideoFloatPercent(value: unknown, fallback = 0): number {
 }
 
 function clampVideoFloatSide(value: unknown, min: number, max: number, fallback: number): number {
-  const size = typeof value === 'number' && Number.isFinite(value) ? value : fallback
+  const size = typeof value === 'number' && Number.isFinite(value)
+    ? value
+    : fallback
   return Math.min(max, Math.max(min, Math.round(size)))
 }
 

@@ -29,14 +29,20 @@ function parseVersion(text: string): Parsed | null {
     if (raw === undefined || raw === 'x' || raw === '*')
       return null
     const value = Number(raw)
-    return Number.isFinite(value) ? value : null
+    return Number.isFinite(value)
+      ? value
+      : null
   }
 
   const major = read(matched[1])
   if (major === null)
     return null // 版本必须至少给出 major
 
-  return { major, minor: read(matched[2]), patch: read(matched[3]) }
+  return {
+    major,
+    minor: read(matched[2]),
+    patch: read(matched[3]),
+  }
 }
 
 function compare(a: Parsed, b: Parsed): number {

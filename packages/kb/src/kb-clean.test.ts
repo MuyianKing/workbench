@@ -11,7 +11,9 @@ const FULL = kbCleanPrompt({
     { rel: 'raw/mu-ui/button.md', abs: 'E:/kb/raw/mu-ui/button.md', hash: 'aaa111' },
     { rel: 'raw/mu-ui/input.md', abs: 'E:/kb/raw/mu-ui/input.md', hash: 'bbb222' },
   ],
-  stale: [{ rel: 'raw/mu-ui/dialog.md', abs: 'E:/kb/raw/mu-ui/dialog.md', hash: 'ccc333' }],
+  stale: [
+    { rel: 'raw/mu-ui/dialog.md', abs: 'E:/kb/raw/mu-ui/dialog.md', hash: 'ccc333' },
+  ],
   today: '2026-09-29',
 })
 
@@ -29,7 +31,9 @@ describe('kbCleanPrompt', () => {
     expect(FULL).toContain('内容指纹：aaa111')
 
     const target = kbCleanPrompt({
-      pending: [{ rel: 'raw/a.md', abs: 'E:/kb/raw/a.md', hash: '' }],
+      pending: [
+        { rel: 'raw/a.md', abs: 'E:/kb/raw/a.md', hash: '' },
+      ],
       stale: [],
       today: '2026-09-29',
     })
@@ -37,7 +41,9 @@ describe('kbCleanPrompt', () => {
     expect(target).not.toContain('内容指纹：')
 
     const bare = kbCleanPrompt({
-      pending: [{ rel: 'raw/a.md', abs: '', hash: '' }],
+      pending: [
+        { rel: 'raw/a.md', abs: '', hash: '' },
+      ],
       stale: [],
       today: '2026-09-29',
     })
@@ -45,7 +51,16 @@ describe('kbCleanPrompt', () => {
   })
 
   it('带条目格式契约：八样字段、status 取值、source / source_hash 填法与落位规则', () => {
-    for (const key of ['title:', 'tags:', 'created:', 'updated:', 'source:', 'source_hash:', 'status:', 'summary:']) {
+    for (const key of [
+      'title:',
+      'tags:',
+      'created:',
+      'updated:',
+      'source:',
+      'source_hash:',
+      'status:',
+      'summary:',
+    ]) {
       expect(FULL).toContain(key)
     }
     expect(FULL).toContain('reviewed')
@@ -89,13 +104,19 @@ describe('splitCleanWrites', () => {
   it('在旧清单里的算覆盖、不在的算新建，写出来的相对路径原样保留', () => {
     expect(
       splitCleanWrites('E:\\kb-root', ['data/mu-ui/01-主题/button.md', 'data/mu-ui/01-主题/新条目.md'], BEFORE),
-    ).toEqual({ created: ['data/mu-ui/01-主题/新条目.md'], updated: ['data/mu-ui/01-主题/button.md'] })
+    ).toEqual({
+      created: ['data/mu-ui/01-主题/新条目.md'],
+      updated: ['data/mu-ui/01-主题/button.md'],
+    })
   })
 
   it('绝对路径剥掉根前缀；反斜杠也认', () => {
     expect(
       splitCleanWrites('E:\\kb-root', ['E:\\kb-root\\data\\mu-ui\\01-主题\\button.md'], BEFORE),
-    ).toEqual({ created: [], updated: ['data/mu-ui/01-主题/button.md'] })
+    ).toEqual({
+      created: [],
+      updated: ['data/mu-ui/01-主题/button.md'],
+    })
   })
 
   it('大小写不同也算同一份（Windows 的文件名不分大小写）', () => {
@@ -109,7 +130,14 @@ describe('splitCleanWrites', () => {
     expect(
       splitCleanWrites(
         'E:\\kb-root',
-        ['raw/mu-ui/x.md', 'data/raw/遗留.md', 'data/mu-ui/01-主题/a.txt', 'data/_catalog.md', 'notes.md', ''],
+        [
+          'raw/mu-ui/x.md',
+          'data/raw/遗留.md',
+          'data/mu-ui/01-主题/a.txt',
+          'data/_catalog.md',
+          'notes.md',
+          '',
+        ],
         BEFORE,
       ),
     ).toEqual({ created: [], updated: [] })
@@ -118,6 +146,9 @@ describe('splitCleanWrites', () => {
   it('重复报同一份只算一次，两份清单各自按路径排', () => {
     expect(
       splitCleanWrites('E:\\kb-root', ['data/mu-ui/02-其他/b.md', 'data/mu-ui/02-其他/b.md', 'data/mu-ui/02-其他/a.md'], []),
-    ).toEqual({ created: ['data/mu-ui/02-其他/a.md', 'data/mu-ui/02-其他/b.md'], updated: [] })
+    ).toEqual({
+      created: ['data/mu-ui/02-其他/a.md', 'data/mu-ui/02-其他/b.md'],
+      updated: [],
+    })
   })
 })

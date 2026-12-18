@@ -67,7 +67,9 @@ async function submitAdd(payload: { name: string, dir: string }): Promise<void> 
 const destroyVisible = ref(false)
 const destroyRow = ref<KbLibraryRow | null>(null)
 const destroyRels = computed(() =>
-  destroyRow.value ? store.entryRelsOfLibrary(destroyRow.value.name) : [],
+  destroyRow.value
+    ? store.entryRelsOfLibrary(destroyRow.value.name)
+    : [],
 )
 /** 删除在跑（上传远程是三次出网，得转圈）：进行中不许重复点、也不许关弹层 */
 const destroying = ref(false)
@@ -95,7 +97,9 @@ async function confirmDestroy(): Promise<void> {
 const fileVisible = ref(false)
 const fileRow = ref<KbRawItem | null>(null)
 const fileRels = computed(() =>
-  fileRow.value ? store.entryRelsOfRawRel(fileRow.value.rel) : [],
+  fileRow.value
+    ? store.entryRelsOfRawRel(fileRow.value.rel)
+    : [],
 )
 /** 删除在跑（同上：出网要几秒，得转圈） */
 const deletingFile = ref(false)
@@ -108,7 +112,9 @@ const fileLocalPath = computed(() => {
   if (!row)
     return ''
   const trimmed = row.abs.replace(/\\/g, '/').replace(/\/+$/, '')
-  return trimmed && !trimmed.endsWith(row.rel) ? row.abs : ''
+  return trimmed && !trimmed.endsWith(row.rel)
+    ? row.abs
+    : ''
 })
 
 function openFileDelete(item: KbRawItem): void {
@@ -136,7 +142,9 @@ const purgeSource = ref('')
 const purgeGroups = computed<KbDanglingGroup[]>(() =>
   store.dangling.filter(group => group.source === purgeSource.value),
 )
-const purgeEntryRels = computed(() => [...new Set(purgeGroups.value.flatMap(group => group.entryRels))])
+const purgeEntryRels = computed(() => [
+  ...new Set(purgeGroups.value.flatMap(group => group.entryRels)),
+])
 /** 清理在跑（同上：出网要几秒，得转圈） */
 const purging = ref(false)
 
@@ -191,18 +199,26 @@ function revealNode(target: { id: string, item?: KbRawItem }): void {
     return
   }
   const cut = target.id.indexOf('/')
-  const name = cut > 0 ? target.id.slice(0, cut) : target.id
-  const inner = cut > 0 ? target.id.slice(cut + 1) : ''
+  const name = cut > 0
+    ? target.id.slice(0, cut)
+    : target.id
+  const inner = cut > 0
+    ? target.id.slice(cut + 1)
+    : ''
   const link = store.sourceLinks.find(item => item.name === name)
   const base = link?.dir
-    ? (inner ? `${link.dir}/${inner}` : link.dir)
+    ? (inner
+        ? `${link.dir}/${inner}`
+        : link.dir)
     : `${store.root}/raw/${target.id}`
   void window.workbench.reveal(base)
 }
 
 /** 同步按钮的提示：同步到哪儿先说清楚（它只推这个文件夹自己连着的仓库） */
 const syncTitle = computed(() =>
-  store.remoteUrl ? `提交改动、拉回别处的改动：同步到 ${store.remoteUrl}` : '这个文件夹还没连 git 远端',
+  store.remoteUrl
+    ? `提交改动、拉回别处的改动：同步到 ${store.remoteUrl}`
+    : '这个文件夹还没连 git 远端',
 )
 
 /** 清洗按钮的提示：干活的这个引擎在界面上就叫程序名（与导航栏同一口径） */

@@ -21,7 +21,9 @@ function withProject(
   task: (project: Project) => Promise<Result<null>>,
 ): Promise<Result<null>> {
   const project = state.projects().find(item => item.id === id)
-  return project ? task(project) : Promise.resolve(fail('找不到该项目'))
+  return project
+    ? task(project)
+    : Promise.resolve(fail('找不到该项目'))
 }
 
 function withCommand(
@@ -29,7 +31,9 @@ function withCommand(
   task: (entry: CommandEntry) => Promise<Result<null>>,
 ): Promise<Result<null>> {
   const entry = state.commandList().find(item => item.id === id)
-  return entry ? task(entry) : Promise.resolve(fail('找不到该命令'))
+  return entry
+    ? task(entry)
+    : Promise.resolve(fail('找不到该命令'))
 }
 
 /**
@@ -55,7 +59,12 @@ function backendScripts(scan: ScanResult): ProjectScripts {
     defaultBuild = ref
   }
 
-  return { serve, build, defaultBuild, custom: custom.length ? custom : undefined }
+  return {
+    serve,
+    build,
+    defaultBuild,
+    custom: custom.length ? custom : undefined,
+  }
 }
 
 export const projectApi = {
@@ -96,7 +105,9 @@ export const projectApi = {
     if (!scan.ok && !scan.parseError && !scan.missingPackageJson)
       return fail(scan.error ?? '项目扫描失败')
 
-    const buildList = Array.isArray(input.build) ? input.build : scan.build
+    const buildList = Array.isArray(input.build)
+      ? input.build
+      : scan.build
     // 后端项目：识别到的是整行命令，挂成自定义命令；前端仍旧用 package.json 的脚本名
     const scripts: ProjectScripts
       = scan.projectType === 'java'
@@ -115,14 +126,18 @@ export const projectApi = {
       color: nextProjectColor(state.projects().map(item => item.color)),
       packageManager: 'auto',
       detectedPackageManager: scan.detectedPackageManager,
-      framework: scan.framework || (scan.projectType === 'java' ? 'Java' : 'Node'),
+      framework: scan.framework || (scan.projectType === 'java'
+        ? 'Java'
+        : 'Node'),
       projectType: scan.projectType,
       description: scan.description,
       version: scan.version || '0.0.0',
       scripts,
       outputDir: scan.outputDir ?? '',
       // Java 后端把配置里声明的 server.port 记成期望端口：日志识别不到时也能打开浏览器 / 检测 / 查占用
-      portOverride: scan.projectType === 'java' ? scan.servePort : undefined,
+      portOverride: scan.projectType === 'java'
+        ? scan.servePort
+        : undefined,
       nodeRequirement: scan.enginesNode,
       autoOpenExplorer: true,
       // 客观记下有没有 package.json，仅供「安装依赖」按钮判断；不作为项目分类展示
@@ -166,7 +181,9 @@ export const projectApi = {
       return fail(result.error ?? '拉取项目代码失败')
 
     return ok({
-      branch: typeof result.data.branch === 'string' ? result.data.branch : '',
+      branch: typeof result.data.branch === 'string'
+        ? result.data.branch
+        : '',
       received: result.data.received === true,
     })
   },
@@ -193,8 +210,14 @@ export const projectApi = {
       multiple: false,
       title: '选择要启动的程序',
       filters: [
-        { name: '程序', extensions: ['exe', 'lnk', 'bat', 'cmd'] },
-        { name: '全部文件', extensions: ['*'] },
+        {
+          name: '程序',
+          extensions: ['exe', 'lnk', 'bat', 'cmd'],
+        },
+        {
+          name: '全部文件',
+          extensions: ['*'],
+        },
       ],
     }),
   /** 启动命令的「浏览」：从项目根打开文件对话框，挑一个可执行脚本 */
@@ -205,8 +228,21 @@ export const projectApi = {
       title: '选择要执行的脚本',
       defaultPath,
       filters: [
-        { name: '脚本 / 程序', extensions: ['bat', 'cmd', 'ps1', 'sh', 'jar', 'exe'] },
-        { name: '全部文件', extensions: ['*'] },
+        {
+          name: '脚本 / 程序',
+          extensions: [
+            'bat',
+            'cmd',
+            'ps1',
+            'sh',
+            'jar',
+            'exe',
+          ],
+        },
+        {
+          name: '全部文件',
+          extensions: ['*'],
+        },
       ],
     }),
   addQuickApp: (input: Parameters<WorkbenchApi['addQuickApp']>[0]) =>

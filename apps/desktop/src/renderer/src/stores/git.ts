@@ -266,7 +266,9 @@ export const useGitStore = defineStore('git', () => {
     if (job !== branchJob)
       return
     branchesLoading.value = false
-    branches.value = result.ok && result.data ? result.data.branches : []
+    branches.value = result.ok && result.data
+      ? result.data.branches
+      : []
   }
 
   /** 读当前分支的提交作者清单；失败只让下拉空着，历史列表照常可用 */
@@ -279,7 +281,9 @@ export const useGitStore = defineStore('git', () => {
     const result = await window.workbench.listGitAuthors(root.value, viewBranch.value)
     if (job !== authorJob)
       return
-    authors.value = result.ok && result.data ? result.data.authors : []
+    authors.value = result.ok && result.data
+      ? result.data.authors
+      : []
   }
 
   /**
@@ -358,7 +362,12 @@ export const useGitStore = defineStore('git', () => {
       return
     }
 
-    commits.value = reset ? result.data.commits : [...commits.value, ...result.data.commits]
+    commits.value = reset
+      ? result.data.commits
+      : [
+          ...commits.value,
+          ...result.data.commits,
+        ]
     commitsHasMore.value = result.data.hasMore
     commitsLoaded.value = true
   }
@@ -381,7 +390,9 @@ export const useGitStore = defineStore('git', () => {
   async function setHistoryRange(range: { since: string, until: string } | null): Promise<void> {
     if (!repo.value)
       return
-    const next = range && (range.since || range.until) ? range : null
+    const next = range && (range.since || range.until)
+      ? range
+      : null
     if (next?.since === historyRange.value?.since && next?.until === historyRange.value?.until)
       return
     historyRange.value = next

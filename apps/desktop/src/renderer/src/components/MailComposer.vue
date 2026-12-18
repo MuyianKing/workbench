@@ -55,7 +55,9 @@ watch(visible, (open) => {
     : (mail.accounts[0]?.address ?? '')
   if (reply) {
     to.value = splitTypedAddresses([reply.to])
-    subject.value = /^re:/i.test(reply.subject) ? reply.subject : `Re: ${reply.subject}`
+    subject.value = /^re:/i.test(reply.subject)
+      ? reply.subject
+      : `Re: ${reply.subject}`
     body.value = quote(reply)
   }
   else {
@@ -85,7 +87,13 @@ const recipientOptions = computed(() => {
   const extra = to.value
     .filter(address => !known.has(address.trim().toLowerCase()))
     .map(address => ({ value: address, label: address }))
-  return [...mail.contacts.map(contact => ({ value: contact.address, label: contactLabel(contact) })), ...extra]
+  return [
+    ...mail.contacts.map(contact => ({
+      value: contact.address,
+      label: contactLabel(contact),
+    })),
+    ...extra,
+  ]
 })
 
 /** 收件人：下拉里一个个地址（新建出来的那条可能是一段带分隔符的串，一起拆） */

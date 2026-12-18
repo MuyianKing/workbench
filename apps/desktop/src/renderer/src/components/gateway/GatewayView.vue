@@ -118,7 +118,17 @@ const stats = computed(() => {
   const todaySize = todayExpiringSize(packages, now)
   // 近三天临期：只加还有剩余、且今日/3 日内作废的包（与账号卡行尾天数、明细弹层红档同一口径）
   const expiring = soonExpiryTotals(packages, now)
-  return { total: list.length, usable, disabled, quota, remain, size: remain + used30, todayUsed, todaySize, expiring }
+  return {
+    total: list.length,
+    usable,
+    disabled,
+    quota,
+    remain,
+    size: remain + used30,
+    todayUsed,
+    todaySize,
+    expiring,
+  }
 })
 
 function usageOf(uid: string) {
@@ -128,7 +138,9 @@ function usageOf(uid: string) {
 /** 明细弹层在看哪个号（账号删掉后就是 null） */
 const creditsAccount = computed(() => accounts.value.find(item => item.uid === creditsUid.value) ?? null)
 /** 弹层读的快照与账号卡是同一份：查完余额两处一起变 */
-const creditsDetail = computed(() => (creditsUid.value ? credits.value[creditsUid.value] ?? null : null))
+const creditsDetail = computed(() => (creditsUid.value
+  ? credits.value[creditsUid.value] ?? null
+  : null))
 
 function openCredits(account: GatewayAccount): void {
   creditsUid.value = account.uid

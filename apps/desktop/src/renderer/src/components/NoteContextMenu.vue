@@ -104,7 +104,9 @@ const TABLE_ACTIONS: MenuAction[] = [
 /** 按 `hidden` 滤掉不许出现的项；整排都空了就不摆那一排（连分隔线一起）；表格排只在单元格里右键时摆 */
 const groups = computed(() => {
   const hidden = props.hidden ?? []
-  const base = props.inTable ? [...GROUPS, TABLE_ACTIONS] : GROUPS
+  const base = props.inTable
+    ? [...GROUPS, TABLE_ACTIONS]
+    : GROUPS
   if (!hidden.length)
     return base
   return base
@@ -128,7 +130,10 @@ function pick(name: string): void {
 }
 
 // 点别处 / 右键别处 / Esc / 滚轮 / 窗口变化都收起（骨架在 composables 里，与目录树那份共用）
-useFloatingDismiss({ panel: () => panel.value, onDismiss: () => emit('close') })
+useFloatingDismiss({
+  panel: () => panel.value,
+  onDismiss: () => emit('close'),
+})
 
 onMounted(place)
 </script>

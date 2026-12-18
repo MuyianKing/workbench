@@ -25,7 +25,11 @@ export interface ComposeInput {
  */
 export async function composePng(input: ComposeInput): Promise<Blob | null> {
   const { frame, rect, bounds, annotations, draft } = input
-  const crop = clampRect({ ...rect, x: Math.round(rect.x), y: Math.round(rect.y) }, bounds)
+  const crop = clampRect({
+    ...rect,
+    x: Math.round(rect.x),
+    y: Math.round(rect.y),
+  }, bounds)
   const width = Math.max(1, Math.round(crop.width))
   const height = Math.max(1, Math.round(crop.height))
 

@@ -30,19 +30,26 @@ function rootArg(root: string): string {
 /** 读一个文件夹的目录树（文件夹 + markdown 文件），已按「文件夹在前、同层按名字」排好 */
 export async function listNotes(root: string): Promise<Result<NoteNode[]>> {
   const result = await guard(
-    invoke<NoteEntry[]>('note_scan', { root: rootArg(root) }),
+    invoke<NoteEntry[]>('note_scan', {
+      root: rootArg(root),
+    }),
     '读取笔记文件夹失败',
   )
   if (!result.ok)
     return fail(result.error ?? '读取笔记文件夹失败')
 
-  const entries = Array.isArray(result.data) ? result.data : []
+  const entries = Array.isArray(result.data)
+    ? result.data
+    : []
   return ok(buildNoteTree(entries))
 }
 
 /** 读一篇的正文；连它此刻的 mtime 一起回（写盘时当基准） */
 export async function readNote(root: string, rel: string): Promise<Result<NoteRead>> {
-  return guard(invoke<NoteRead>('note_read', { root: rootArg(root), rel }), '读取笔记失败')
+  return guard(invoke<NoteRead>('note_read', {
+    root: rootArg(root),
+    rel,
+  }), '读取笔记失败')
 }
 
 /**
@@ -61,7 +68,12 @@ export async function writeNote(
   expectedMtimeMs?: number,
 ): Promise<Result<number>> {
   return guard(
-    invoke<number>('note_write', { root: rootArg(root), rel, content, expectedMtimeMs }),
+    invoke<number>('note_write', {
+      root: rootArg(root),
+      rel,
+      content,
+      expectedMtimeMs,
+    }),
     '保存笔记失败',
   )
 }
@@ -74,7 +86,10 @@ async function afterChange(root: string, rel: string): Promise<Result<NoteChange
   const listed = await listNotes(root)
   if (!listed.ok)
     return fail(listed.error ?? '读取笔记文件夹失败')
-  return ok({ nodes: listed.data ?? [], rel: normalizeRel(rel) })
+  return ok({
+    nodes: listed.data ?? [],
+    rel: normalizeRel(rel),
+  })
 }
 
 /**
@@ -94,10 +109,16 @@ export async function createNote(
 
   const parent = normalizeRel(input.parentRel ?? '')
   const name = sanitizeNoteName(input.name)
-  const rel = joinRel(parent, input.kind === 'folder' ? name : noteFileName(name))
+  const rel = joinRel(parent, input.kind === 'folder'
+    ? name
+    : noteFileName(name))
 
   const created = await guard(
-    invoke<null>('note_create', { root: rootArg(root), rel, isDir: input.kind === 'folder' }),
+    invoke<null>('note_create', {
+      root: rootArg(root),
+      rel,
+      isDir: input.kind === 'folder',
+    }),
     '新建失败',
   )
   if (!created.ok)
@@ -122,19 +143,28 @@ export async function renameNote(
     return fail(problem)
 
   const renamed = await guard(
-    invoke<string>('note_rename', { root: rootArg(root), rel, name: sanitizeNoteName(name) }),
+    invoke<string>('note_rename', {
+      root: rootArg(root),
+      rel,
+      name: sanitizeNoteName(name),
+    }),
     '重命名失败',
   )
   if (!renamed.ok)
     return fail(renamed.error ?? '重命名失败')
 
-  return afterChange(root, typeof renamed.data === 'string' ? renamed.data : rel)
+  return afterChange(root, typeof renamed.data === 'string'
+    ? renamed.data
+    : rel)
 }
 
 /** 删除；文件夹连整棵子树一起走（确认框在界面层负责说清楚这一点） */
 export async function removeNote(root: string, rel: string): Promise<Result<NoteChange>> {
   const removed = await guard(
-    invoke<null>('note_delete', { root: rootArg(root), rel }),
+    invoke<null>('note_delete', {
+      root: rootArg(root),
+      rel,
+    }),
     '删除失败',
   )
   if (!removed.ok)
@@ -161,7 +191,9 @@ export async function moveNote(
   if (!moved.ok)
     return fail(moved.error ?? '移动失败')
 
-  return afterChange(root, typeof moved.data === 'string' ? moved.data : rel)
+  return afterChange(root, typeof moved.data === 'string'
+    ? moved.data
+    : rel)
 }
 
 // ---------- 粘贴的图片 ----------
@@ -248,8 +280,12 @@ export async function uploadNoteImage(
   if (!result.ok || !result.data)
     return fail(result.error ?? '上传图片失败')
 
-  const path = typeof result.data.path === 'string' ? result.data.path : ''
-  const branch = typeof result.data.branch === 'string' ? result.data.branch : ''
+  const path = typeof result.data.path === 'string'
+    ? result.data.path
+    : ''
+  const branch = typeof result.data.branch === 'string'
+    ? result.data.branch
+    : ''
   return ok({
     path,
     branch,
@@ -289,8 +325,12 @@ export async function listNoteImages(input: NoteImageListInput): Promise<Result<
     return fail(result.error ?? '读取图片仓库失败')
 
   return ok({
-    branch: typeof result.data.branch === 'string' ? result.data.branch : '',
-    dir: typeof result.data.dir === 'string' ? result.data.dir : scope.data,
+    branch: typeof result.data.branch === 'string'
+      ? result.data.branch
+      : '',
+    dir: typeof result.data.dir === 'string'
+      ? result.data.dir
+      : scope.data,
     files: normalizeImages(result.data.files),
   })
 }
@@ -303,15 +343,21 @@ function normalizeImages(raw: unknown): NoteImage[] {
   const files: NoteImage[] = []
   for (const item of raw) {
     const entry = item as Partial<NoteImage> | null
-    const path = typeof entry?.path === 'string' ? entry.path.trim() : ''
-    const name = typeof entry?.name === 'string' ? entry.name.trim() : ''
+    const path = typeof entry?.path === 'string'
+      ? entry.path.trim()
+      : ''
+    const name = typeof entry?.name === 'string'
+      ? entry.name.trim()
+      : ''
     if (!path || !name)
       continue
 
     files.push({
       path,
       name,
-      size: typeof entry?.size === 'number' && Number.isFinite(entry.size) ? entry.size : 0,
+      size: typeof entry?.size === 'number' && Number.isFinite(entry.size)
+        ? entry.size
+        : 0,
     })
   }
   return files
@@ -332,7 +378,9 @@ export async function deleteNoteImages(
   if (!repo)
     return fail('还没有配置图片仓库（设置 → 笔记图片）')
 
-  const paths = (Array.isArray(input.paths) ? input.paths : []).filter(
+  const paths = (Array.isArray(input.paths)
+    ? input.paths
+    : []).filter(
     (path): path is string => typeof path === 'string' && Boolean(path.trim()),
   )
   if (!paths.length)
@@ -361,10 +409,16 @@ export async function deleteNoteImages(
     return fail(result.error ?? '删除图片失败')
 
   return ok({
-    deleted: typeof result.data.deleted === 'number' ? result.data.deleted : 0,
+    deleted: typeof result.data.deleted === 'number'
+      ? result.data.deleted
+      : 0,
     changed: result.data.changed === true,
-    branch: typeof result.data.branch === 'string' ? result.data.branch : '',
-    log: typeof result.data.log === 'string' ? result.data.log : '',
+    branch: typeof result.data.branch === 'string'
+      ? result.data.branch
+      : '',
+    log: typeof result.data.log === 'string'
+      ? result.data.log
+      : '',
   })
 }
 
@@ -396,13 +450,17 @@ export async function migrateNoteImages(input: {
   if (!root)
     return fail('还没有打开笔记文件夹')
 
-  const renames = (Array.isArray(input.renames) ? input.renames : [])
+  const renames = (Array.isArray(input.renames)
+    ? input.renames
+    : [])
     .filter(item => item && typeof item.from === 'string' && typeof item.to === 'string' && typeof item.name === 'string')
     .map(item => ({ from: item.from, to: item.to, name: item.name }))
   if (!renames.length)
     return fail('没有需要迁移的图片')
 
-  const replacements = (Array.isArray(input.replacements) ? input.replacements : [])
+  const replacements = (Array.isArray(input.replacements)
+    ? input.replacements
+    : [])
     .filter(item => item && typeof item.from === 'string' && typeof item.to === 'string')
     .map(item => ({ from: item.from, to: item.to }))
 
@@ -421,30 +479,49 @@ export async function migrateNoteImages(input: {
     return fail(result.error ?? '迁移图片失败')
 
   return ok({
-    moved: typeof result.data.moved === 'number' ? result.data.moved : 0,
-    rewritten: typeof result.data.rewritten === 'number' ? result.data.rewritten : 0,
-    failed: typeof result.data.failed === 'number' ? result.data.failed : 0,
-    branch: typeof result.data.branch === 'string' ? result.data.branch : '',
-    log: typeof result.data.log === 'string' ? result.data.log : '',
+    moved: typeof result.data.moved === 'number'
+      ? result.data.moved
+      : 0,
+    rewritten: typeof result.data.rewritten === 'number'
+      ? result.data.rewritten
+      : 0,
+    failed: typeof result.data.failed === 'number'
+      ? result.data.failed
+      : 0,
+    branch: typeof result.data.branch === 'string'
+      ? result.data.branch
+      : '',
+    log: typeof result.data.log === 'string'
+      ? result.data.log
+      : '',
   })
 }
 
 /** 笔记本里所有笔记的正文（引用计数用）：只读盘，怎么算引用是渲染层的事 */
 export async function scanNoteTexts(root: string): Promise<Result<NoteTextScan>> {
   const result = await guard(
-    invoke<{ files?: unknown, failed?: unknown }>('note_scan_texts', { root: rootArg(root) }),
+    invoke<{ files?: unknown, failed?: unknown }>('note_scan_texts', {
+      root: rootArg(root),
+    }),
     '读取笔记正文失败',
   )
   if (!result.ok || !result.data)
     return fail(result.error ?? '读取笔记正文失败')
 
-  const raw = Array.isArray(result.data.files) ? result.data.files : []
+  const raw = Array.isArray(result.data.files)
+    ? result.data.files
+    : []
   const files: NoteTextScan['files'] = []
   for (const item of raw) {
     const entry = item as { rel?: unknown, text?: unknown } | null
     if (typeof entry?.text !== 'string')
       continue
-    files.push({ rel: typeof entry.rel === 'string' ? entry.rel : '', text: entry.text })
+    files.push({
+      rel: typeof entry.rel === 'string'
+        ? entry.rel
+        : '',
+      text: entry.text,
+    })
   }
 
   return ok({
@@ -482,13 +559,17 @@ export async function syncNotes(input: NoteSyncInput): Promise<Result<NoteSyncSu
     return fail(result.error ?? '同步笔记失败')
 
   return ok({
-    branch: typeof result.data.branch === 'string' ? result.data.branch : '',
+    branch: typeof result.data.branch === 'string'
+      ? result.data.branch
+      : '',
     files:
       typeof result.data.files === 'number' && Number.isFinite(result.data.files)
         ? result.data.files
         : 0,
     received: result.data.received === true,
-    log: typeof result.data.log === 'string' ? result.data.log : '',
+    log: typeof result.data.log === 'string'
+      ? result.data.log
+      : '',
   })
 }
 
@@ -510,7 +591,9 @@ export async function pullNotes(dir: string): Promise<Result<{ branch: string, r
     return fail(result.error ?? '拉取笔记失败')
 
   return ok({
-    branch: typeof result.data.branch === 'string' ? result.data.branch : '',
+    branch: typeof result.data.branch === 'string'
+      ? result.data.branch
+      : '',
     received: result.data.received === true,
   })
 }
@@ -536,7 +619,11 @@ export async function noteRepoState(dir: string): Promise<Result<NoteRepoState>>
 
   return ok({
     isRepo: result.data.isRepo === true,
-    origin: typeof result.data.origin === 'string' ? result.data.origin : '',
-    branch: typeof result.data.branch === 'string' ? result.data.branch : '',
+    origin: typeof result.data.origin === 'string'
+      ? result.data.origin
+      : '',
+    branch: typeof result.data.branch === 'string'
+      ? result.data.branch
+      : '',
   })
 }

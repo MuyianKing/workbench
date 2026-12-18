@@ -39,7 +39,9 @@ function roll(t: number): void {
 /** 面板上方显示的文字：太长时截断，避免撑破窗口。 */
 const displayText = computed(() => {
   const t = text.value
-  return t.length > 60 ? `${t.slice(0, 60)}…` : t
+  return t.length > 60
+    ? `${t.slice(0, 60)}…`
+    : t
 })
 
 onMounted(() => {

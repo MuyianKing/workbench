@@ -26,7 +26,9 @@ const props = defineProps<{
 }>()
 
 const tagType = computed<ProjectColorPreset>(() =>
-  isProjectColorPreset(props.color) ? props.color : 'primary',
+  isProjectColorPreset(props.color)
+    ? props.color
+    : 'primary',
 )
 
 const tagStyle = computed(() => {

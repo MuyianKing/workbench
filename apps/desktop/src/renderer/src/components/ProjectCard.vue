@@ -52,7 +52,9 @@ const pulling = computed(() => store.isPulling(props.project.id))
  */
 const colorVar = computed(() => {
   const color = sanitizeProjectColor(props.project.color)
-  return color ? projectColorVar(color) : 'var(--border-strong)'
+  return color
+    ? projectColorVar(color)
+    : 'var(--border-strong)'
 })
 
 /** 运行 / 打包中显示已运行时长，命令结束后显示本次耗时 */
@@ -73,7 +75,9 @@ const elapsed = computed(() => {
 })
 
 /** 结束（正常退出）后给的才是本次总耗时，跑着的给的是还在走的那段 */
-const elapsedLabel = computed(() => (status.value === 'success' ? '耗时' : '已运行'))
+const elapsedLabel = computed(() => (status.value === 'success'
+  ? '耗时'
+  : '已运行'))
 
 /**
  * 跑着的时候给一个「在浏览器中打开」的入口。
@@ -89,7 +93,9 @@ const devUrl = computed(() => {
   if (!isRunning.value)
     return ''
   const port = displayPort.value
-  return port ? devServerUrl(port) : ''
+  return port
+    ? devServerUrl(port)
+    : ''
 })
 
 function openInBrowser(): void {
@@ -101,7 +107,9 @@ function open(): void {
 }
 
 function onBuild(script?: unknown): void {
-  void store.build(props.project.id, typeof script === 'string' ? script : undefined)
+  void store.build(props.project.id, typeof script === 'string'
+    ? script
+    : undefined)
 }
 
 function restart(): void {

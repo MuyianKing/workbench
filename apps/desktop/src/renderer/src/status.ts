@@ -52,7 +52,10 @@ export function statusTone(status: ProjectStatus): CardTone {
 
 /** 文案 + 色带。色带只看状态（绿=正常退出），文案还要看是哪类命令 */
 export function statusMeta(status: ProjectStatus, kind?: TerminalKind): { label: string, tone: CardTone } {
-  return { label: statusLabel(status, kind), tone: STATUS_META[status].tone }
+  return {
+    label: statusLabel(status, kind),
+    tone: STATUS_META[status].tone,
+  }
 }
 
 /** 忙碌（安装 / 打包）时卡片与抽屉都不允许再次触发命令 */
@@ -96,7 +99,9 @@ export interface PoolCreditsShape {
 
 /** 余额数字：整数直写，带零头给两位（统计卡 / 临期提示同一套） */
 export function poolBalanceText(value: number): string {
-  return Number.isInteger(value) ? String(value) : value.toFixed(2)
+  return Number.isInteger(value)
+    ? String(value)
+    : value.toFixed(2)
 }
 
 /** 余额条的宽度（0..100） */
@@ -139,7 +144,9 @@ export function poolStatusText(account: PoolAccountShape, options: { readyLabel:
     return options.readyLabel
   if (poolQuotaActive(account))
     return '额度用完'
-  return poolModelQuotaActive(account) ? '部分模型用完' : '可用'
+  return poolModelQuotaActive(account)
+    ? '部分模型用完'
+    : '可用'
 }
 
 /** 卡面状态色：只表达状态，不做装饰 */
@@ -148,20 +155,27 @@ export function poolStatusTone(account: PoolAccountShape): string {
     return 'is-fail'
   if (!account.ready)
     return 'is-muted'
-  return poolQuotaActive(account) || poolModelQuotaActive(account) ? 'is-warn' : 'is-ok'
+  return poolQuotaActive(account) || poolModelQuotaActive(account)
+    ? 'is-warn'
+    : 'is-ok'
 }
 
 /** 额度用完时状态下面那行小字：整号只写恢复时间，按模型的写「模型 + 时间」，还有别的模型就用个数收尾 */
 export function poolQuotaHint(account: PoolAccountShape): string {
   if (!account.enabled || !account.ready)
     return ''
-  if (poolQuotaActive(account))
-    return account.quotaResetsAt ? `${formatTimestamp(account.quotaResetsAt * 1000)} 恢复` : ''
+  if (poolQuotaActive(account)) {
+    return account.quotaResetsAt
+      ? `${formatTimestamp(account.quotaResetsAt * 1000)} 恢复`
+      : ''
+  }
   if (!account.modelQuotas.length)
     return ''
   const [first, ...rest] = account.modelQuotas
   const head = `${first.model} ${formatTimestamp(first.resetsAt * 1000)} 恢复`
-  return rest.length ? `${head}（另 ${rest.length} 个模型）` : head
+  return rest.length
+    ? `${head}（另 ${rest.length} 个模型）`
+    : head
 }
 
 /** 临期提示读的快照形状 */
@@ -190,10 +204,14 @@ export function poolExpiryHint(
   const pack = soonestExpiry(packs, now)
   if (!pack || pack.expiresAt === null)
     return null
-  const verdict = creditExpiry(pack, now, { enterprise: Boolean(snapshot.enterprise) })
+  const verdict = creditExpiry(pack, now, {
+    enterprise: Boolean(snapshot.enterprise),
+  })
   const days = verdict.days ?? 0
   return {
-    text: verdict.tier === 'today' ? '今日到期' : `${days} 天后到期`,
+    text: verdict.tier === 'today'
+      ? '今日到期'
+      : `${days} 天后到期`,
     title: `最早到期：${pack.name} 还剩 ${poolBalanceText(pack.remain)}，${creditExpiryDate(pack.expiresAt)} 作废`,
   }
 }

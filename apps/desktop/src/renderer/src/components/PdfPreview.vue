@@ -111,7 +111,9 @@ async function load(): Promise<void> {
       return
     dispose()
     const name = (err as { name?: string } | null)?.name
-    error.value = name === 'PasswordException' ? '这份 PDF 有密码，打不开' : '这个文件画不出来'
+    error.value = name === 'PasswordException'
+      ? '这份 PDF 有密码，打不开'
+      : '这个文件画不出来'
   }
 }
 

@@ -31,7 +31,13 @@ const emit = defineEmits<{
 const stateKey = computed(() => {
   if (props.action)
     return props.action
-  return ['running', 'stopped', 'missing', 'conflict', 'unknown'].includes(props.service.state)
+  return [
+    'running',
+    'stopped',
+    'missing',
+    'conflict',
+    'unknown',
+  ].includes(props.service.state)
     ? props.service.state
     : 'unknown'
 })
@@ -68,8 +74,12 @@ const subtitle = computed(() => props.service.id === 'mysql'
 const glyphKind = computed(() => props.service.id as EnvServiceId)
 
 const uptimeLabel = computed(() => isRunning.value ? '已运行' : '运行时长')
-const uptimeText = computed(() => isRunning.value ? formatUptime(props.service.uptimeSecs) : '—')
-const connectionText = computed(() => isRunning.value ? formatConnections(props.service.connections) : '—')
+const uptimeText = computed(() => isRunning.value
+  ? formatUptime(props.service.uptimeSecs)
+  : '—')
+const connectionText = computed(() => isRunning.value
+  ? formatConnections(props.service.connections)
+  : '—')
 const pidText = computed(() => isRunning.value && typeof props.service.pid === 'number'
   ? String(props.service.pid)
   : '—')

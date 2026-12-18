@@ -55,16 +55,26 @@ function splitLines(text: string): string[] {
 function segmentsOfSide(line: string, parts: LinePart[], side: 'old' | 'new'): DiffSegment[] {
   const segments: DiffSegment[] = []
   for (const part of parts) {
-    const keep = side === 'old' ? part.removed || !part.added : part.added || !part.removed
+    const keep = side === 'old'
+      ? part.removed || !part.added
+      : part.added || !part.removed
     if (!keep)
       continue
-    segments.push({ text: part.value, changed: side === 'old' ? part.removed === true : part.added === true })
+    segments.push({
+      text: part.value,
+      changed: side === 'old'
+        ? part.removed === true
+        : part.added === true,
+    })
   }
   // 不变式兜底：段拼接必须还原这一行本身。对不上（分词边界与整行不一致的极端情况）
   // 就放弃词级高亮，整行交给底色 —— 高亮是锦上添花，错一分都不能
   const joined = segments.map(segment => segment.text).join('')
-  if (joined !== line)
-    return [{ text: line, changed: false }]
+  if (joined !== line) {
+    return [
+      { text: line, changed: false },
+    ]
+  }
   return segments
 }
 
@@ -73,8 +83,14 @@ function changeRow(oldNo: number, newNo: number, oldLine: string, newLine: strin
   const parts = diffWordsWithSpace(oldLine, newLine)
   return {
     type: 'change',
-    left: { no: oldNo, segments: segmentsOfSide(oldLine, parts, 'old') },
-    right: { no: newNo, segments: segmentsOfSide(newLine, parts, 'new') },
+    left: {
+      no: oldNo,
+      segments: segmentsOfSide(oldLine, parts, 'old'),
+    },
+    right: {
+      no: newNo,
+      segments: segmentsOfSide(newLine, parts, 'new'),
+    },
   }
 }
 
@@ -102,10 +118,28 @@ export function buildDiffRows(oldText: string, newText: string): DiffRow[] {
       rows.push(changeRow(oldNo + 1 + index, newNo + 1 + index, removed[index], added[index]))
     }
     for (let index = paired; index < removed.length; index += 1) {
-      rows.push({ type: 'del', left: { no: oldNo + 1 + index, segments: [{ text: removed[index], changed: false }] }, right: null })
+      rows.push({
+        type: 'del',
+        left: {
+          no: oldNo + 1 + index,
+          segments: [
+            { text: removed[index], changed: false },
+          ],
+        },
+        right: null,
+      })
     }
     for (let index = paired; index < added.length; index += 1) {
-      rows.push({ type: 'add', left: null, right: { no: newNo + 1 + index, segments: [{ text: added[index], changed: false }] } })
+      rows.push({
+        type: 'add',
+        left: null,
+        right: {
+          no: newNo + 1 + index,
+          segments: [
+            { text: added[index], changed: false },
+          ],
+        },
+      })
     }
     oldNo += removed.length
     newNo += added.length
@@ -125,8 +159,14 @@ export function buildDiffRows(oldText: string, newText: string): DiffRow[] {
       for (const line of splitLines(part.value)) {
         oldNo += 1
         newNo += 1
-        const segments = [{ text: line, changed: false }]
-        rows.push({ type: 'equal', left: { no: oldNo, segments }, right: { no: newNo, segments } })
+        const segments = [
+          { text: line, changed: false },
+        ]
+        rows.push({
+          type: 'equal',
+          left: { no: oldNo, segments },
+          right: { no: newNo, segments },
+        })
       }
     }
   }

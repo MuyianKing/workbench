@@ -229,9 +229,13 @@ export function nextVideoNode(nodes: readonly VideoNode[], rel: string): VideoNo
 
 /** 把速率夹回档位表：认不出的取值（手工改坏的落盘值）回到常速 */
 export function clampVideoRate(value: unknown): number {
-  const rate = typeof value === 'number' && Number.isFinite(value) ? value : 1
+  const rate = typeof value === 'number' && Number.isFinite(value)
+    ? value
+    : 1
   const nearest = VIDEO_RATES.reduce((best, item) =>
-    Math.abs(item - rate) < Math.abs(best - rate) ? item : best,
+    Math.abs(item - rate) < Math.abs(best - rate)
+      ? item
+      : best,
   )
   return nearest
 }
@@ -296,7 +300,12 @@ export function resizeVideoFloat(
   const height = clampVideoFloatHeight(geometry.h + dy)
 
   if (edge === 'right') {
-    return { x: geometry.x, y: geometry.y, w: clampVideoFloatWidth(geometry.w + dx), h: height }
+    return {
+      x: geometry.x,
+      y: geometry.y,
+      w: clampVideoFloatWidth(geometry.w + dx),
+      h: height,
+    }
   }
 
   // 右上角钉住：右缘是当前视口里渲染出来的那条边（拖动期间起点不变，锚不漂）
@@ -308,15 +317,24 @@ export function resizeVideoFloat(
   )
   const left = Math.max(0, rightEdge - width)
 
-  return { x: (left / viewport.w) * 100, y: geometry.y, w: width, h: height }
+  return {
+    x: (left / viewport.w) * 100,
+    y: geometry.y,
+    w: width,
+    h: height,
+  }
 }
 
 /** 秒 → `h:mm:ss`（不足一小时不带小时段）；NaN / 无穷按 0 处理 */
 export function formatVideoTime(totalSeconds: number): string {
-  const total = Number.isFinite(totalSeconds) && totalSeconds > 0 ? Math.floor(totalSeconds) : 0
+  const total = Number.isFinite(totalSeconds) && totalSeconds > 0
+    ? Math.floor(totalSeconds)
+    : 0
   const hours = Math.floor(total / 3600)
   const minutes = Math.floor((total % 3600) / 60)
   const seconds = total % 60
   const two = (value: number): string => String(value).padStart(2, '0')
-  return hours ? `${hours}:${two(minutes)}:${two(seconds)}` : `${minutes}:${two(seconds)}`
+  return hours
+    ? `${hours}:${two(minutes)}:${two(seconds)}`
+    : `${minutes}:${two(seconds)}`
 }

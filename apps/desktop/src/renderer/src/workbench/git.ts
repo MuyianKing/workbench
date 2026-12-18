@@ -20,7 +20,9 @@ import { errorText, invoke } from './bridge'
 export async function openRepo(path: string): Promise<Result<GitRepoInfo>> {
   try {
     const info = parseRepoInfo(await invoke<unknown>('repo_git_open', { path }))
-    return info ? ok(info) : fail('读取仓库信息失败')
+    return info
+      ? ok(info)
+      : fail('读取仓库信息失败')
   }
   catch (error) {
     return fail(errorText(error, '打开仓库失败'))
@@ -56,7 +58,15 @@ export async function listCommits(
 ): Promise<Result<GitCommitPage>> {
   try {
     return ok(parseCommitPage(
-      await invoke<unknown>('repo_git_commits', { root, rev, since, until, author, skip, limit }),
+      await invoke<unknown>('repo_git_commits', {
+        root,
+        rev,
+        since,
+        until,
+        author,
+        skip,
+        limit,
+      }),
     ))
   }
   catch (error) {
@@ -76,7 +86,16 @@ export async function listFileCommits(
 ): Promise<Result<GitCommitPage>> {
   try {
     return ok(parseCommitPage(
-      await invoke<unknown>('repo_git_file_commits', { root, path, rev, since, until, author, skip, limit }),
+      await invoke<unknown>('repo_git_file_commits', {
+        root,
+        path,
+        rev,
+        since,
+        until,
+        author,
+        skip,
+        limit,
+      }),
     ))
   }
   catch (error) {
@@ -100,7 +119,9 @@ export async function listTree(
 export async function loadCommit(root: string, hash: string): Promise<Result<GitCommitDetail>> {
   try {
     const detail = parseCommitDetail(await invoke<unknown>('repo_git_commit', { root, hash }))
-    return detail ? ok(detail) : fail('读取提交详情失败')
+    return detail
+      ? ok(detail)
+      : fail('读取提交详情失败')
   }
   catch (error) {
     return fail(errorText(error, '读取提交详情失败'))
@@ -114,7 +135,9 @@ export async function compareCommits(
 ): Promise<Result<GitCompare>> {
   try {
     const result = parseCompare(await invoke<unknown>('repo_git_compare', { root, base, target }))
-    return result ? ok(result) : fail('对比提交失败')
+    return result
+      ? ok(result)
+      : fail('对比提交失败')
   }
   catch (error) {
     return fail(errorText(error, '对比提交失败'))

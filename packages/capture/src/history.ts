@@ -24,7 +24,9 @@ export function historyInit<T>(present: T): HistoryState<T> {
 export function historyPush<T>(state: HistoryState<T>, present: T): HistoryState<T> {
   const past = [...state.past, state.present]
   return {
-    past: past.length > HISTORY_LIMIT ? past.slice(past.length - HISTORY_LIMIT) : past,
+    past: past.length > HISTORY_LIMIT
+      ? past.slice(past.length - HISTORY_LIMIT)
+      : past,
     present,
     future: [],
   }

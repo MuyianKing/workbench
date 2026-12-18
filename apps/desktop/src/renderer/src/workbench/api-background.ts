@@ -11,7 +11,14 @@ import { assetUrl, errorText, invoke } from './bridge'
  * docs/privacy.md 的 asset 协议那一段）。
  */
 
-const IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif']
+const IMAGE_EXTENSIONS = [
+  'png',
+  'jpg',
+  'jpeg',
+  'webp',
+  'bmp',
+  'gif',
+]
 
 /** 设置里内置壁纸的引用前缀，与 shared 侧的约定一致 */
 const BUILTIN_PREFIX = 'builtin:'
@@ -24,7 +31,12 @@ const THUMBNAIL_QUALITY = 75
 function wallpaperFrom(filePath: string): BuiltinWallpaper {
   const name = filePath.split(/[\\/]/).pop() ?? filePath
   const id = name.replace(/\.[^.]+$/, '')
-  return { id, name, reference: `${BUILTIN_PREFIX}${id}`, thumbnail: '' }
+  return {
+    id,
+    name,
+    reference: `${BUILTIN_PREFIX}${id}`,
+    thumbnail: '',
+  }
 }
 
 /** 内置壁纸引用 → 真实文件路径；清单由 Rust 提供（打包后走 resource_dir，开发态读仓库） */
@@ -40,7 +52,9 @@ export const backgroundApi = {
       directory: false,
       multiple: false,
       title: '选择工作区背景图',
-      filters: [{ name: '图片', extensions: IMAGE_EXTENSIONS }],
+      filters: [
+        { name: '图片', extensions: IMAGE_EXTENSIONS },
+      ],
     }),
 
   /**
@@ -64,7 +78,11 @@ export const backgroundApi = {
         return fail(`内置壁纸已不存在：${path}`)
 
       await invoke('allow_background', { path: target })
-      return ok({ path, name: target.split(/[\\/]/).pop() ?? target, url: assetUrl(target) })
+      return ok({
+        path,
+        name: target.split(/[\\/]/).pop() ?? target,
+        url: assetUrl(target),
+      })
     }
     catch (error) {
       return fail(errorText(error, '读取背景图失败'))
@@ -108,7 +126,9 @@ export const backgroundApi = {
   allowPreviewImage: async (path: string): Promise<Result<{ url: string }>> => {
     try {
       await invoke('allow_background', { path })
-      return ok({ url: assetUrl(path) })
+      return ok({
+        url: assetUrl(path),
+      })
     }
     catch (error) {
       return fail(errorText(error, '这张图交不到预览里'))

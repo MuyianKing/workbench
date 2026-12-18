@@ -63,7 +63,9 @@ async function load(): Promise<void> {
     }
   }
   catch (err) {
-    error.value = err instanceof Error ? err.message : '抓取原文失败'
+    error.value = err instanceof Error
+      ? err.message
+      : '抓取原文失败'
   }
   finally {
     loading.value = false

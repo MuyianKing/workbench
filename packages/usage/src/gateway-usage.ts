@@ -96,7 +96,9 @@ export interface GatewayUsageSummary {
 
 /** 窗口 → 粒度。一周以内按小时（看得到尖峰），再长退回按天（三十天按小时是 720 根柱子） */
 export function gatewayBucketUnit(days: number): 'hour' | 'day' {
-  return days <= 7 ? 'hour' : 'day'
+  return days <= 7
+    ? 'hour'
+    : 'day'
 }
 
 const HOUR_SECS = 3600
@@ -109,7 +111,9 @@ function pad2(value: number): string {
 function bucketKey(ts: number, unit: 'hour' | 'day'): string {
   const date = new Date((ts + 8 * HOUR_SECS) * 1000)
   const day = `${date.getUTCFullYear()}-${pad2(date.getUTCMonth() + 1)}-${pad2(date.getUTCDate())}`
-  return unit === 'hour' ? `${day} ${pad2(date.getUTCHours())}` : day
+  return unit === 'hour'
+    ? `${day} ${pad2(date.getUTCHours())}`
+    : day
 }
 
 function round2(value: number): number {
@@ -118,12 +122,16 @@ function round2(value: number): number {
 
 /** 积分 / 1M Token。分母为空就是 0（界面按样本数显示「—」），不是 NaN */
 function perMillion(credits: number, tokens: number): number {
-  return tokens > 0 ? (credits / tokens) * 1_000_000 : 0
+  return tokens > 0
+    ? (credits / tokens) * 1_000_000
+    : 0
 }
 
 /** 命中率 = 缓存 token / 输入 token。没有输入就是 0 */
 function hitPct(cached: number, prompt: number): number {
-  return prompt > 0 ? (cached / prompt) * 100 : 0
+  return prompt > 0
+    ? (cached / prompt) * 100
+    : 0
 }
 
 interface GroupAccumulator {
@@ -215,8 +223,12 @@ function finishGroup(target: GroupAccumulator): GatewayUsageGroup {
 function finishTiming(target: GroupAccumulator): GatewayTimingStats {
   return {
     failed: target.failed,
-    avgTtftMs: target.ttftCount > 0 ? Math.floor(target.ttftMs / target.ttftCount) : 0,
-    tokensPerSec: target.generationMs > 0 ? target.completionTokens / (target.generationMs / 1000) : 0,
+    avgTtftMs: target.ttftCount > 0
+      ? Math.floor(target.ttftMs / target.ttftCount)
+      : 0,
+    tokensPerSec: target.generationMs > 0
+      ? target.completionTokens / (target.generationMs / 1000)
+      : 0,
   }
 }
 
@@ -233,12 +245,20 @@ export function summarizeGatewayRows(rows: GatewayUsageRowLike[], unit: 'hour' |
     accumulate(model, row)
     byModel.set(row.model, model)
 
-    const account = byAccount.get(row.uid) ?? { ...emptyAccumulator(), uid: row.uid }
+    const account = byAccount.get(row.uid) ?? {
+      ...emptyAccumulator(),
+      uid: row.uid,
+    }
     accumulate(account, row)
     byAccount.set(row.uid, account)
 
     const bucket = bucketKey(row.ts, unit)
-    const cell = buckets.get(bucket) ?? { bucket, requests: 0, totalTokens: 0, costCny: 0 }
+    const cell = buckets.get(bucket) ?? {
+      bucket,
+      requests: 0,
+      totalTokens: 0,
+      costCny: 0,
+    }
     cell.requests += 1
     cell.totalTokens += row.totalTokens
     if (row.costCny !== null)
@@ -254,19 +274,35 @@ export function summarizeGatewayRows(rows: GatewayUsageRowLike[], unit: 'hour' |
       first = Math.min(first, row.ts)
       last = Math.max(last, row.ts)
     }
-    const step = unit === 'hour' ? HOUR_SECS : 24 * HOUR_SECS
+    const step = unit === 'hour'
+      ? HOUR_SECS
+      : 24 * HOUR_SECS
     for (let ts = first; ts <= last; ts += step) {
       const key = bucketKey(ts, unit)
-      if (!buckets.has(key))
-        buckets.set(key, { bucket: key, requests: 0, totalTokens: 0, costCny: 0 })
+      if (!buckets.has(key)) {
+        buckets.set(key, {
+          bucket: key,
+          requests: 0,
+          totalTokens: 0,
+          costCny: 0,
+        })
+      }
     }
   }
 
-  const modelList = [...byModel.entries()]
-    .map(([model, value]) => ({ model, ...finishGroup(value), ...finishTiming(value) }))
+  const modelList = [
+    ...byModel.entries(),
+  ]
+    .map(([model, value]) => ({
+      model,
+      ...finishGroup(value),
+      ...finishTiming(value),
+    }))
     .sort((a, b) => (b.promptTokens + b.completionTokens) - (a.promptTokens + a.completionTokens))
 
-  const accountList = [...byAccount.values()]
+  const accountList = [
+    ...byAccount.values(),
+  ]
     .map(value => ({
       uid: value.uid,
       ...finishGroup(value),
@@ -286,15 +322,23 @@ export function summarizeGatewayRows(rows: GatewayUsageRowLike[], unit: 'hour' |
     creditSamples: summary.creditSamples,
     creditTokens: summary.creditTokens,
     creditsPer1MTokens: summary.creditsPer1MTokens,
-    avgTtftMs: total.ttftCount > 0 ? Math.floor(total.ttftMs / total.ttftCount) : 0,
-    tokensPerSec: total.generationMs > 0 ? total.completionTokens / (total.generationMs / 1000) : 0,
+    avgTtftMs: total.ttftCount > 0
+      ? Math.floor(total.ttftMs / total.ttftCount)
+      : 0,
+    tokensPerSec: total.generationMs > 0
+      ? total.completionTokens / (total.generationMs / 1000)
+      : 0,
     cacheHitPct: summary.cacheHitPct,
-    successPct: total.requests > 0 ? ((total.requests - total.failed) / total.requests) * 100 : 0,
+    successPct: total.requests > 0
+      ? ((total.requests - total.failed) / total.requests) * 100
+      : 0,
     costCny: summary.costCny,
     pricedTokens: summary.pricedTokens,
     pricedRequests: summary.pricedRequests,
     byModel: modelList,
-    byBucket: [...buckets.values()].sort((a, b) => a.bucket.localeCompare(b.bucket)),
+    byBucket: [
+      ...buckets.values(),
+    ].sort((a, b) => a.bucket.localeCompare(b.bucket)),
     bucketUnit: unit,
     byAccount: accountList,
   }
@@ -320,7 +364,12 @@ export function recentHourBuckets(
   const buckets = new Map<string, GatewayBucketUsage>()
   for (let ts = start; ts <= end; ts += HOUR_SECS) {
     const bucket = bucketKey(ts, 'hour')
-    buckets.set(bucket, { bucket, requests: 0, totalTokens: 0, costCny: 0 })
+    buckets.set(bucket, {
+      bucket,
+      requests: 0,
+      totalTokens: 0,
+      costCny: 0,
+    })
   }
 
   for (const row of rows) {
@@ -335,5 +384,7 @@ export function recentHourBuckets(
       cell.costCny = round2(cell.costCny + row.costCny)
   }
 
-  return [...buckets.values()]
+  return [
+    ...buckets.values(),
+  ]
 }

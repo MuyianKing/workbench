@@ -37,7 +37,11 @@ const folderOptions = [
 
 /** 分段选择器递回来的值收敛成三个逻辑名（组件那边是宽泛的联合类型，这里收一道） */
 function changeFolder(value: unknown): void {
-  mail.setTab(value === 'sent' ? 'sent' : value === 'contacts' ? 'contacts' : 'inbox')
+  mail.setTab(value === 'sent'
+    ? 'sent'
+    : value === 'contacts'
+      ? 'contacts'
+      : 'inbox')
 }
 
 // ---------- 通讯录那一签 ----------
@@ -121,9 +125,15 @@ function onItemClick(event: MouseEvent, item: MailListItem): void {
   if (at < 0)
     return
   if (event.shiftKey) {
-    const from = anchorKey.value == null ? at : items.findIndex(entry => entry.key === anchorKey.value)
-    const start = Math.min(from < 0 ? at : from, at)
-    const end = Math.max(from < 0 ? at : from, at)
+    const from = anchorKey.value == null
+      ? at
+      : items.findIndex(entry => entry.key === anchorKey.value)
+    const start = Math.min(from < 0
+      ? at
+      : from, at)
+    const end = Math.max(from < 0
+      ? at
+      : from, at)
     pickedKeys.value = items.slice(start, end + 1).map(entry => entry.key)
     picking.value = true
     return
@@ -151,7 +161,12 @@ function exitPicking(): void {
 watch(() => mail.tab, exitPicking)
 
 /** 此刻看得见的行：收件箱清单 + 展开着的推广段 —— 全选、删除与收起时的修剪都只认这些 */
-const visibleItems = computed(() => (mail.showBulk ? [...mail.list, ...mail.bulkList] : mail.list))
+const visibleItems = computed(() => (mail.showBulk
+  ? [
+      ...mail.list,
+      ...mail.bulkList,
+    ]
+  : mail.list))
 
 /** 全选（勾选条那颗三态框 / 清单里 Ctrl+A）：勾上此刻看得见的全部 —— 推广段收着时它里面的不算。
  *  平时按 Ctrl+A 也从这儿进多选态 */
@@ -223,7 +238,9 @@ const menu = ref<{
  * 存联系人存的就是它。找不到（头部没法解析）给空串。
  */
 function rowPartyAddress(item: MailListItem): string {
-  return (item.folder === 'sent' ? recipientAddress(item.to) : senderAddress(item.from)).toLowerCase()
+  return (item.folder === 'sent'
+    ? recipientAddress(item.to)
+    : senderAddress(item.from)).toLowerCase()
 }
 
 function openMenu(event: MouseEvent, item: MailListItem): void {
@@ -271,7 +288,9 @@ function onMenuAct(name: 'contact' | 'bulk' | 'toggle-seen' | 'multi-pick' | 'mu
     void confirmAction('服务器上的这封信也会被删掉，找不回来。', '删除这封邮件').then(async (confirmed) => {
       if (!confirmed)
         return
-      const result = await mail.deleteMails([{ folder: state.folder, account: state.account, uid: state.uid }])
+      const result = await mail.deleteMails([
+        { folder: state.folder, account: state.account, uid: state.uid },
+      ])
       if (!result.ok)
         notifyError(result.error ?? '删除失败')
     })

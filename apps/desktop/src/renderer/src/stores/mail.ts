@@ -113,7 +113,9 @@ export const useMailStore = defineStore('mail', () => {
 
   /** 现在在看哪个文件夹：清单、阅读栏、命令与缓存键都跟着它 */
   const folder = ref<MailFolder>('inbox')
-  const folderLabel = computed(() => (folder.value === 'sent' ? '已发送' : '收件箱'))
+  const folderLabel = computed(() => (folder.value === 'sent'
+    ? '已发送'
+    : '收件箱'))
 
   // ---------- 左栏这一签（两个邮件文件夹 + 通讯录） ----------
 
@@ -179,14 +181,18 @@ export const useMailStore = defineStore('mail', () => {
   const isSent = computed(() => folder.value === 'sent')
 
   const list = computed(() =>
-    isSent.value ? all.value : all.value.filter(item => !isBulkMail(item, bulkSenders.value)),
+    isSent.value
+      ? all.value
+      : all.value.filter(item => !isBulkMail(item, bulkSenders.value)),
   )
   /**
    * 识别成推广 / 广告的那部分：**不进**上面的收件箱清单 —— 收进清单底部分开的一段
    *  （showBulk 控制那段折不折），展开也不与正常邮件混排。发件箱里永远是空的。
    */
   const bulkList = computed(() =>
-    isSent.value ? [] : all.value.filter(item => isBulkMail(item, bulkSenders.value)),
+    isSent.value
+      ? []
+      : all.value.filter(item => isBulkMail(item, bulkSenders.value)),
   )
   const bulkCount = computed(() => bulkList.value.length)
 
@@ -242,7 +248,10 @@ export const useMailStore = defineStore('mail', () => {
     const mails = unreadMails.value[item.account] ?? []
     if (mails.some(mail => mail.uid === item.uid))
       return
-    setAccountUnread(item.account, [...mails, { uid: item.uid, subject: item.subject, from: item.from }])
+    setAccountUnread(item.account, [
+      ...mails,
+      { uid: item.uid, subject: item.subject, from: item.from },
+    ])
   }
 
   /** 一封在某个文件夹里的身份键 —— uid 只在单个文件夹里唯一，三个字段缺一不可 */
@@ -395,7 +404,9 @@ export const useMailStore = defineStore('mail', () => {
       }
     }
     catch (error) {
-      bodyError.value = error instanceof Error ? error.message : '邮件解析失败'
+      bodyError.value = error instanceof Error
+        ? error.message
+        : '邮件解析失败'
     }
     bodyLoading.value = false
   }
@@ -448,7 +459,10 @@ export const useMailStore = defineStore('mail', () => {
     if (pending.length === 0)
       return ok(null)
     const keys = pending.map(keyOf)
-    deletingKeys.value = [...deletingKeys.value, ...keys]
+    deletingKeys.value = [
+      ...deletingKeys.value,
+      ...keys,
+    ]
 
     const groups = new Map<string, { folder: MailFolder, account: string, uids: number[] }>()
     for (const item of pending) {
@@ -460,7 +474,9 @@ export const useMailStore = defineStore('mail', () => {
     const failures: string[] = []
     const done = new Set<string>()
     await Promise.all(
-      [...groups.values()].map(async (group) => {
+      [
+        ...groups.values(),
+      ].map(async (group) => {
         const config = accountOf(group.account)
         if (!config) {
           failures.push(`「${group.account}」的账户配置不在了，删不了`)
@@ -489,7 +505,9 @@ export const useMailStore = defineStore('mail', () => {
         activeKey.value = null
       }
     }
-    return failures.length ? fail(failures.join('；')) : ok(null)
+    return failures.length
+      ? fail(failures.join('；'))
+      : ok(null)
   }
 
   /**
@@ -504,7 +522,9 @@ export const useMailStore = defineStore('mail', () => {
     const address = senderAddress(item.from).toLowerCase()
     if (!address || bulkSenders.value.includes(address))
       return
-    const updated = await settings.updateSettings({ mailBulkSenders: [...bulkSenders.value, address] })
+    const updated = await settings.updateSettings({
+      mailBulkSenders: [...bulkSenders.value, address],
+    })
     if (!updated)
       notifyError('标记失败')
   }
@@ -546,10 +566,21 @@ export const useMailStore = defineStore('mail', () => {
    * 名字取信里的展示名；信里没写名字（展示出来就是个地址）就只存地址，别把地址抄成名字。
    */
   function partyOf(item: MailListItem): MailContact {
-    const raw = item.folder === 'sent' ? item.to : item.from
-    const address = (item.folder === 'sent' ? recipientAddress(raw) : senderAddress(raw)).toLowerCase()
-    const shown = (item.folder === 'sent' ? recipientDisplay(raw) : displaySender(raw)).trim()
-    return { name: shown.toLowerCase() === address ? '' : shown, address }
+    const raw = item.folder === 'sent'
+      ? item.to
+      : item.from
+    const address = (item.folder === 'sent'
+      ? recipientAddress(raw)
+      : senderAddress(raw)).toLowerCase()
+    const shown = (item.folder === 'sent'
+      ? recipientDisplay(raw)
+      : displaySender(raw)).trim()
+    return {
+      name: shown.toLowerCase() === address
+        ? ''
+        : shown,
+      address,
+    }
   }
 
   /**
@@ -563,7 +594,9 @@ export const useMailStore = defineStore('mail', () => {
       return fail('先填一个像样的邮箱地址')
     const contact = await stampContact(clean)
     const next = contactRecords.value.some(entry => entry.address === contact.address)
-      ? contactRecords.value.map(entry => (entry.address === contact.address ? contact : entry))
+      ? contactRecords.value.map(entry => (entry.address === contact.address
+          ? contact
+          : entry))
       : [...contactRecords.value, contact]
     const updated = await settings.updateSettings({ mailContacts: next })
     if (!updated)
@@ -583,7 +616,9 @@ export const useMailStore = defineStore('mail', () => {
       return ok(null)
     const tombstone = await stampContact(existing, true)
     const next = contactRecords.value.some(entry => entry.address === wanted)
-      ? contactRecords.value.map(entry => (entry.address === wanted ? tombstone : entry))
+      ? contactRecords.value.map(entry => (entry.address === wanted
+          ? tombstone
+          : entry))
       : [...contactRecords.value, tombstone]
     const updated = await settings.updateSettings({ mailContacts: next })
     if (!updated)
@@ -682,7 +717,9 @@ export const useMailStore = defineStore('mail', () => {
       return result
     }
     catch (error) {
-      return fail(error instanceof Error ? error.message : '报文构建失败')
+      return fail(error instanceof Error
+        ? error.message
+        : '报文构建失败')
     }
     finally {
       sending.value = false

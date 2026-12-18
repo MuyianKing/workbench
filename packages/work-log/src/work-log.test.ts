@@ -28,7 +28,9 @@ function entry(
     status,
     createdAt,
     updatedAt: createdAt,
-    ...(projectId ? { projectId } : {}),
+    ...(projectId
+      ? { projectId }
+      : {}),
   }
 }
 
@@ -39,7 +41,11 @@ describe('parseWorkLog', () => {
   })
 
   it('内容为空的条目丢掉，必填项不会落成空记录', () => {
-    const file = parseWorkLog({ entries: [{ date: '2026-09-15', content: '   ' }] }, uuid, NOW)
+    const file = parseWorkLog({
+      entries: [
+        { date: '2026-09-15', content: '   ' },
+      ],
+    }, uuid, NOW)
     expect(file.entries).toEqual([])
   })
 
@@ -63,12 +69,20 @@ describe('parseWorkLog', () => {
 
   it('日期写坏时回落到创建时间那一天，而不是丢掉整条', () => {
     const createdAt = new Date(2026, 8, 10, 9, 0).getTime()
-    const file = parseWorkLog({ entries: [{ content: '甲', createdAt, date: '昨天' }] }, uuid, NOW)
+    const file = parseWorkLog({
+      entries: [
+        { content: '甲', createdAt, date: '昨天' },
+      ],
+    }, uuid, NOW)
     expect(file.entries[0].date).toBe('2026-09-10')
   })
 
   it('时间戳缺失时按当前时间收敛，必填字段补全', () => {
-    const file = parseWorkLog({ entries: [{ date: '2026-09-15', content: ' 甲 ' }] }, uuid, NOW)
+    const file = parseWorkLog({
+      entries: [
+        { date: '2026-09-15', content: ' 甲 ' },
+      ],
+    }, uuid, NOW)
     expect(file.entries[0]).toMatchObject({
       content: '甲',
       createdAt: NOW,
@@ -79,7 +93,11 @@ describe('parseWorkLog', () => {
 
   it('项目 id 为空串时不留下这个字段', () => {
     const file = parseWorkLog(
-      { entries: [{ date: '2026-09-15', content: '甲', projectId: '  ' }] },
+      {
+        entries: [
+          { date: '2026-09-15', content: '甲', projectId: '  ' },
+        ],
+      },
       uuid,
       NOW,
     )
@@ -87,7 +105,12 @@ describe('parseWorkLog', () => {
   })
 
   it('v1 老文件照常读：补上空墓碑，版本升到 2', () => {
-    const file = parseWorkLog({ version: 1, entries: [{ id: 'a', date: '2026-09-15', content: '甲' }] }, uuid, NOW)
+    const file = parseWorkLog({
+      version: 1,
+      entries: [
+        { id: 'a', date: '2026-09-15', content: '甲' },
+      ],
+    }, uuid, NOW)
     expect(file.version).toBe(2)
     expect(file.tombstones).toEqual([])
     expect(file.entries.map(item => item.id)).toEqual(['a'])
@@ -95,15 +118,35 @@ describe('parseWorkLog', () => {
 
   it('同 id 的条目与墓碑只留新的那份', () => {
     const deleted = parseWorkLog({
-      entries: [{ id: 'x', date: '2026-09-15', content: '甲', createdAt: NOW - 100, updatedAt: NOW - 100 }],
-      tombstones: [{ id: 'x', updatedAt: NOW, by: 'dev-a' }],
+      entries: [
+        {
+          id: 'x',
+          date: '2026-09-15',
+          content: '甲',
+          createdAt: NOW - 100,
+          updatedAt: NOW - 100,
+        },
+      ],
+      tombstones: [
+        { id: 'x', updatedAt: NOW, by: 'dev-a' },
+      ],
     }, uuid, NOW)
     expect(deleted.entries).toEqual([])
     expect(deleted.tombstones.map(item => item.id)).toEqual(['x'])
 
     const editedAfter = parseWorkLog({
-      entries: [{ id: 'x', date: '2026-09-15', content: '甲', createdAt: NOW - 100, updatedAt: NOW }],
-      tombstones: [{ id: 'x', updatedAt: NOW - 50, by: 'dev-a' }],
+      entries: [
+        {
+          id: 'x',
+          date: '2026-09-15',
+          content: '甲',
+          createdAt: NOW - 100,
+          updatedAt: NOW,
+        },
+      ],
+      tombstones: [
+        { id: 'x', updatedAt: NOW - 50, by: 'dev-a' },
+      ],
     }, uuid, NOW)
     expect(editedAfter.entries.map(item => item.id)).toEqual(['x'])
     expect(editedAfter.tombstones).toEqual([])
@@ -378,14 +421,25 @@ describe('createWorkLogEntry', () => {
 
   it('写入设备 id 与项目名（有项目时才带名字）', () => {
     const created = createWorkLogEntry(
-      { date: '2026-09-15', content: '甲', projectId: 'p1', projectName: ' 项目甲 ', by: 'dev-a' },
+      {
+        date: '2026-09-15',
+        content: '甲',
+        projectId: 'p1',
+        projectName: ' 项目甲 ',
+        by: 'dev-a',
+      },
       uuid,
       NOW,
     )
     expect(created).toMatchObject({ projectId: 'p1', projectName: '项目甲', by: 'dev-a' })
 
     const withoutProject = createWorkLogEntry(
-      { date: '2026-09-15', content: '甲', projectName: '项目甲', by: 'dev-a' },
+      {
+        date: '2026-09-15',
+        content: '甲',
+        projectName: '项目甲',
+        by: 'dev-a',
+      },
       uuid,
       NOW,
     )
@@ -406,7 +460,11 @@ describe('状态', () => {
   })
 
   it('老数据文件里没有这个字段时，读出来是「已完成」', () => {
-    const file = parseWorkLog({ entries: [{ date: '2026-09-15', content: '甲' }] }, uuid, NOW)
+    const file = parseWorkLog({
+      entries: [
+        { date: '2026-09-15', content: '甲' },
+      ],
+    }, uuid, NOW)
     expect(file.entries[0].status).toBe('done')
   })
 
@@ -452,7 +510,12 @@ describe('patchWorkLogEntry', () => {
   })
 
   it('项目名跟着项目一起改：换项目给名字、清项目连名字一起清', () => {
-    const withProject = { ...base, projectId: 'p1', projectName: '项目甲', by: 'dev-a' }
+    const withProject = {
+      ...base,
+      projectId: 'p1',
+      projectName: '项目甲',
+      by: 'dev-a',
+    }
 
     expect(patchWorkLogEntry(withProject, { projectId: 'p2', projectName: '项目乙' }, NOW))
       .toMatchObject({ projectId: 'p2', projectName: '项目乙', by: 'dev-a' })
@@ -474,21 +537,40 @@ describe('patchWorkLogEntry', () => {
 describe('workLogSource', () => {
   it('合法来源落盘保留：哈希转小写、去重、非哈希丢掉', () => {
     const file = parseWorkLog({
-      entries: [{
-        date: '2026-09-15',
-        content: '从提交生成',
-        source: { kind: 'git', commits: ['AAA1111', 'aaa1111', 'nope', 7] },
-      }],
+      entries: [
+        {
+          date: '2026-09-15',
+          content: '从提交生成',
+          source: {
+            kind: 'git',
+            commits: ['AAA1111', 'aaa1111', 'nope', 7],
+          },
+        },
+      ],
     }, uuid, NOW)
 
-    expect(file.entries[0].source).toEqual({ kind: 'git', commits: ['aaa1111'] })
+    expect(file.entries[0].source).toEqual({
+      kind: 'git',
+      commits: ['aaa1111'],
+    })
   })
 
   it('认不出的来源整块丢掉，不影响这条记录', () => {
     const file = parseWorkLog({
       entries: [
-        { date: '2026-09-15', content: '甲', source: { kind: 'svn', commits: ['aaa1111'] } },
-        { date: '2026-09-15', content: '乙', source: { kind: 'git', commits: [] } },
+        {
+          date: '2026-09-15',
+          content: '甲',
+          source: {
+            kind: 'svn',
+            commits: ['aaa1111'],
+          },
+        },
+        {
+          date: '2026-09-15',
+          content: '乙',
+          source: { kind: 'git', commits: [] },
+        },
       ],
     }, uuid, NOW)
 
@@ -499,11 +581,17 @@ describe('workLogSource', () => {
   it('手工编辑（patch）保留来源，去重仍然认得这些提交', () => {
     const base: WorkLogEntry = {
       ...entry('2026-09-15', NOW - 1000, '- 上午'),
-      source: { kind: 'git', commits: ['aaa1111'] },
+      source: {
+        kind: 'git',
+        commits: ['aaa1111'],
+      },
     }
 
     expect(patchWorkLogEntry(base, { content: '- 上午\n\n- 下午' }, NOW).source)
-      .toEqual({ kind: 'git', commits: ['aaa1111'] })
+      .toEqual({
+        kind: 'git',
+        commits: ['aaa1111'],
+      })
   })
 })
 

@@ -87,7 +87,9 @@ const locationText = computed(() =>
  * 选中项的节点：空态提示拿它分辨「它是文件夹」与「它是视频但没在播」——
  * 不能见 activeRel 非空就说是文件夹（画中画上点「停止」后回来，选中项还是那个视频）。
  */
-const activeNode = computed(() => (store.activeRel ? findVideoNode(store.nodes, store.activeRel) : null))
+const activeNode = computed(() => (store.activeRel
+  ? findVideoNode(store.nodes, store.activeRel)
+  : null))
 
 // ---------- 播放器画布的传送宿主 ----------
 

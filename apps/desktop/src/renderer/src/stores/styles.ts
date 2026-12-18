@@ -111,7 +111,9 @@ export const useStylesStore = defineStore('styles', () => {
       loaded.value = true
     }
     catch (error) {
-      loadError.value = error instanceof Error && error.message !== 'empty' ? error.message : ''
+      loadError.value = error instanceof Error && error.message !== 'empty'
+        ? error.message
+        : ''
     }
     finally {
       loading.value = false

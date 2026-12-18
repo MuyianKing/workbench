@@ -128,7 +128,14 @@ export function emptyAiNewsCache(): AiNewsCache {
 }
 
 export function emptySourceState(): AiNewsSourceState {
-  return { updatedAt: 0, etag: '', nextFetchAt: 0, failCount: 0, lastError: '', items: [] }
+  return {
+    updatedAt: 0,
+    etag: '',
+    nextFetchAt: 0,
+    failCount: 0,
+    lastError: '',
+    items: [],
+  }
 }
 
 // ---------- 解析：RSS / Atom / JSON ----------
@@ -184,7 +191,9 @@ export function parseHfDailyPapers(body: string): AiNewsItem[] {
     if (!title)
       continue
 
-    const link = id ? `https://huggingface.co/papers/${id}` : text(outer.url)
+    const link = id
+      ? `https://huggingface.co/papers/${id}`
+      : text(outer.url)
     const published = text(outer.publishedAt) || text(paper.publishedAt)
     const summary = text(outer.summary) || text(paper.summary)
 
@@ -192,7 +201,9 @@ export function parseHfDailyPapers(body: string): AiNewsItem[] {
       guid: link || title,
       title: title.slice(0, 200),
       link: link.slice(0, 1000),
-      pubDate: Number.isFinite(Date.parse(published)) ? Date.parse(published) : 0,
+      pubDate: Number.isFinite(Date.parse(published))
+        ? Date.parse(published)
+        : 0,
       summary: stripHtml(summary).slice(0, 500),
       // 源名留空：由适配层统一盖上源清单里的名字（这样改名不用重刷数据）
       source: '',
@@ -348,11 +359,15 @@ function cleanText(text: string): string {
 /** 认不出的时间一律给 0（排序时沉底），不编一个「现在」出来 */
 function parseDate(text: string): number {
   const value = Date.parse(text)
-  return Number.isFinite(value) ? value : 0
+  return Number.isFinite(value)
+    ? value
+    : 0
 }
 
 function text(value: unknown): string {
-  return typeof value === 'string' ? value : ''
+  return typeof value === 'string'
+    ? value
+    : ''
 }
 
 // ---------- 站内阅读：正文提取 ----------
@@ -466,7 +481,9 @@ function sliceContainer(html: string, marker: RegExp): string | null {
   let depth = 1
   let step: RegExpExecArray | null
   while ((step = walker.exec(html)) !== null) {
-    depth += step[0].startsWith('</') ? -1 : 1
+    depth += step[0].startsWith('</')
+      ? -1
+      : 1
     if (depth === 0)
       return html.slice(openEnd + 1, step.index)
   }
@@ -480,7 +497,9 @@ function collectBlocks(html: string): string[] {
   let match: RegExpExecArray | null
   while ((match = pattern.exec(html)) !== null) {
     const text = cleanText(match[2])
-    const min = match[1].toLowerCase() === 'p' ? ARTICLE_MIN_PARAGRAPH : ARTICLE_MIN_HEADING
+    const min = match[1].toLowerCase() === 'p'
+      ? ARTICLE_MIN_PARAGRAPH
+      : ARTICLE_MIN_HEADING
     if (text.length >= min)
       blocks.push(text)
   }
@@ -522,17 +541,23 @@ function cutTail(html: string): string {
     if (index !== -1 && (cut === -1 || index < cut))
       cut = index
   }
-  return cut > 0 ? html.slice(0, cut) : html
+  return cut > 0
+    ? html.slice(0, cut)
+    : html
 }
 
 // ---------- 缓存收敛 ----------
 
 function finiteNumber(value: unknown, fallback: number): number {
-  return typeof value === 'number' && Number.isFinite(value) ? value : fallback
+  return typeof value === 'number' && Number.isFinite(value)
+    ? value
+    : fallback
 }
 
 function cleanString(value: unknown, fallback: string): string {
-  return typeof value === 'string' ? value : fallback
+  return typeof value === 'string'
+    ? value
+    : fallback
 }
 
 function sanitizeItem(value: unknown): AiNewsItem {

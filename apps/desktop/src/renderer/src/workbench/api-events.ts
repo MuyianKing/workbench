@@ -136,7 +136,12 @@ export const eventsApi = {
   asrToggle: () => guard(invoke<null>('asr_toggle'), '触发语音识别失败'),
   // 指示窗轮询用：invoke 请求-响应必达，不走事件 / eval（真机上两者都不可靠，踩过）
   asrLevel: () => invoke<number>('asr_level').catch(() => 0),
-  asrIndicatorState: () => invoke<AsrIndicatorSnapshot>('asr_indicator_state').catch(() => ({ level: 0, text: '', mode: 0, copied: false })),
+  asrIndicatorState: () => invoke<AsrIndicatorSnapshot>('asr_indicator_state').catch(() => ({
+    level: 0,
+    text: '',
+    mode: 0,
+    copied: false,
+  })),
   onAsrText: (fn: (payload: { voiceId: string, text: string }) => void) => listen<{ voiceId: string, text: string }>('asr:text', fn),
   onAsrState: (fn: (payload: { recording: boolean }) => void) => listen<{ recording: boolean }>('asr:state', fn),
   onAsrDone: (fn: (payload: { text: string }) => void) => listen<{ text: string }>('asr:done', fn),

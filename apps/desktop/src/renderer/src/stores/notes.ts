@@ -119,7 +119,9 @@ export const useNotesStore = defineStore('notes', () => {
   )
   /** 选中项从最外层到自身的链；界面拿它写「它在哪一层」与面包屑 */
   const activeChain = computed(() =>
-    activeRel.value ? noteChain(nodes.value, activeRel.value) : [],
+    activeRel.value
+      ? noteChain(nodes.value, activeRel.value)
+      : [],
   )
 
   function reset(): void {
@@ -160,7 +162,9 @@ export const useNotesStore = defineStore('notes', () => {
       return
 
     repoState.value
-      = result.ok && result.data ? result.data : { isRepo: false, origin: '', branch: '' }
+      = result.ok && result.data
+        ? result.data
+        : { isRepo: false, origin: '', branch: '' }
   }
 
   /**
@@ -259,7 +263,10 @@ export const useNotesStore = defineStore('notes', () => {
 
   // 设置里的笔记文件夹一改就重新扫（首次选的目录、换一个目录、清空都走这里）；
   // 技能库目录也盯着 —— 它变了，树里该藏的那一层就变了
-  watch([root, () => settings.settings.skillDir], () => {
+  watch([
+    root,
+    () => settings.settings.skillDir,
+  ], () => {
     if (!started)
       return
     ready = false
@@ -353,7 +360,9 @@ export const useNotesStore = defineStore('notes', () => {
     // 带上「这份正文基于哪个版本」：别处刚改过的那一篇不能被这一笔盖掉（见 notes.rs 的 write）
     const expected = mtimeByRel.get(rel)
     const result = await window.workbench.writeNote(root.value, rel, content, expected)
-    saveError.value = result.ok ? '' : (result.error ?? '保存笔记失败')
+    saveError.value = result.ok
+      ? ''
+      : (result.error ?? '保存笔记失败')
     if (!result.ok || typeof result.data !== 'number')
       return
 
@@ -520,7 +529,9 @@ export const useNotesStore = defineStore('notes', () => {
     if (!current)
       return null
     const result = await window.workbench.readNote(root.value, current.rel)
-    return result.ok && result.data ? result.data : null
+    return result.ok && result.data
+      ? result.data
+      : null
   }
 
   /**
@@ -551,7 +562,9 @@ export const useNotesStore = defineStore('notes', () => {
     if (current !== from && !current.startsWith(`${from}/`))
       return
 
-    const next = to ? `${to}${current.slice(from.length)}` : ''
+    const next = to
+      ? `${to}${current.slice(from.length)}`
+      : ''
     // 路径改了，写盘基准跟着搬：改名 / 移动不动文件内容，mtime 还是那一份
     const base = mtimeByRel.get(current)
     if (base !== undefined) {
@@ -584,7 +597,9 @@ export const useNotesStore = defineStore('notes', () => {
    */
   async function create(input: NoteCreateInput): Promise<NoteNode | null> {
     const parent = input.parentRel ?? ''
-    const siblings = parent ? (findNoteNode(nodes.value, parent)?.children ?? []) : nodes.value
+    const siblings = parent
+      ? (findNoteNode(nodes.value, parent)?.children ?? [])
+      : nodes.value
     const name = uniqueNoteName(siblings, input.name)
 
     const result = await window.workbench.createNote(root.value, { ...input, name })

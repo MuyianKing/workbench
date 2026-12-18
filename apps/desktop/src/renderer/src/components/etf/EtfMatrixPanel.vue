@@ -35,7 +35,12 @@ const rows = computed<MatrixRow[]>(() => {
     count: `${category.count} 只`,
     cells: Object.fromEntries(columnDates.value.map((date) => {
       const day = byDate.get(date)
-      return [date, day ? day.byCategory[category.category] ?? 0 : 0]
+      return [
+        date,
+        day
+          ? day.byCategory[category.category] ?? 0
+          : 0,
+      ]
     })),
     total: false,
   }))
@@ -44,7 +49,10 @@ const rows = computed<MatrixRow[]>(() => {
     count: '',
     cells: Object.fromEntries(columnDates.value.map((date) => {
       const day = byDate.get(date)
-      return [date, day ? day.total : 0]
+      return [
+        date,
+        day ? day.total : 0,
+      ]
     })),
     total: true,
   }
@@ -52,11 +60,17 @@ const rows = computed<MatrixRow[]>(() => {
 })
 
 function flowClass(value: number): string {
-  return value > 0 ? 'is-in' : value < 0 ? 'is-out' : 'is-flat'
+  return value > 0
+    ? 'is-in'
+    : value < 0
+      ? 'is-out'
+      : 'is-flat'
 }
 
 function cell(value: number): string {
-  return value === 0 ? '0' : formatYi(value, true)
+  return value === 0
+    ? '0'
+    : formatYi(value, true)
 }
 
 /** 合计行加重一点（el-table 的行类名回调） */

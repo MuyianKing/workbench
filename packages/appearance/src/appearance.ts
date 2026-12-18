@@ -139,7 +139,10 @@ function sanitizeTopBarStyle(value: unknown): TopBarStyle {
  */
 export function sanitizeAppearanceSettings(raw: unknown): AppearanceSettings {
   // 默认值先铺一层（DEFAULT_APPEARANCE 就是唯一口径），再让入参盖上去
-  const value = { ...DEFAULT_APPEARANCE, ...pickAppearance(raw) }
+  const value = {
+    ...DEFAULT_APPEARANCE,
+    ...pickAppearance(raw),
+  }
   return {
     appName: sanitizeAppName(value.appName),
     theme: sanitizeThemeSource(value.theme),

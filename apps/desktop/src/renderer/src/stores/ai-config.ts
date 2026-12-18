@@ -103,8 +103,11 @@ export function useAiConfig(options: {
 
   async function setThinking(level: string): Promise<boolean> {
     const session = activeSession.value
-    if (!session)
-      return updateSettings({ aiThinking: sanitizeAiThinking(level) })
+    if (!session) {
+      return updateSettings({
+        aiThinking: sanitizeAiThinking(level),
+      })
+    }
     return persistSessionConfig(session, {
       provider: providerName.value,
       model: runModel.value,
@@ -116,8 +119,11 @@ export function useAiConfig(options: {
   /** 页面上那一栏挑了什么：与模型 / 档位同一条口径（有会话记会话，起始屏记设置默认） */
   async function setPermission(id: string): Promise<boolean> {
     const session = activeSession.value
-    if (!session)
-      return updateSettings({ aiPermission: sanitizeAiPermission(id) })
+    if (!session) {
+      return updateSettings({
+        aiPermission: sanitizeAiPermission(id),
+      })
+    }
     return persistSessionConfig(session, {
       provider: providerName.value,
       model: runModel.value,
@@ -135,9 +141,16 @@ export function useAiConfig(options: {
     patch: Partial<Pick<AiSession, 'provider' | 'model' | 'thinking' | 'permission'>>,
   ): Promise<boolean> {
     const next = sessions.value.map(item =>
-      item.id === session.id ? { ...item, ...patch } : item,
+      item.id === session.id
+        ? {
+            ...item,
+            ...patch,
+          }
+        : item,
     )
-    return updateSettings({ aiSessions: sanitizeAiSessions(next) })
+    return updateSettings({
+      aiSessions: sanitizeAiSessions(next),
+    })
   }
 
   return {

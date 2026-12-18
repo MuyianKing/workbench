@@ -178,7 +178,9 @@ async function save(): Promise<void> {
     }
   }
   const next = editing.value
-    ? accounts.value.map(account => (account.address === editing.value ? draft : account))
+    ? accounts.value.map(account => (account.address === editing.value
+        ? draft
+        : account))
     : [...accounts.value, draft]
   const updated = await settings.updateSettings({ mailAccounts: next })
   if (!updated) {
@@ -210,7 +212,11 @@ const ready = computed(() => mailAccountReady(draftOf()))
 
 /** 「新邮件检查」的候选周期（分钟）：0 = 关闭。下限与 @workbench/mail 的 MAIL_POLL_MIN 同源 */
 const POLL_CHOICES = [0, 1, 5, 10, 15, 30, 60]
-const pollLabel = (minutes: number): string => (minutes === 0 ? '关闭' : `每 ${minutes} 分钟`)
+function pollLabel(minutes: number): string {
+  return minutes === 0
+    ? '关闭'
+    : `每 ${minutes} 分钟`
+}
 
 /** 后台检查周期：全局一项，改了立即落盘（store 的 startWatch 盯着它重登监视配置） */
 const pollMinutes = computed<number>({

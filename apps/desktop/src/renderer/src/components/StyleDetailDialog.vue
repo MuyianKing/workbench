@@ -47,7 +47,10 @@ const viewOptions = [
   { label: '预览', value: 'preview' as const },
   { label: '规格', value: 'spec' as const },
 ]
-watch([open, () => props.design], () => {
+watch([
+  open,
+  () => props.design,
+], () => {
   view.value = 'preview'
 })
 
@@ -56,7 +59,9 @@ const applyOpen = ref(false)
 
 const title = computed(() => props.design?.title ?? '')
 const badge = computed(() =>
-  props.design ? `${props.design.category} · ${THEME_LABELS[props.design.theme]} · ${designStyleFamily(props.design)}` : '',
+  props.design
+    ? `${props.design.category} · ${THEME_LABELS[props.design.theme]} · ${designStyleFamily(props.design)}`
+    : '',
 )
 
 /** 把空值剔掉，避免往 :style 上一堆空串 */
@@ -88,7 +93,12 @@ const colorSections = computed(() => {
       continue
     const group = colorGroup(key)
     const list = buckets.get(group) ?? []
-    list.push({ key, value, label: colorLabel(style, key), ink: inkOn(value) })
+    list.push({
+      key,
+      value,
+      label: colorLabel(style, key),
+      ink: inkOn(value),
+    })
     buckets.set(group, list)
   }
   return COLOR_GROUPS.filter(group => buckets.has(group)).map(group => ({
@@ -110,7 +120,12 @@ interface TypeRow {
 /** 字号上限 44px：再大就把每一行撑成一张屏，弹窗里看不出层次（收敛规则见 packages/appearance/src/design-demo.ts） */
 function typeRow(style: DesignStyle, key: string, token: DesignTypeToken): TypeRow {
   const size = clampFontSize(token.fontSize, 44)
-  const parts = [token.fontSize, token.fontWeight ? `字重 ${token.fontWeight}` : '']
+  const parts = [
+    token.fontSize,
+    token.fontWeight
+      ? `字重 ${token.fontWeight}`
+      : '',
+  ]
   if (token.lineHeight)
     parts.push(`行高 ${token.lineHeight}`)
   if (token.letterSpacing)

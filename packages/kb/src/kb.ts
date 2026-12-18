@@ -208,7 +208,9 @@ function parseTagList(value: string): string[] {
       .filter(Boolean)
   }
   const single = unquoteScalar(value)
-  return single ? [single] : []
+  return single
+    ? [single]
+    : []
 }
 
 /** 去掉一层成对的引号（YAML 单引号 / 双引号） */
@@ -338,7 +340,12 @@ export function parseKbManifest(text: string): KbManifestEntry[] | null {
       continue
     seen.add(key)
     const created = (item as { created?: unknown }).created
-    out.push({ name, created: typeof created === 'string' ? created : '' })
+    out.push({
+      name,
+      created: typeof created === 'string'
+        ? created
+        : '',
+    })
   }
   return out
 }
@@ -355,7 +362,12 @@ export function serializeKbManifest(entries: KbManifestEntry[]): string {
     if (seen.has(key))
       continue
     seen.add(key)
-    kbs.push({ name, created: typeof entry.created === 'string' ? entry.created : '' })
+    kbs.push({
+      name,
+      created: typeof entry.created === 'string'
+        ? entry.created
+        : '',
+    })
   }
   return `${JSON.stringify({ version: 1, kbs }, null, 2)}\n`
 }
@@ -482,7 +494,9 @@ function kbNameDistance(a: string, b: string): number {
   for (let i = 1; i <= left.length; i += 1) {
     const current = [i]
     for (let j = 1; j <= right.length; j += 1) {
-      const cost = left[i - 1] === right[j - 1] ? 0 : 1
+      const cost = left[i - 1] === right[j - 1]
+        ? 0
+        : 1
       current[j] = Math.min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + cost)
     }
     previous = current
@@ -566,7 +580,10 @@ export function kbSourceRef(value: string): KbSourceRef | null {
   const cut = inner.indexOf('/')
   if (cut <= 0 || cut === inner.length - 1)
     return null
-  return { name: inner.slice(0, cut), inner: inner.slice(cut + 1) }
+  return {
+    name: inner.slice(0, cut),
+    inner: inner.slice(cut + 1),
+  }
 }
 
 /**
@@ -576,7 +593,9 @@ export function kbSourceRef(value: string): KbSourceRef | null {
 export function kbRawSourceNameOf(rel: string): string {
   const inner = rawInnerOf(normalizeKbSource(rel))
   const cut = inner.indexOf('/')
-  return cut > 0 ? inner.slice(0, cut) : ''
+  return cut > 0
+    ? inner.slice(0, cut)
+    : ''
 }
 
 /** 配对键：知识库名精确 + 内层路径按 Windows 口径小写 */
@@ -591,7 +610,9 @@ function sourceFileKey(name: string, inner: string): string {
  */
 export function kbSourceLinkKey(value: string): string {
   const ref = kbSourceRef(value)
-  return ref ? sourceFileKey(ref.name, ref.inner) : ''
+  return ref
+    ? sourceFileKey(ref.name, ref.inner)
+    : ''
 }
 
 // ---------- 扫描结果与列表行 ----------
@@ -649,7 +670,10 @@ export function kbLibraryRows(
     deleted: 0,
   }))
 
-  const byName = new Map(rows.map(row => [row.name.toLowerCase(), row]))
+  const byName = new Map(rows.map(row => [
+    row.name.toLowerCase(),
+    row,
+  ]))
   for (const item of items) {
     const row = byName.get(kbRawSourceNameOf(item.rel).toLowerCase())
     if (!row)
@@ -722,7 +746,9 @@ export function kbDanglingGroups(
     groups.set(rel, group)
   }
 
-  return [...groups.values()].sort((a, b) => collator.compare(a.rel, b.rel))
+  return [
+    ...groups.values(),
+  ].sort((a, b) => collator.compare(a.rel, b.rel))
 }
 
 // ---------- 知识库树 ----------
@@ -751,7 +777,12 @@ export interface KbRawTreeNode {
  * raw 里有文件但清单没登记的也摆不出来（列表数据来自清单，见模块注释）。空清单回空树。
  */
 export function kbRawTree(items: KbRawItem[], libraries: KbLibraryRow[] = []): KbRawTreeNode[] {
-  const root: KbRawTreeNode = { id: '', name: '', kind: 'folder', children: [] }
+  const root: KbRawTreeNode = {
+    id: '',
+    name: '',
+    kind: 'folder',
+    children: [],
+  }
 
   for (const library of libraries) {
     root.children.push({
@@ -777,7 +808,9 @@ export function kbRawTree(items: KbRawItem[], libraries: KbLibraryRow[] = []): K
       let folder = parent.children.find(node => node.kind === 'folder' && node.name === segment)
       if (!folder) {
         folder = {
-          id: parent.id ? `${parent.id}/${segment}` : segment,
+          id: parent.id
+            ? `${parent.id}/${segment}`
+            : segment,
           name: segment,
           kind: 'folder',
           children: [],
@@ -786,7 +819,13 @@ export function kbRawTree(items: KbRawItem[], libraries: KbLibraryRow[] = []): K
       }
       parent = folder
     }
-    parent.children.push({ id: item.rel, name: item.name, kind: 'file', children: [], item })
+    parent.children.push({
+      id: item.rel,
+      name: item.name,
+      kind: 'file',
+      children: [],
+      item,
+    })
   }
 
   sortKbTree(root.children)
@@ -805,7 +844,11 @@ interface KbTreeBranch {
 function sortKbTree(nodes: KbTreeBranch[]): void {
   nodes.sort(
     (a, b) =>
-      (a.kind === 'folder' ? 0 : 1) - (b.kind === 'folder' ? 0 : 1) || collator.compare(a.name, b.name),
+      (a.kind === 'folder'
+        ? 0
+        : 1) - (b.kind === 'folder'
+        ? 0
+        : 1) || collator.compare(a.name, b.name),
   )
   for (const node of nodes) {
     if (node.children.length)
@@ -819,7 +862,18 @@ function sortKbTree(nodes: KbTreeBranch[]): void {
 export type KbRawViewKind = 'markdown' | 'text' | 'external'
 
 /** 应用里能就地按纯文本预览的后缀（markdown 单独算一类，不在这里） */
-const KB_RAW_TEXT_EXTS = new Set(['txt', 'json', 'csv', 'log', 'xml', 'html', 'htm', 'yaml', 'yml', 'toml'])
+const KB_RAW_TEXT_EXTS = new Set([
+  'txt',
+  'json',
+  'csv',
+  'log',
+  'xml',
+  'html',
+  'htm',
+  'yaml',
+  'yml',
+  'toml',
+])
 
 /**
  * 按文件名给原始数据挑看法：md / markdown 渲染成正文，认得出的文本后缀按纯文本预览，
@@ -828,7 +882,9 @@ const KB_RAW_TEXT_EXTS = new Set(['txt', 'json', 'csv', 'log', 'xml', 'html', 'h
  */
 export function kbRawViewKind(name: string): KbRawViewKind {
   const dot = name.lastIndexOf('.')
-  const ext = dot > 0 ? name.slice(dot + 1).toLowerCase() : ''
+  const ext = dot > 0
+    ? name.slice(dot + 1).toLowerCase()
+    : ''
   if (ext === 'md' || ext === 'markdown')
     return 'markdown'
   if (KB_RAW_TEXT_EXTS.has(ext))
@@ -859,7 +915,9 @@ export function kbRawDisplayPath(rel: string): string {
 /** 后缀：小写、不带点；没有后缀（含 `.gitignore` 这种点开头的名字）是空串 */
 function extOf(name: string): string {
   const dot = name.lastIndexOf('.')
-  return dot > 0 ? name.slice(dot + 1).toLowerCase() : ''
+  return dot > 0
+    ? name.slice(dot + 1).toLowerCase()
+    : ''
 }
 
 // ---------- 状态判定 ----------
@@ -909,16 +967,24 @@ export function matchKbRawStatus(
       continue
     localHashes.set(
       `${file.name}\u0000${file.rel.replace(/\\/g, '/').toLowerCase()}`,
-      { hash: file.hash.toLowerCase(), mtimeMs: file.mtimeMs, abs: file.abs },
+      {
+        hash: file.hash.toLowerCase(),
+        mtimeMs: file.mtimeMs,
+        abs: file.abs,
+      },
     )
   }
 
   return rawFiles.map((file) => {
     const key = kbSourceLinkKey(file.rel)
-    const linkedEntries = (key ? linked.get(key) : undefined) ?? []
+    const linkedEntries = (key
+      ? linked.get(key)
+      : undefined) ?? []
     const newest = linkedEntries.reduce((max, entry) => Math.max(max, entry.mtimeMs), 0)
     const newestEntry = linkedEntries.find(entry => entry.mtimeMs === newest)
-    const local = key ? localHashes.get(key) : undefined
+    const local = key
+      ? localHashes.get(key)
+      : undefined
     const currentHash = (local?.hash ?? hashes[file.rel] ?? '').toLowerCase()
     const currentMtime = local?.mtimeMs ?? file.mtimeMs
     let status: KbRawStatus
@@ -926,10 +992,14 @@ export function matchKbRawStatus(
       status = 'pending'
     }
     else if (newestEntry?.sourceHash && currentHash) {
-      status = newestEntry.sourceHash.toLowerCase() === currentHash ? 'synced' : 'stale'
+      status = newestEntry.sourceHash.toLowerCase() === currentHash
+        ? 'synced'
+        : 'stale'
     }
     else {
-      status = newest < currentMtime ? 'stale' : 'synced'
+      status = newest < currentMtime
+        ? 'stale'
+        : 'synced'
     }
     return {
       rel: file.rel,
@@ -1004,8 +1074,12 @@ export function parseKbIndex(text: string): KbIndexInfo | null {
     const raw = JSON.parse(text) as { generated_at?: unknown, count?: unknown } | null
     if (!raw || typeof raw !== 'object')
       return null
-    const generatedAt = typeof raw.generated_at === 'string' ? raw.generated_at : ''
-    const count = typeof raw.count === 'number' && Number.isFinite(raw.count) ? raw.count : -1
+    const generatedAt = typeof raw.generated_at === 'string'
+      ? raw.generated_at
+      : ''
+    const count = typeof raw.count === 'number' && Number.isFinite(raw.count)
+      ? raw.count
+      : -1
     if (!generatedAt || count < 0)
       return null
     return { generatedAt, count }

@@ -25,13 +25,17 @@ function rootArg(root: string): string {
 /** 读一个文件夹的视频树（文件夹 + MP4 文件），已按「文件夹在前、同层按名字」排好 */
 export async function listVideos(root: string): Promise<Result<VideoNode[]>> {
   const result = await guard(
-    invoke<VideoEntry[]>('video_scan', { root: rootArg(root) }),
+    invoke<VideoEntry[]>('video_scan', {
+      root: rootArg(root),
+    }),
     '读取视频文件夹失败',
   )
   if (!result.ok)
     return fail(result.error ?? '读取视频文件夹失败')
 
-  const entries = Array.isArray(result.data) ? result.data : []
+  const entries = Array.isArray(result.data)
+    ? result.data
+    : []
   return ok(buildVideoTree(entries))
 }
 

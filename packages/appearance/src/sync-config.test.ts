@@ -48,7 +48,9 @@ describe('读一份别人推上来的配置', () => {
       theme: {
         version: THEME_VERSION - 1,
         leftWidth: 320,
-        cards: { quick: { column: 'left', order: 0 } },
+        cards: {
+          quick: { column: 'left', order: 0 },
+        },
       },
     })
 

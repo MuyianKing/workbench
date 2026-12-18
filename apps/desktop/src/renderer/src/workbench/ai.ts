@@ -95,14 +95,26 @@ export async function aiRuntime(): Promise<Result<AiRuntime>> {
   try {
     const raw = await invoke<Partial<AiRuntimeStatus>>('ai_runtime')
     const source
-      = raw.source === 'bundled' || raw.source === 'path' ? raw.source : ('none' as const)
+      = raw.source === 'bundled' || raw.source === 'path'
+        ? raw.source
+        : ('none' as const)
     return ok({
       source,
-      cli: typeof raw.cli === 'string' ? raw.cli : '',
-      pi: typeof raw.pi === 'string' ? raw.pi : '',
-      node: typeof raw.node === 'string' ? raw.node : '',
-      detail: typeof raw.detail === 'string' ? raw.detail : '',
-      skillRoot: typeof raw.skillRoot === 'string' ? raw.skillRoot : '',
+      cli: typeof raw.cli === 'string'
+        ? raw.cli
+        : '',
+      pi: typeof raw.pi === 'string'
+        ? raw.pi
+        : '',
+      node: typeof raw.node === 'string'
+        ? raw.node
+        : '',
+      detail: typeof raw.detail === 'string'
+        ? raw.detail
+        : '',
+      skillRoot: typeof raw.skillRoot === 'string'
+        ? raw.skillRoot
+        : '',
     })
   }
   catch (error) {
@@ -189,7 +201,9 @@ function settleRequest(response: ReturnType<typeof parsePiResponse>): boolean {
     return false
   pending.delete(response.id)
   request.settle(
-    response.success ? ok(response.data) : fail(response.error || `${response.command} 没有成功`),
+    response.success
+      ? ok(response.data)
+      : fail(response.error || `${response.command} 没有成功`),
   )
   return true
 }
@@ -262,7 +276,9 @@ export async function aiMessages(sessionId: string): Promise<Result<unknown>> {
     return result
   const data = result.data
   const messages
-    = data && typeof data === 'object' ? (data as { messages?: unknown }).messages : undefined
+    = data && typeof data === 'object'
+      ? (data as { messages?: unknown }).messages
+      : undefined
   return ok(messages)
 }
 
@@ -383,24 +399,36 @@ export async function aiModelsFetch(
       api,
       secret,
     })
-    const list = Array.isArray(raw) ? raw : []
+    const list = Array.isArray(raw)
+      ? raw
+      : []
     return ok(
       list.flatMap((item) => {
         if (!item || typeof item !== 'object')
           return []
         const record = item as Record<string, unknown>
-        const id = typeof record.id === 'string' ? record.id : ''
+        const id = typeof record.id === 'string'
+          ? record.id
+          : ''
         if (!id)
           return []
         return [
           {
             id,
-            name: typeof record.name === 'string' && record.name ? record.name : id,
-            contextWindow: typeof record.contextWindow === 'number' ? record.contextWindow : 0,
+            name: typeof record.name === 'string' && record.name
+              ? record.name
+              : id,
+            contextWindow: typeof record.contextWindow === 'number'
+              ? record.contextWindow
+              : 0,
             // 端点没报就是 0（不是「没有」）
-            maxTokens: typeof record.maxTokens === 'number' ? record.maxTokens : 0,
+            maxTokens: typeof record.maxTokens === 'number'
+              ? record.maxTokens
+              : 0,
             // null = 端点没说（不是「不支持」）
-            reasoning: typeof record.reasoning === 'boolean' ? record.reasoning : null,
+            reasoning: typeof record.reasoning === 'boolean'
+              ? record.reasoning
+              : null,
           },
         ]
       }),

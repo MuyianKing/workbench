@@ -84,7 +84,13 @@ export function layoutOcrSpans(lines: OcrLine[]): OcrSpan[][] {
       const chars = Array.from(word.text)
       const cell = word.w / chars.length
       for (let at = 0; at < chars.length; at += 1) {
-        spans.push({ text: chars[at], x: word.x + cell * at, y: word.y, w: cell, h: word.h })
+        spans.push({
+          text: chars[at],
+          x: word.x + cell * at,
+          y: word.y,
+          w: cell,
+          h: word.h,
+        })
       }
       previous = word
     }
@@ -95,7 +101,14 @@ export function layoutOcrSpans(lines: OcrLine[]): OcrSpan[][] {
 
   for (const spans of rows.slice(0, -1)) {
     const last = spans[spans.length - 1]
-    spans.push({ text: '\n', x: last.x + last.w, y: last.y, w: BREAK_WIDTH, h: last.h, break: true })
+    spans.push({
+      text: '\n',
+      x: last.x + last.w,
+      y: last.y,
+      w: BREAK_WIDTH,
+      h: last.h,
+      break: true,
+    })
   }
   return rows
 }

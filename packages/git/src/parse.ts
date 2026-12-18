@@ -31,7 +31,9 @@ function asRecord(value: unknown): Record<string, unknown> {
 }
 
 function asText(value: unknown): string {
-  return typeof value === 'string' ? value.trim() : ''
+  return typeof value === 'string'
+    ? value.trim()
+    : ''
 }
 
 /**
@@ -39,11 +41,15 @@ function asText(value: unknown): string {
  * 统一裁掉首尾空白会把它指到另一个文件去；它不是给人读的展示字段。
  */
 function asPath(value: unknown): string {
-  return typeof value === 'string' ? value : ''
+  return typeof value === 'string'
+    ? value
+    : ''
 }
 
 function asNumber(value: unknown): number {
-  return typeof value === 'number' && Number.isFinite(value) ? value : 0
+  return typeof value === 'number' && Number.isFinite(value)
+    ? value
+    : 0
 }
 
 function asBool(value: unknown): boolean {
@@ -51,7 +57,9 @@ function asBool(value: unknown): boolean {
 }
 
 function asArray(value: unknown): unknown[] {
-  return Array.isArray(value) ? value : []
+  return Array.isArray(value)
+    ? value
+    : []
 }
 
 /** 提交号只认十六进制（7 ~ 64 位，短号与完整号都收） */
@@ -268,7 +276,9 @@ export function parseCompare(raw: unknown): GitCompare | null {
 export function parseGitPatch(raw: unknown): GitPatch {
   const value = asRecord(raw)
   return {
-    patch: typeof value.patch === 'string' ? value.patch : '',
+    patch: typeof value.patch === 'string'
+      ? value.patch
+      : '',
     binary: asBool(value.binary),
     tooLarge: asBool(value.tooLarge),
     lossy: asBool(value.lossy),
@@ -279,7 +289,9 @@ export function parseGitPatch(raw: unknown): GitPatch {
 export function parseFileContent(raw: unknown): GitFileContent {
   const value = asRecord(raw)
   return {
-    text: typeof value.text === 'string' ? value.text : '',
+    text: typeof value.text === 'string'
+      ? value.text
+      : '',
     binary: asBool(value.binary),
     tooLarge: asBool(value.tooLarge),
     lossy: asBool(value.lossy),

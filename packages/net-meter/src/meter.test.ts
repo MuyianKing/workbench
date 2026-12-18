@@ -14,7 +14,13 @@ import {
 } from './meter'
 
 function counters(inOctets: number, outOctets: number, downLink = 0, upLink = 0): NetCounters {
-  return { inOctets, outOctets, downLink, upLink, interfaces: 1 }
+  return {
+    inOctets,
+    outOctets,
+    downLink,
+    upLink,
+    interfaces: 1,
+  }
 }
 
 describe('rateOf', () => {

@@ -121,7 +121,9 @@ const theme = ref<EffectiveTheme>(initialMarkdownWindowTheme())
  * 落盘失败只提示一句 —— 这一窗里已经切过去了，下次打开回到上次存住的那份。
  */
 function onToggleTheme(event: MouseEvent): void {
-  const next: EffectiveTheme = theme.value === 'dark' ? 'light' : 'dark'
+  const next: EffectiveTheme = theme.value === 'dark'
+    ? 'light'
+    : 'dark'
   theme.value = next
   applyThemeWithTransition(() => applyMarkdownWindowTheme(next), {
     x: event.clientX,
@@ -184,12 +186,16 @@ const status = computed(() => {
     return { tone: 'run' as const, text: '保存中…' }
   return {
     tone: 'ok' as const,
-    text: savedAt.value ? `已保存 · ${formatTimestamp(savedAt.value)}` : '已保存',
+    text: savedAt.value
+      ? `已保存 · ${formatTimestamp(savedAt.value)}`
+      : '已保存',
   }
 })
 
 function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
+  return error instanceof Error
+    ? error.message
+    : String(error)
 }
 
 /** 编辑器的自定义快捷键（设置里的 editorHotkeys）：开窗时取一次，窗口里不跟主窗口实时联动 */

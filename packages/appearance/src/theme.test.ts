@@ -16,8 +16,20 @@ function sampleColumns(): HomeColumn[] {
         { id: 'row-2', mode: 'fixed', height: 150 },
       ],
     },
-    { id: 'col-2', width: null, rows: [{ id: 'row-3', mode: 'flex', height: 240 }] },
-    { id: 'col-3', width: 320, rows: [{ id: 'row-4', mode: 'fixed', height: 260 }] },
+    {
+      id: 'col-2',
+      width: null,
+      rows: [
+        { id: 'row-3', mode: 'flex', height: 240 },
+      ],
+    },
+    {
+      id: 'col-3',
+      width: 320,
+      rows: [
+        { id: 'row-4', mode: 'fixed', height: 260 },
+      ],
+    },
   ]
 }
 
@@ -99,7 +111,9 @@ describe('sanitizeTheme', () => {
   it('缺哪块补哪块，十块一定齐全', () => {
     const result = sanitizeTheme({
       version: THEME_VERSION,
-      cards: { quick: { row: 'row-1', order: 0 } },
+      cards: {
+        quick: { row: 'row-1', order: 0 },
+      },
     })
     expect(Object.keys(result.cards).sort()).toEqual([...HOME_CARD_IDS].sort())
     // 没在入参里出现的卡片沿用默认布局（order 会被重排成连续序号，故只比对其余字段）
@@ -129,7 +143,14 @@ describe('sanitizeTheme', () => {
         { id: 'col-2', width: null },
         { id: 'col-3', width: 380 },
       ],
-      cards: { commands: { column: 'col-3', order: 0, mode: 'flex', height: 300 } },
+      cards: {
+        commands: {
+          column: 'col-3',
+          order: 0,
+          mode: 'flex',
+          height: 300,
+        },
+      },
     }
     const result = sanitizeTheme(legacy)
 
@@ -159,7 +180,14 @@ describe('sanitizeTheme', () => {
     const result = sanitizeTheme({
       version: 2,
       leftWidth: 300,
-      cards: { recent: { column: 'left', order: 0, mode: 'fixed', height: 200 } },
+      cards: {
+        recent: {
+          column: 'left',
+          order: 0,
+          mode: 'fixed',
+          height: 200,
+        },
+      },
     })
 
     expect(columnIds(result.columns)).toEqual(['col-1', 'col-2', 'col-3'])
@@ -194,8 +222,18 @@ describe('sanitizeTheme', () => {
   it('卡片引用一个不存在的行时给它新开一行，落在默认那一栏', () => {
     const result = sanitizeTheme({
       version: THEME_VERSION,
-      columns: [{ id: 'col-1', width: 300, rows: [{ id: 'row-a', mode: 'fixed', height: 200 }] }],
-      cards: { quick: { row: '不存在的行', order: 0 } },
+      columns: [
+        {
+          id: 'col-1',
+          width: 300,
+          rows: [
+            { id: 'row-a', mode: 'fixed', height: 200 },
+          ],
+        },
+      ],
+      cards: {
+        quick: { row: '不存在的行', order: 0 },
+      },
     })
 
     const row = cardIdsInRow(result.cards, result.cards.quick.row)
@@ -219,7 +257,10 @@ describe('sanitizeTheme', () => {
           ],
         },
       ],
-      cards: { quick: { row: 'row-a', order: 0 }, token: { row: 'row-b', order: 0 } },
+      cards: {
+        quick: { row: 'row-a', order: 0 },
+        token: { row: 'row-b', order: 0 },
+      },
     })
 
     expect(rowIds(result.columns)).toContain('row-a')
@@ -229,13 +270,28 @@ describe('sanitizeTheme', () => {
 
   it('一栏里一张卡片都没有时也留一行（那是往这一栏拖卡片的落点）', () => {
     const everyOneInCol2 = Object.fromEntries(
-      HOME_CARD_IDS.map(id => [id, { row: 'row-b', order: 0 }]),
+      HOME_CARD_IDS.map(id => [
+        id,
+        { row: 'row-b', order: 0 },
+      ]),
     )
     const result = sanitizeTheme({
       version: THEME_VERSION,
       columns: [
-        { id: 'col-1', width: 300, rows: [{ id: 'row-a', mode: 'fixed', height: 200 }] },
-        { id: 'col-2', width: 300, rows: [{ id: 'row-b', mode: 'flex', height: 200 }] },
+        {
+          id: 'col-1',
+          width: 300,
+          rows: [
+            { id: 'row-a', mode: 'fixed', height: 200 },
+          ],
+        },
+        {
+          id: 'col-2',
+          width: 300,
+          rows: [
+            { id: 'row-b', mode: 'flex', height: 200 },
+          ],
+        },
       ],
       cards: everyOneInCol2,
     })
@@ -257,7 +313,10 @@ describe('sanitizeTheme', () => {
           ],
         },
       ],
-      cards: { token: { row: 'row-a', order: 0 }, quick: { row: 'row-b', order: 0 } },
+      cards: {
+        token: { row: 'row-a', order: 0 },
+        quick: { row: 'row-b', order: 0 },
+      },
     })
 
     // token 的下限 160 把 10px 顶上去；快捷启动只有 76，10 也照样顶到 76
@@ -433,7 +492,14 @@ describe('moveCard', () => {
     })
     expect(rowIds(second.columns)).not.toContain('row-1')
     // 两次都插在第 index 位上：先插进去的 activity 排在 actions 前面，token 又插到它后面
-    expect(cardIdsInRow(second.cards, 'row-4')).toEqual(['activity', 'token', 'actions', 'work', 'news', 'services'])
+    expect(cardIdsInRow(second.cards, 'row-4')).toEqual([
+      'activity',
+      'token',
+      'actions',
+      'work',
+      'news',
+      'services',
+    ])
   })
 
   it('固定高度的行装不下这块卡片时，行高提到它的下限', () => {
@@ -463,7 +529,12 @@ describe('moveCard', () => {
   it('不动传入的对象', () => {
     const cards = sampleCards()
     const columns = sampleColumns()
-    moveCard(cards, columns, 'token', { column: 'col-3', rowIndex: 0, newRow: false, index: 0 })
+    moveCard(cards, columns, 'token', {
+      column: 'col-3',
+      rowIndex: 0,
+      newRow: false,
+      index: 0,
+    })
 
     expect(cards.token.row).toBe('row-1')
     expect(columns[0].rows.length).toBe(2)
@@ -492,7 +563,9 @@ describe('拆栏 / 收栏', () => {
     expect(columnIds(next)).toEqual(['col-1', 'col-2', 'col-4', 'col-3'])
     expect(next[2].width).toBeNull()
     // 新栏里那一行跟着被拆那一栏的第一行走（自适应拆出自适应）
-    expect(next[2].rows).toEqual([{ id: 'row-5', mode: 'flex', height: 240 }])
+    expect(next[2].rows).toEqual([
+      { id: 'row-5', mode: 'flex', height: 240 },
+    ])
   })
 
   it('固定宽度的栏拆出来也一样宽，新行跟着它的第一行', () => {
@@ -500,7 +573,9 @@ describe('拆栏 / 收栏', () => {
 
     expect(columnIds(next)).toEqual(['col-1', 'col-4', 'col-2', 'col-3'])
     expect(next[1].width).toBe(300)
-    expect(next[1].rows).toEqual([{ id: 'row-5', mode: 'fixed', height: 200 }])
+    expect(next[1].rows).toEqual([
+      { id: 'row-5', mode: 'fixed', height: 200 },
+    ])
   })
 
   it('到栏数上限就不再拆（原样返回同一份）', () => {
@@ -531,7 +606,15 @@ describe('拆栏 / 收栏', () => {
 
   it('只剩一栏时收不掉：首页总得留一栏给卡片落脚', () => {
     expect(
-      removeColumn(sampleCards(), [{ id: 'col-1', width: null, rows: [{ id: 'row-1', mode: 'flex', height: 200 }] }], 'col-1'),
+      removeColumn(sampleCards(), [
+        {
+          id: 'col-1',
+          width: null,
+          rows: [
+            { id: 'row-1', mode: 'flex', height: 200 },
+          ],
+        },
+      ], 'col-1'),
     ).toBeNull()
   })
 
@@ -546,7 +629,10 @@ describe('拆栏 / 收栏', () => {
 
   it('栏的变化也算内容变了（同步要跟着刷新时间戳）', () => {
     const before = sanitizeTheme(DEFAULT_THEME)
-    const after = sanitizeTheme({ ...before, columns: addColumn(before.columns, 'col-1') })
+    const after = sanitizeTheme({
+      ...before,
+      columns: addColumn(before.columns, 'col-1'),
+    })
 
     expect(sameThemeContent(before, after)).toBe(false)
   })
@@ -694,30 +780,46 @@ describe('关掉的卡片', () => {
   it('缺省是开着的：老主题文件里没有这个字段，也只有明确的 true 才算关', () => {
     const result = sanitizeTheme({
       version: THEME_VERSION,
-      cards: { quick: { row: DEFAULT_THEME.cards.quick.row, order: 0 } },
+      cards: {
+        quick: { row: DEFAULT_THEME.cards.quick.row, order: 0 },
+      },
     })
     expect(result.cards.quick.hidden).toBe(false)
 
     const loose = sanitizeTheme({
       version: THEME_VERSION,
-      cards: { quick: { hidden: 'yes' }, work: { hidden: 1 } },
+      cards: {
+        quick: { hidden: 'yes' },
+        work: { hidden: 1 },
+      },
     })
     expect(loose.cards.quick.hidden).toBe(false)
     expect(loose.cards.work.hidden).toBe(false)
 
-    const off = sanitizeTheme({ version: THEME_VERSION, cards: { quick: { hidden: true } } })
+    const off = sanitizeTheme({
+      version: THEME_VERSION,
+      cards: {
+        quick: { hidden: true },
+      },
+    })
     expect(off.cards.quick.hidden).toBe(true)
   })
 
   it('至少留一块：全关掉时第一块会被放开，首页不会是空白', () => {
-    const result = sanitizeTheme({ version: THEME_VERSION, cards: cardsWithHidden([...HOME_CARD_IDS]) })
+    const result = sanitizeTheme({
+      version: THEME_VERSION,
+      cards: cardsWithHidden([...HOME_CARD_IDS]),
+    })
 
     expect(result.cards[HOME_CARD_IDS[0]].hidden).toBe(false)
     expect(HOME_CARD_IDS.filter(id => !result.cards[id].hidden)).toEqual([HOME_CARD_IDS[0]])
   })
 
   it('关掉只是不画：它那一行与行内的位置照旧留着，再打开时回到原处', () => {
-    const result = sanitizeTheme({ version: THEME_VERSION, cards: cardsWithHidden(['recent']) })
+    const result = sanitizeTheme({
+      version: THEME_VERSION,
+      cards: cardsWithHidden(['recent']),
+    })
 
     expect(result.cards.recent).toEqual({ ...DEFAULT_THEME.cards.recent, hidden: true })
     // 行里的清单不受影响（它是「摆了哪些」，画不画由 visibleCardIdsInRow 决定）
@@ -727,7 +829,10 @@ describe('关掉的卡片', () => {
 
   it('关掉一块卡片也算内容变了（同步要跟着刷新时间戳）', () => {
     const before = sanitizeTheme(DEFAULT_THEME)
-    const after = sanitizeTheme({ version: THEME_VERSION, cards: cardsWithHidden(['quick']) })
+    const after = sanitizeTheme({
+      version: THEME_VERSION,
+      cards: cardsWithHidden(['quick']),
+    })
     expect(sameThemeContent(before, after)).toBe(false)
   })
 
@@ -737,7 +842,9 @@ describe('关掉的卡片', () => {
       ...before,
       columns: before.columns.map(column => ({
         ...column,
-        rows: column.rows.map(row => (row.id === 'row-1' ? { ...row, height: row.height + 20 } : row)),
+        rows: column.rows.map(row => (row.id === 'row-1'
+          ? { ...row, height: row.height + 20 }
+          : row)),
       })),
     }
     expect(sameThemeContent(before, sanitizeTheme(taller))).toBe(false)
@@ -746,7 +853,9 @@ describe('关掉的卡片', () => {
       ...before,
       columns: before.columns.map(column => ({
         ...column,
-        rows: column.rows.map(row => (row.id === 'row-2' ? { ...row, mode: 'flex' as const } : row)),
+        rows: column.rows.map(row => (row.id === 'row-2'
+          ? { ...row, mode: 'flex' as const }
+          : row)),
       })),
     }
     expect(sameThemeContent(before, sanitizeTheme(flexible))).toBe(false)
@@ -772,7 +881,10 @@ describe('关掉的卡片', () => {
 
     const changed = sanitizeTheme({
       ...before,
-      appearance: { ...before.appearance, hiddenViews: ['notes'] },
+      appearance: {
+        ...before.appearance,
+        hiddenViews: ['notes'],
+      },
     })
     expect(sameThemeContent(before, changed)).toBe(false)
   })

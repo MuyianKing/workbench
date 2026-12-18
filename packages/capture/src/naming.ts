@@ -30,8 +30,12 @@ export function uniqueName(name: string, exists: (candidate: string) => boolean)
     return name
 
   const dot = name.lastIndexOf('.')
-  const stem = dot > 0 ? name.slice(0, dot) : name
-  const ext = dot > 0 ? name.slice(dot) : ''
+  const stem = dot > 0
+    ? name.slice(0, dot)
+    : name
+  const ext = dot > 0
+    ? name.slice(dot)
+    : ''
 
   for (let index = 2; index < 1000; index += 1) {
     const candidate = `${stem}-${index}${ext}`
@@ -54,5 +58,8 @@ export function splitPath(path: string): { dir: string, name: string } {
     return { dir: '', name: path }
 
   // 盘根那个分隔符要留住（`C:\图.png` → 目录是 `C:\`，不是 `C:`）
-  return { dir: path.slice(0, cut + 1), name: path.slice(cut + 1) }
+  return {
+    dir: path.slice(0, cut + 1),
+    name: path.slice(cut + 1),
+  }
 }

@@ -102,7 +102,9 @@ export const useVideoStore = defineStore('video', () => {
   const videoCount = computed(() => countVideos(nodes.value))
   /** 选中项从最外层到自身的链；界面拿它写「它在哪一层」 */
   const activeChain = computed(() =>
-    activeRel.value ? videoChain(nodes.value, activeRel.value) : [],
+    activeRel.value
+      ? videoChain(nodes.value, activeRel.value)
+      : [],
   )
 
   function reset(): void {
@@ -200,7 +202,12 @@ export const useVideoStore = defineStore('video', () => {
       .map(item => item.id)
     if (folders.length) {
       await settings.updateSettings({
-        videoTreeExpanded: [...new Set([...settings.settings.videoTreeExpanded, ...folders])],
+        videoTreeExpanded: [
+          ...new Set([
+            ...settings.settings.videoTreeExpanded,
+            ...folders,
+          ]),
+        ],
       })
     }
 

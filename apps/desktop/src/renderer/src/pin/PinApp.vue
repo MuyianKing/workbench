@@ -30,7 +30,9 @@ const ZOOM_STEP = 1.1
 /** 透明度档：一次滚轮走 5 个点 */
 const OPACITY_STEP = 5
 
-const opacity = computed(() => (record.value ? record.value.opacity / 100 : 1))
+const opacity = computed(() => (record.value
+  ? record.value.opacity / 100
+  : 1))
 
 onMounted(async () => {
   const result = await window.workbench.pinContext()
@@ -66,11 +68,17 @@ async function onWheel(event: WheelEvent): Promise<void> {
   const up = event.deltaY < 0
 
   if (event.ctrlKey) {
-    await apply({ opacity: clampPinOpacity(current.opacity + (up ? OPACITY_STEP : -OPACITY_STEP)) })
+    await apply({
+      opacity: clampPinOpacity(current.opacity + (up
+        ? OPACITY_STEP
+        : -OPACITY_STEP)),
+    })
     return
   }
 
-  const factor = up ? ZOOM_STEP : 1 / ZOOM_STEP
+  const factor = up
+    ? ZOOM_STEP
+    : 1 / ZOOM_STEP
   const size = clampPinSize(
     { width: current.width * factor, height: current.height * factor },
     current.ratio,
@@ -82,7 +90,12 @@ async function onWheel(event: WheelEvent): Promise<void> {
     y: current.y + event.clientY * scale,
   }
   const position = zoomAround(anchor, { x: current.x, y: current.y }, { width: current.width, height: current.height }, size)
-  await apply({ x: position.x, y: position.y, width: size.width, height: size.height })
+  await apply({
+    x: position.x,
+    y: position.y,
+    width: size.width,
+    height: size.height,
+  })
 }
 
 async function apply(patch: Parameters<typeof window.workbench.pinState>[0]): Promise<void> {
@@ -111,7 +124,12 @@ async function saveAs(): Promise<void> {
   const picked = await window.workbench.pickSavePath({
     title: '钉图另存为',
     defaultPath: defaultCaptureName(new Date()),
-    filters: [{ name: 'PNG 图片', extensions: ['png'] }],
+    filters: [
+      {
+        name: 'PNG 图片',
+        extensions: ['png'],
+      },
+    ],
   })
   if (!picked)
     return

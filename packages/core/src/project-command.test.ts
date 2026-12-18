@@ -30,11 +30,15 @@ describe('customRef / customRefIndex', () => {
 
 describe('commandLabel', () => {
   it('自定义引用显示成命令名称', () => {
-    expect(commandLabel(customRef(0), [{ name: '启动打印服务' }])).toBe('自定义：启动打印服务')
+    expect(commandLabel(customRef(0), [
+      { name: '启动打印服务' },
+    ])).toBe('自定义：启动打印服务')
   })
 
   it('越界的自定义引用退回原样，暴露失效配置', () => {
-    expect(commandLabel(customRef(3), [{ name: 'dev' }])).toBe('@custom:3')
+    expect(commandLabel(customRef(3), [
+      { name: 'dev' },
+    ])).toBe('@custom:3')
   })
 
   it('普通脚本名原样显示', () => {

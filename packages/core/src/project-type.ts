@@ -22,7 +22,9 @@ export function isProjectType(value: unknown): value is ProjectType {
 
 /** 手改数据文件写进来的非法值一律当「没有」，由 `projectTypeOf` 兜底 */
 export function sanitizeProjectType(value: unknown): ProjectType | undefined {
-  return isProjectType(value) ? value : undefined
+  return isProjectType(value)
+    ? value
+    : undefined
 }
 
 /**
@@ -38,5 +40,7 @@ export function projectTypeOf(project: {
   const type = sanitizeProjectType(project.projectType)
   if (type)
     return type
-  return project.hasPackageJson === false ? 'other' : 'node'
+  return project.hasPackageJson === false
+    ? 'other'
+    : 'node'
 }

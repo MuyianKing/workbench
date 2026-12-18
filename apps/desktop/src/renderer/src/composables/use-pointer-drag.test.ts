@@ -48,7 +48,9 @@ function stubWindow(): {
     listeners,
     bodyClasses: classes,
     dispatch: (type, event = {}) => {
-      for (const handler of [...(listeners.get(type) ?? [])]) handler(event)
+      for (const handler of [
+        ...(listeners.get(type) ?? []),
+      ]) handler(event)
     },
     counts: () => Object.fromEntries([...listeners].map(([type, group]) => [type, group.size])),
   }
@@ -63,7 +65,10 @@ describe('startPointerDrag', () => {
     const { dispatch } = stubWindow()
     const onMove = vi.fn()
 
-    startPointerDrag({ start: { x: 100, y: 200 }, onMove })
+    startPointerDrag({
+      start: { x: 100, y: 200 },
+      onMove,
+    })
     dispatch('pointermove', { clientX: 130, clientY: 180 })
 
     expect(onMove).toHaveBeenCalledTimes(1)
@@ -75,13 +80,22 @@ describe('startPointerDrag', () => {
     const { dispatch, counts } = stubWindow()
     const onEnd = vi.fn()
 
-    startPointerDrag({ start: { x: 0, y: 0 }, onMove: vi.fn(), onEnd })
+    startPointerDrag({
+      start: { x: 0, y: 0 },
+      onMove: vi.fn(),
+      onEnd,
+    })
     dispatch('pointermove', { clientX: 10, clientY: 10 })
     dispatch('pointerup', {})
 
     expect(onEnd).toHaveBeenCalledTimes(1)
     expect(onEnd.mock.calls[0][0]).toMatchObject({ clientX: 10, clientY: 10 })
-    expect(counts()).toEqual({ pointermove: 0, pointerup: 0, pointercancel: 0, keydown: 0 })
+    expect(counts()).toEqual({
+      pointermove: 0,
+      pointerup: 0,
+      pointercancel: 0,
+      keydown: 0,
+    })
   })
 
   /** 系统接管指针（触控、手势）时也要收手：留着监听的话，之后每次移动都在改值 */
@@ -89,7 +103,11 @@ describe('startPointerDrag', () => {
     const { dispatch, counts } = stubWindow()
     const onEnd = vi.fn()
 
-    startPointerDrag({ start: { x: 0, y: 0 }, onMove: vi.fn(), onEnd })
+    startPointerDrag({
+      start: { x: 0, y: 0 },
+      onMove: vi.fn(),
+      onEnd,
+    })
     dispatch('pointercancel', {})
 
     expect(onEnd).toHaveBeenCalledTimes(1)
@@ -103,7 +121,11 @@ describe('startPointerDrag', () => {
   it('收手结果分得开「按下没动」与「被放弃」', () => {
     const plain = stubWindow()
     const plainEnd = vi.fn()
-    startPointerDrag({ start: { x: 0, y: 0 }, onMove: vi.fn(), onEnd: plainEnd })
+    startPointerDrag({
+      start: { x: 0, y: 0 },
+      onMove: vi.fn(),
+      onEnd: plainEnd,
+    })
     plain.dispatch('pointerup', {})
 
     expect(plainEnd.mock.calls[0][0]).toBeNull()
@@ -111,7 +133,11 @@ describe('startPointerDrag', () => {
 
     const escaped = stubWindow()
     const escEnd = vi.fn()
-    startPointerDrag({ start: { x: 0, y: 0 }, onMove: vi.fn(), onEnd: escEnd })
+    startPointerDrag({
+      start: { x: 0, y: 0 },
+      onMove: vi.fn(),
+      onEnd: escEnd,
+    })
     escaped.dispatch('keydown', { key: 'Escape' })
 
     expect(escEnd.mock.calls[0][0]).toBeNull()
@@ -123,7 +149,11 @@ describe('startPointerDrag', () => {
     const onEnd = vi.fn()
     const onMove = vi.fn()
 
-    startPointerDrag({ start: { x: 0, y: 0 }, onMove, onEnd })
+    startPointerDrag({
+      start: { x: 0, y: 0 },
+      onMove,
+      onEnd,
+    })
     dispatch('pointermove', { clientX: 50, clientY: 50 })
     dispatch('keydown', { key: 'Escape' })
     dispatch('pointermove', { clientX: 80, clientY: 80 })
@@ -137,7 +167,11 @@ describe('startPointerDrag', () => {
     const { dispatch } = stubWindow()
     const onEnd = vi.fn()
 
-    startPointerDrag({ start: { x: 0, y: 0 }, onMove: vi.fn(), onEnd })
+    startPointerDrag({
+      start: { x: 0, y: 0 },
+      onMove: vi.fn(),
+      onEnd,
+    })
     dispatch('keydown', { key: 'a' })
 
     expect(onEnd).not.toHaveBeenCalled()
@@ -148,7 +182,11 @@ describe('startPointerDrag', () => {
     const { dispatch, counts } = stubWindow()
     const onEnd = vi.fn()
 
-    const stop = startPointerDrag({ start: { x: 0, y: 0 }, onMove: vi.fn(), onEnd })
+    const stop = startPointerDrag({
+      start: { x: 0, y: 0 },
+      onMove: vi.fn(),
+      onEnd,
+    })
     stop()
     dispatch('pointermove', { clientX: 10, clientY: 10 })
 
@@ -161,7 +199,11 @@ describe('startPointerDrag', () => {
     const { dispatch } = stubWindow()
     const onEnd = vi.fn()
 
-    startPointerDrag({ start: { x: 0, y: 0 }, onMove: vi.fn(), onEnd })
+    startPointerDrag({
+      start: { x: 0, y: 0 },
+      onMove: vi.fn(),
+      onEnd,
+    })
     dispatch('pointerup', {})
     dispatch('pointercancel', {})
     dispatch('pointerup', {})

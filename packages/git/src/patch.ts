@@ -56,7 +56,12 @@ export const PATCH_ROW_MAX = 20_000
 const HUNK_HEADER = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/
 
 function meta(text: string): PatchRow {
-  return { type: 'meta', text, oldNo: null, newNo: null }
+  return {
+    type: 'meta',
+    text,
+    oldNo: null,
+    newNo: null,
+  }
 }
 
 /**
@@ -98,7 +103,12 @@ export function parsePatch(patch: string, maxRows = PATCH_ROW_MAX): ParsedPatch 
       oldNo = Number(hunk[1])
       newNo = Number(hunk[2])
       inHunk = true
-      push({ type: 'hunk', text: line, oldNo: null, newNo: null })
+      push({
+        type: 'hunk',
+        text: line,
+        oldNo: null,
+        newNo: null,
+      })
       continue
     }
 
@@ -108,23 +118,43 @@ export function parsePatch(patch: string, maxRows = PATCH_ROW_MAX): ParsedPatch 
     }
 
     if (line.startsWith('+')) {
-      push({ type: 'add', text: line.slice(1), oldNo: null, newNo })
+      push({
+        type: 'add',
+        text: line.slice(1),
+        oldNo: null,
+        newNo,
+      })
       newNo += 1
       continue
     }
     if (line.startsWith('-')) {
-      push({ type: 'del', text: line.slice(1), oldNo, newNo: null })
+      push({
+        type: 'del',
+        text: line.slice(1),
+        oldNo,
+        newNo: null,
+      })
       oldNo += 1
       continue
     }
     if (line.startsWith(' ')) {
-      push({ type: 'context', text: line.slice(1), oldNo, newNo })
+      push({
+        type: 'context',
+        text: line.slice(1),
+        oldNo,
+        newNo,
+      })
       oldNo += 1
       newNo += 1
       continue
     }
     if (line.startsWith('\\')) {
-      push({ type: 'note', text: line, oldNo: null, newNo: null })
+      push({
+        type: 'note',
+        text: line,
+        oldNo: null,
+        newNo: null,
+      })
       continue
     }
 
@@ -165,14 +195,28 @@ export function buildSplitRows(rows: readonly PatchRow[]): SplitRow[] {
     }
     for (let index = paired; index < removed.length; index += 1) {
       const row = removed[index]
-      split.push({ type: 'del', left: { no: row.oldNo ?? 0, text: row.text }, right: null })
+      split.push({
+        type: 'del',
+        left: { no: row.oldNo ?? 0, text: row.text },
+        right: null,
+      })
     }
     for (let index = paired; index < added.length; index += 1) {
       const row = added[index]
-      split.push({ type: 'add', left: null, right: { no: row.newNo ?? 0, text: row.text } })
+      split.push({
+        type: 'add',
+        left: null,
+        right: { no: row.newNo ?? 0, text: row.text },
+      })
     }
-    for (const text of notes)
-      split.push({ type: 'note', text, left: null, right: null })
+    for (const text of notes) {
+      split.push({
+        type: 'note',
+        text,
+        left: null,
+        right: null,
+      })
+    }
     removed = []
     added = []
     notes = []
@@ -195,13 +239,23 @@ export function buildSplitRows(rows: readonly PatchRow[]): SplitRow[] {
         notes.push(row.text)
         continue
       }
-      split.push({ type: 'note', text: row.text, left: null, right: null })
+      split.push({
+        type: 'note',
+        text: row.text,
+        left: null,
+        right: null,
+      })
       continue
     }
 
     flush()
     if (row.type === 'hunk') {
-      split.push({ type: 'hunk', text: row.text, left: null, right: null })
+      split.push({
+        type: 'hunk',
+        text: row.text,
+        left: null,
+        right: null,
+      })
       continue
     }
     if (row.type === 'context') {

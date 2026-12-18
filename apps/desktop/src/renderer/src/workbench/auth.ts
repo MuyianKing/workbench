@@ -95,7 +95,9 @@ async function waitForCallback(): Promise<LoginOutcome> {
 
     if (mine !== session) {
       // 会话被别人结束了：要么是取消，要么是「手动粘贴」先拿到了结果
-      return finished ? { status: 'ok', account: finished } : { status: 'cancelled' }
+      return finished
+        ? { status: 'ok', account: finished }
+        : { status: 'cancelled' }
     }
 
     let poll: LoginPoll
@@ -108,7 +110,9 @@ async function waitForCallback(): Promise<LoginOutcome> {
         await cancel()
       return {
         status: 'failed',
-        error: error instanceof Error ? error.message : '登录状态查询失败',
+        error: error instanceof Error
+          ? error.message
+          : '登录状态查询失败',
       }
     }
 
@@ -121,7 +125,10 @@ async function waitForCallback(): Promise<LoginOutcome> {
 /** 读取登录状态，并对账一次残留资料（只读凭据管理器，不联网） */
 export async function authStatus(): Promise<AuthStatus> {
   const status = await invoke<AuthStatus>('auth_status')
-  return { ...status, account: reconcile(status) }
+  return {
+    ...status,
+    account: reconcile(status),
+  }
 }
 
 /** 重新拉一次账号资料（联网）；账号弹窗打开时调用，头像改了就能看到 */
@@ -180,7 +187,9 @@ export async function submit(url: string): Promise<Result<AccountProfile>> {
     return fail(result.error ?? '提交回调地址失败')
 
   const outcome = await settle(result.data)
-  return outcome.status === 'ok' ? ok(outcome.account) : fail(outcome.error)
+  return outcome.status === 'ok'
+    ? ok(outcome.account)
+    : fail(outcome.error)
 }
 
 /** 放弃进行中的登录：让轮询循环退出，并关掉后端的回环监听 */

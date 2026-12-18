@@ -135,7 +135,9 @@ export const useSkillsStore = defineStore('skills', () => {
       return
     }
     const result = await window.workbench.listSkillFiles(gitRoot.value, dir.value, id)
-    files.value = result.ok && result.data ? result.data : []
+    files.value = result.ok && result.data
+      ? result.data
+      : []
     if (!files.value.some(file => file.rel === activeFile.value)) {
       if (files.value.some(file => file.rel === SKILL_FILE) && activeFile.value !== SKILL_FILE) {
         await openFile(SKILL_FILE)
@@ -185,7 +187,9 @@ export const useSkillsStore = defineStore('skills', () => {
     await loadFiles()
     if (contentDirty.value)
       return false
-    const rel = files.value.some(file => file.rel === activeFile.value) ? activeFile.value : SKILL_FILE
+    const rel = files.value.some(file => file.rel === activeFile.value)
+      ? activeFile.value
+      : SKILL_FILE
     await openFile(rel)
     return true
   }
@@ -690,7 +694,9 @@ export const useSkillsStore = defineStore('skills', () => {
    * 分隔符不在这里操心：适配层交给资源管理器之前会统一成反斜杠（见 windowsPath）。
    */
   function reveal(id?: string): void {
-    const rel = id ? skillRel(dir.value, id) : dir.value
+    const rel = id
+      ? skillRel(dir.value, id)
+      : dir.value
     void window.workbench.reveal(`${gitRoot.value}\\${rel.replace(/\//g, '\\')}`)
   }
 

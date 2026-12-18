@@ -61,7 +61,9 @@ export function initialTheme(): ThemeConfig {
  */
 export function initialMarkdownWindowTheme(): EffectiveTheme | null {
   const value = rawBootstrap()?.markdownWindowTheme
-  return value === 'light' || value === 'dark' ? value : null
+  return value === 'light' || value === 'dark'
+    ? value
+    : null
 }
 
 /**
@@ -92,9 +94,13 @@ async function loadFile(channel: 'data_load' | 'theme_load'): Promise<unknown> {
     return await invoke<unknown>(channel)
   }
   catch (error) {
-    const detail = error instanceof Error ? error.message : String(error)
+    const detail = error instanceof Error
+      ? error.message
+      : String(error)
     console.error(`[workbench] ${channel} 失败，按空数据启动`, error)
-    loadWarnings.push(`${channel === 'data_load' ? '项目数据' : '主题设置'}读不出来：${detail}`)
+    loadWarnings.push(`${channel === 'data_load'
+      ? '项目数据'
+      : '主题设置'}读不出来：${detail}`)
     return null
   }
 }
@@ -181,7 +187,9 @@ export function settings(): AppSettings {
  * 由适配层在启动时对账清掉（见 workbench/auth.ts）。
  */
 export function account(): AccountProfile | null {
-  return data.account ? copy(data.account) : null
+  return data.account
+    ? copy(data.account)
+    : null
 }
 
 export function setAccount(next: AccountProfile | null): void {
@@ -207,13 +215,24 @@ export function listProjects(): { projects: Project[], groups: ProjectGroup[] } 
  * 「更新于」就永远停在第一次同步那一刻。
  */
 function touchTheme(next: ThemeConfig, before: ThemeConfig): ThemeConfig {
-  return sameThemeContent(before, next) ? next : { ...next, updatedAt: Date.now() }
+  return sameThemeContent(before, next)
+    ? next
+    : {
+        ...next,
+        updatedAt: Date.now(),
+      }
 }
 
 /** 只改外观那几项（补丁来自 updateSettings 的分流） */
 function updateAppearance(patch: Partial<AppearanceSettings>): void {
   const before = theme
-  const merged = sanitizeTheme({ ...theme, appearance: { ...theme.appearance, ...patch } })
+  const merged = sanitizeTheme({
+    ...theme,
+    appearance: {
+      ...theme.appearance,
+      ...patch,
+    },
+  })
   theme = touchTheme(merged, before)
   persistTheme()
 }
@@ -224,7 +243,10 @@ export function updateSettings(patch: Partial<AppSettings>): AppSettings {
   if (Object.keys(appearance).length)
     updateAppearance(appearance)
 
-  data.settings = sanitizeSettings({ ...data.settings, ...stored })
+  data.settings = sanitizeSettings({
+    ...data.settings,
+    ...stored,
+  })
   persist()
   return settings()
 }
@@ -236,7 +258,10 @@ export function updateThemeConfig(patch: Partial<ThemeConfig>): ThemeConfig {
   const merged = sanitizeTheme({
     ...theme,
     ...patch,
-    appearance: { ...theme.appearance, ...(patch.appearance ?? {}) },
+    appearance: {
+      ...theme.appearance,
+      ...(patch.appearance ?? {}),
+    },
     updatedAt: before.updatedAt,
   })
   theme = touchTheme(merged, before)
@@ -318,7 +343,11 @@ export function touchProject(id: string, at = Date.now()): Project | null {
 // ---------- 分组 ----------
 
 export function createGroup(name: string): ProjectGroup {
-  const group: ProjectGroup = { id: crypto.randomUUID(), name, order: data.groups.length }
+  const group: ProjectGroup = {
+    id: crypto.randomUUID(),
+    name,
+    order: data.groups.length,
+  }
   data.groups.push(group)
   persist()
   return copy(group)
@@ -355,7 +384,10 @@ export function reorderGroups(ids: string[]): ProjectGroup[] {
 /** 交给渲染层的一份活跃度快照：总数画图、分项写格子的悬停提示（见 @workbench/core 的 ActivityView） */
 export function activityView(): ActivityView {
   const days = copy(data.activity ?? {})
-  return { total: totalOf(days), days }
+  return {
+    total: totalOf(days),
+    days,
+  }
 }
 
 /**
@@ -483,7 +515,9 @@ export function addCommand(input: CommandInput): CommandEntry {
     order: data.commands.length,
     createdAt: Date.now(),
     // 表单清空端口时给的是 null，落盘口径统一成「字段不存在」
-    ...(port == null ? {} : { port }),
+    ...(port == null
+      ? {}
+      : { port }),
   }
   data.commands.push(entry)
   persist()

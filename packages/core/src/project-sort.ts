@@ -25,5 +25,7 @@ export function isProjectSort(value: unknown): value is ProjectSort {
  * （比如将来删掉某一档、或者文件被手工改过）会让下拉一个都对不上，显示成空白。
  */
 export function sanitizeProjectSort(value: unknown): ProjectSort {
-  return isProjectSort(value) ? value : PROJECT_SORT_DEFAULT
+  return isProjectSort(value)
+    ? value
+    : PROJECT_SORT_DEFAULT
 }

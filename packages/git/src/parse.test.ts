@@ -42,7 +42,10 @@ describe('parseRepoInfo', () => {
   })
 
   it('名字缺失时用根目录末段', () => {
-    const info = parseRepoInfo({ root: 'E:/work/demo', head: HASH.toUpperCase() })
+    const info = parseRepoInfo({
+      root: 'E:/work/demo',
+      head: HASH.toUpperCase(),
+    })
     expect(info).toEqual({
       root: 'E:/work/demo',
       name: 'demo',
@@ -64,7 +67,9 @@ describe('parseRepoInfo', () => {
 
 describe('parseBranchList', () => {
   it('只留非空名字并去重', () => {
-    expect(parseBranchList({ branches: ['main', ' dev ', '', null, 'main'] })).toEqual({
+    expect(parseBranchList({
+      branches: ['main', ' dev ', '', null, 'main'],
+    })).toEqual({
       branches: ['main', 'dev'],
     })
   })
@@ -77,7 +82,9 @@ describe('parseBranchList', () => {
 
 describe('parseAuthorList', () => {
   it('只留非空名字、去重并按原顺序回传（排序在 Rust 侧已做）', () => {
-    expect(parseAuthorList({ authors: ['杨峰', ' yaojian ', '', null, '杨峰'] })).toEqual({
+    expect(parseAuthorList({
+      authors: ['杨峰', ' yaojian ', '', null, '杨峰'],
+    })).toEqual({
       authors: ['杨峰', 'yaojian'],
     })
   })
@@ -93,7 +100,12 @@ describe('parseCommitPage', () => {
     const page = parseCommitPage({
       hasMore: true,
       commits: [
-        { hash: HASH, time: 1700000000000, author: 'muyian', subject: '第一条' },
+        {
+          hash: HASH,
+          time: 1700000000000,
+          author: 'muyian',
+          subject: '第一条',
+        },
         { hash: 'not-a-hash', time: 1700000000000, subject: '坏的' },
         { hash: OTHER, time: 0, subject: '没有时间' },
       ],
@@ -108,7 +120,12 @@ describe('parseCommitPage', () => {
   it('父提交只留合法哈希，标题为空也保留（空提交说明是合法的）', () => {
     const page = parseCommitPage({
       commits: [
-        { hash: HASH, time: 1, parents: [OTHER, 'bad'], subject: '' },
+        {
+          hash: HASH,
+          time: 1,
+          parents: [OTHER, 'bad'],
+          subject: '',
+        },
       ],
     })
     expect(page.commits).toHaveLength(1)
@@ -122,22 +139,49 @@ describe('parseTreePage', () => {
     const page = parseTreePage({
       truncated: true,
       entries: [
-        { name: 'src', path: 'src', type: 'dir', size: 0 },
-        { name: 'a.txt', path: 'src/a.txt', type: 'weird', size: 12 },
+        {
+          name: 'src',
+          path: 'src',
+          type: 'dir',
+          size: 0,
+        },
+        {
+          name: 'a.txt',
+          path: 'src/a.txt',
+          type: 'weird',
+          size: 12,
+        },
         { name: 'no-path', type: 'file' },
       ],
     })
 
     expect(page.truncated).toBe(true)
     expect(page.entries).toEqual([
-      { name: 'src', path: 'src', type: 'dir', size: 0 },
-      { name: 'a.txt', path: 'src/a.txt', type: 'file', size: 12 },
+      {
+        name: 'src',
+        path: 'src',
+        type: 'dir',
+        size: 0,
+      },
+      {
+        name: 'a.txt',
+        path: 'src/a.txt',
+        type: 'file',
+        size: 12,
+      },
     ])
   })
 
   it('文件路径不裁首尾空格（Windows 允许以空格开头的文件名）', () => {
     const page = parseTreePage({
-      entries: [{ name: ' spaced.txt', path: 'dir/ spaced.txt', type: 'file', size: 1 }],
+      entries: [
+        {
+          name: ' spaced.txt',
+          path: 'dir/ spaced.txt',
+          type: 'file',
+          size: 1,
+        },
+      ],
     })
     expect(page.entries[0].path).toBe('dir/ spaced.txt')
     expect(page.entries[0].name).toBe(' spaced.txt')
@@ -150,7 +194,14 @@ describe('parseCommitDetail', () => {
       hash: HASH,
       time: 1,
       body: '第一行\n\n正文',
-      files: [{ path: 'a.txt', status: 'a', added: 2, deleted: 0 }],
+      files: [
+        {
+          path: 'a.txt',
+          status: 'a',
+          added: 2,
+          deleted: 0,
+        },
+      ],
     })
 
     expect(detail?.isRoot).toBe(true)
@@ -212,7 +263,12 @@ describe('parseCompare / parseGitPatch / statusLabel', () => {
 
 describe('parseFileContent', () => {
   it('全文文本与标志收敛', () => {
-    expect(parseFileContent({ text: 'a\nb\n', binary: false, lossy: 1, truncated: true })).toEqual({
+    expect(parseFileContent({
+      text: 'a\nb\n',
+      binary: false,
+      lossy: 1,
+      truncated: true,
+    })).toEqual({
       text: 'a\nb\n',
       binary: false,
       tooLarge: false,

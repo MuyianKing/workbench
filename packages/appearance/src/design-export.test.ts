@@ -67,7 +67,9 @@ describe('dESIGN.md 导出（74 套真实数据）', () => {
         if (lineHeight === '—' || !lineHeight.startsWith('`'))
           continue
         const value = Number(lineHeight.replace(/`/g, ''))
-        expect(Number.isFinite(value) ? value <= 2 : true, `${style.brand} 的 ${cells[1]}`).toBe(true)
+        expect(Number.isFinite(value)
+          ? value <= 2
+          : true, `${style.brand} 的 ${cells[1]}`).toBe(true)
       }
     }
   })

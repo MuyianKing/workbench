@@ -29,7 +29,10 @@ const scrollRef = ref<HTMLElement | null>(null)
  * （左栏点开的文件在清单里不一定是第一个），只高亮不滚过去等于没选中。
  */
 watch(
-  [() => props.activePath, () => props.files],
+  [
+    () => props.activePath,
+    () => props.files,
+  ],
   async () => {
     await nextTick()
     scrollRef.value

@@ -6,14 +6,24 @@ describe('autoToolbarPosition', () => {
 
   it('默认贴选区下方、横向贴右缘', () => {
     const canvas = { width: 1920, height: 1080 }
-    const rect = { x: 100, y: 100, width: 400, height: 300 }
+    const rect = {
+      x: 100,
+      y: 100,
+      width: 400,
+      height: 300,
+    }
     // top = 100 + 300 + 10；right = 100 + 400 - 200
     expect(autoToolbarPosition(rect, toolbar, canvas, 10)).toEqual({ x: 300, y: 410 })
   })
 
   it('下面放不下翻到上面', () => {
     const canvas = { width: 1920, height: 1080 }
-    const rect = { x: 100, y: 900, width: 400, height: 170 }
+    const rect = {
+      x: 100,
+      y: 900,
+      width: 400,
+      height: 170,
+    }
     // 900 + 170 + 10 + 60 > 1080 → 翻上去：900 - 60 - 10
     expect(autoToolbarPosition(rect, toolbar, canvas, 10)).toEqual({ x: 300, y: 830 })
   })
@@ -36,7 +46,12 @@ describe('autoToolbarPosition', () => {
   it('贴右缘出画布时夹回来', () => {
     const canvas = { width: 1000, height: 800 }
     // 选区贴着画布右缘：右缘 1000 > 1000 - 10，right = 1000 - 200 超出上限
-    const rect = { x: 910, y: 100, width: 90, height: 100 }
+    const rect = {
+      x: 910,
+      y: 100,
+      width: 90,
+      height: 100,
+    }
     expect(autoToolbarPosition(rect, toolbar, canvas, 10)).toEqual({ x: 790, y: 210 })
   })
 

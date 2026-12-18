@@ -28,7 +28,9 @@ export function customRefIndex(ref: string | undefined): number | null {
   if (!/^\d+$/.test(raw))
     return null
   const index = Number(raw)
-  return Number.isSafeInteger(index) ? index : null
+  return Number.isSafeInteger(index)
+    ? index
+    : null
 }
 
 /**
@@ -43,5 +45,7 @@ export function commandLabel(
   if (index === null)
     return ref
   const name = customs[index]?.name
-  return name ? `自定义：${name}` : ref
+  return name
+    ? `自定义：${name}`
+    : ref
 }

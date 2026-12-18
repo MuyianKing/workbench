@@ -34,10 +34,30 @@ export const MAIL_ACCOUNTS_MAX = 5
  *  foxmail.com 的邮箱也是腾讯这套收发服务器（与 QQ 邮箱同一把授权码）。
  */
 const HOST_PRESETS: Record<string, { imapHost: string, imapPort: number, smtpHost: string, smtpPort: number }> = {
-  '163.com': { imapHost: 'imap.163.com', imapPort: 993, smtpHost: 'smtp.163.com', smtpPort: 465 },
-  '126.com': { imapHost: 'imap.126.com', imapPort: 993, smtpHost: 'smtp.126.com', smtpPort: 465 },
-  'qq.com': { imapHost: 'imap.qq.com', imapPort: 993, smtpHost: 'smtp.qq.com', smtpPort: 465 },
-  'foxmail.com': { imapHost: 'imap.qq.com', imapPort: 993, smtpHost: 'smtp.qq.com', smtpPort: 465 },
+  '163.com': {
+    imapHost: 'imap.163.com',
+    imapPort: 993,
+    smtpHost: 'smtp.163.com',
+    smtpPort: 465,
+  },
+  '126.com': {
+    imapHost: 'imap.126.com',
+    imapPort: 993,
+    smtpHost: 'smtp.126.com',
+    smtpPort: 465,
+  },
+  'qq.com': {
+    imapHost: 'imap.qq.com',
+    imapPort: 993,
+    smtpHost: 'smtp.qq.com',
+    smtpPort: 465,
+  },
+  'foxmail.com': {
+    imapHost: 'imap.qq.com',
+    imapPort: 993,
+    smtpHost: 'smtp.qq.com',
+    smtpPort: 465,
+  },
 }
 
 /** 按地址后缀查官方服务器预设；认不出返回 null。 */
@@ -52,7 +72,9 @@ export function sanitizeMailAddress(raw: unknown): string {
     .trim()
     .toLowerCase()
     .slice(0, MAIL_ADDRESS_MAX)
-  return value.includes('@') ? value : ''
+  return value.includes('@')
+    ? value
+    : ''
 }
 
 /**

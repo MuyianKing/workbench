@@ -57,7 +57,9 @@ interface CodeBuddyUsageJson {
 }
 
 function finite(value: unknown): number {
-  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0
+  return typeof value === 'number' && Number.isFinite(value) && value > 0
+    ? Math.floor(value)
+    : 0
 }
 
 /**
@@ -114,7 +116,9 @@ export function collectCodeBuddyLogText(
       continue
     const requestMatch2 = line.match(REQUEST_OF_USAGE_RE)
     const model
-      = (requestMatch2 ? state.requestModel.get(requestMatch2[1]) : undefined) ?? state.lastModel
+      = (requestMatch2
+        ? state.requestModel.get(requestMatch2[1])
+        : undefined) ?? state.lastModel
 
     const cacheRead = finite(usage.cacheTokens)
     const step: TokenCounters = {

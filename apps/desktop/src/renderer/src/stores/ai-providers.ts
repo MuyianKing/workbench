@@ -93,7 +93,9 @@ export function useAiProviders(options: {
     }
 
     const next = providers.value.some(item => item.id === target)
-      ? providers.value.map(item => (item.id === target ? provider : item))
+      ? providers.value.map(item => (item.id === target
+          ? provider
+          : item))
       : [...providers.value, provider]
     const saved = await updateSettings({
       aiProviders: next,
@@ -165,7 +167,9 @@ export function useAiProviders(options: {
 
   /** 打开 / 停用一个服务（停用的不进 models.json，也当不了默认模型） */
   async function toggleProvider(id: string, enabled: boolean): Promise<void> {
-    const next = providers.value.map(item => (item.id === id ? { ...item, enabled } : item))
+    const next = providers.value.map(item => (item.id === id
+      ? { ...item, enabled }
+      : item))
     const saved = await updateSettings({ aiProviders: next })
     if (!saved)
       return

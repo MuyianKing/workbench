@@ -27,7 +27,12 @@ const emit = defineEmits<{
 /** 菜单项：删除是找不回来的那一种，常驻危险档 */
 const items: FloatingMenuItem[] = [
   { name: 'edit', label: '编辑联系人', icon: EditPen },
-  { name: 'delete', label: '删除联系人', icon: Delete, danger: true },
+  {
+    name: 'delete',
+    label: '删除联系人',
+    icon: Delete,
+    danger: true,
+  },
 ]
 </script>
 

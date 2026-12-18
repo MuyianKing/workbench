@@ -71,7 +71,9 @@ export function sanitizeSkillSyncDir(raw: unknown): string {
     return ''
 
   const cleaned = parts.join('/')
-  return cleaned.length <= SKILL_DIR_MAX ? cleaned : ''
+  return cleaned.length <= SKILL_DIR_MAX
+    ? cleaned
+    : ''
 }
 
 /** 列表里的一项：名字与描述从 SKILL.md 的 frontmatter 提取（自动，不用登记） */
@@ -181,8 +183,14 @@ export function mergeVersionCopies(
     else byRel.set(file.rel, { rel: file.rel, base: file.content ?? '', incoming: null })
   }
 
-  return [...byRel.values()].sort((left, right) =>
-    left.rel < right.rel ? -1 : left.rel > right.rel ? 1 : 0,
+  return [
+    ...byRel.values(),
+  ].sort((left, right) =>
+    left.rel < right.rel
+      ? -1
+      : left.rel > right.rel
+        ? 1
+        : 0,
   )
 }
 
@@ -251,7 +259,11 @@ export function compareSkillCopy(
       changed.push(file.rel)
   }
 
-  const byRel = (left: string, right: string): number => (left < right ? -1 : left > right ? 1 : 0)
+  const byRel = (left: string, right: string): number => (left < right
+    ? -1
+    : left > right
+      ? 1
+      : 0)
   added.sort(byRel)
   changed.sort(byRel)
 
@@ -273,7 +285,9 @@ export function compareSkillCopy(
 /** 一份副本里的清单版本：没有 SKILL.md、或版本读不出，都按 `0.0.0`（与 compareSkillVersions 同一兜底） */
 function versionOfFiles(files: readonly SkillFileCopy[]): string {
   const skillMd = files.find(file => file.rel === SKILL_FILE)
-  return (skillMd?.content ? skillVersionOf(skillMd.content) : '') || '0.0.0'
+  return (skillMd?.content
+    ? skillVersionOf(skillMd.content)
+    : '') || '0.0.0'
 }
 
 /** 换行归一：CRLF 与 LF 是同一份内容，比对与差异表都按归一后的读 */
@@ -285,7 +299,9 @@ function normalizeLf(text: string): string {
 function lfCopies(files: readonly SkillFileCopy[]): SkillFileCopy[] {
   return files.map(file => ({
     rel: file.rel,
-    content: file.content === null ? null : normalizeLf(file.content),
+    content: file.content === null
+      ? null
+      : normalizeLf(file.content),
   }))
 }
 
@@ -395,7 +411,9 @@ export function hasSkillFrontmatter(text: string): boolean {
  */
 export function skillVersionOf(text: string): string {
   const match = SKILL_VERSION_PATTERN.exec(parseSkillFrontmatter(text).version.trim())
-  return match ? `${match[1]}.${match[2]}.${match[3]}` : ''
+  return match
+    ? `${match[1]}.${match[2]}.${match[3]}`
+    : ''
 }
 
 /**
@@ -409,15 +427,22 @@ export function compareSkillVersions(a: string, b: string): number {
   const segmentsOf = (version: string): [number, number, number] => {
     const match = SKILL_VERSION_PATTERN.exec(version.trim())
     return match
-      ? [Number(match[1]), Number(match[2]), Number(match[3])]
+      ? [
+          Number(match[1]),
+          Number(match[2]),
+          Number(match[3]),
+        ]
       : [0, 0, 0]
   }
 
   const left = segmentsOf(a)
   const right = segmentsOf(b)
   for (let index = 0; index < 3; index += 1) {
-    if (left[index] !== right[index])
-      return left[index] < right[index] ? -1 : 1
+    if (left[index] !== right[index]) {
+      return left[index] < right[index]
+        ? -1
+        : 1
+    }
   }
   return 0
 }
@@ -485,19 +510,27 @@ export function toSkillEntry(raw: {
   fileCount?: unknown
   skillMd?: unknown
 }): SkillEntry | null {
-  const id = typeof raw.id === 'string' ? raw.id.trim() : ''
+  const id = typeof raw.id === 'string'
+    ? raw.id.trim()
+    : ''
   if (!id)
     return null
 
-  const meta = parseSkillFrontmatter(typeof raw.skillMd === 'string' ? raw.skillMd : '')
+  const meta = parseSkillFrontmatter(typeof raw.skillMd === 'string'
+    ? raw.skillMd
+    : '')
   return {
     id,
     name: meta.name || id,
     description: meta.description,
     // 归一化（去 v 前缀）；没写或写了不合语义的如实空串 —— 保存那一关会把它拦下
-    version: skillVersionOf(typeof raw.skillMd === 'string' ? raw.skillMd : ''),
+    version: skillVersionOf(typeof raw.skillMd === 'string'
+      ? raw.skillMd
+      : ''),
     hasSkillMd: typeof raw.skillMd === 'string',
-    fileCount: typeof raw.fileCount === 'number' && Number.isFinite(raw.fileCount) ? raw.fileCount : 0,
+    fileCount: typeof raw.fileCount === 'number' && Number.isFinite(raw.fileCount)
+      ? raw.fileCount
+      : 0,
   }
 }
 

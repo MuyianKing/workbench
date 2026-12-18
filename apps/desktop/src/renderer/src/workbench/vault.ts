@@ -51,7 +51,9 @@ export async function keyState(): Promise<Result<VaultKeyState>> {
   if (!stored.ok)
     return fail(stored.error ?? '读取本机密钥失败')
 
-  const key = stored.data ? parseKeyString(stored.data) : null
+  const key = stored.data
+    ? parseKeyString(stored.data)
+    : null
   return ok({
     exists: Boolean(key),
     unlocked: false,
@@ -60,7 +62,9 @@ export async function keyState(): Promise<Result<VaultKeyState>> {
      * 只是不把它放进内存。收起那一屏上要显示的正是它 —— 让用户核对两台机器拿的是不是同一把，
      * 而那时界面恰恰是锁着的。之前这里返回空串，界面上就是「公钥指纹 —」，等于没说。
      */
-    fingerprint: key ? await publicKeyFingerprint(key) : '',
+    fingerprint: key
+      ? await publicKeyFingerprint(key)
+      : '',
   })
 }
 
@@ -116,7 +120,9 @@ async function adoptStoredKey(): Promise<Result<VaultKeyState>> {
   if (!stored.ok)
     return fail(stored.error ?? '读取本机密钥失败')
 
-  const key = stored.data ? parseKeyString(stored.data) : null
+  const key = stored.data
+    ? parseKeyString(stored.data)
+    : null
   if (!key)
     return fail('这台机器上还没有保险库密钥，先创建或导入一把')
 
@@ -177,14 +183,22 @@ async function adoptKey(next: VaultPrivateKey, previous: VaultPrivateKey | null)
       }
     }
     if (entry) {
-      kept.push({ id: item.id, updatedAt, by: device.id, ...(await seal(publicKeyOf(next), entry)) })
+      kept.push({
+        id: item.id,
+        updatedAt,
+        by: device.id,
+        ...(await seal(publicKeyOf(next), entry)),
+      })
     }
     else {
       rest.push(tombstoneOf(item, updatedAt, device.id))
     }
   }
 
-  return saveFile(vaultFileOf(next, [...rest, ...kept]))
+  return saveFile(vaultFileOf(next, [
+    ...rest,
+    ...kept,
+  ]))
 }
 
 /**
@@ -202,7 +216,9 @@ export async function createKey(replace: boolean): Promise<Result<VaultKeyState>
   const previous = currentKey()
   const key = await createVaultKey()
   const written = await guard(
-    invoke<null>('vault_key_write', { key: encodeKeyString(key) }),
+    invoke<null>('vault_key_write', {
+      key: encodeKeyString(key),
+    }),
     '保存本机密钥失败',
   )
   if (!written.ok)
@@ -230,7 +246,9 @@ export async function importKey(text: string): Promise<Result<VaultKeyState>> {
 
   const previous = currentKey()
   const written = await guard(
-    invoke<null>('vault_key_write', { key: encodeKeyString(key) }),
+    invoke<null>('vault_key_write', {
+      key: encodeKeyString(key),
+    }),
     '保存本机密钥失败',
   )
   if (!written.ok)
@@ -259,7 +277,10 @@ export async function exportKey(path: string): Promise<Result<null>> {
   if (!cachedKey)
     return fail('先解锁再导出')
   return guard(
-    invoke<null>('vault_key_export', { path, key: encodeKeyString(cachedKey) }),
+    invoke<null>('vault_key_export', {
+      path,
+      key: encodeKeyString(cachedKey),
+    }),
     '导出密钥失败',
   )
 }
@@ -308,7 +329,10 @@ export async function load(): Promise<Result<VaultLoaded>> {
 
   const parsed
     = raw.data === null || raw.data === undefined
-      ? { file: emptyVaultFile(publicKeyOf(key)), dropped: 0 }
+      ? {
+          file: emptyVaultFile(publicKeyOf(key)),
+          dropped: 0,
+        }
       : parseVaultFile(raw.data)
   if (!parsed)
     return fail('本机那份 vault.json 认不出来（可能被手工改坏了）')
@@ -353,14 +377,27 @@ export async function save(input: VaultWriteInput): Promise<Result<VaultRecord>>
   // 刷新一次分组标签就换了个写法
   const entry = sanitizeVaultEntry(input.entry)
   const sealed = await seal(publicKeyOf(key), entry)
-  const item: VaultItem = { id: input.id, updatedAt, by: device.id, ...sealed }
+  const item: VaultItem = {
+    id: input.id,
+    updatedAt,
+    by: device.id,
+    ...sealed,
+  }
 
-  const items = [...file.data!.items.filter(existing => existing.id !== input.id), item]
+  const items = [
+    ...file.data!.items.filter(existing => existing.id !== input.id),
+    item,
+  ]
   const written = await saveFile(vaultFileOf(key, items))
   if (!written.ok)
     return fail(written.error ?? '保存保险库失败')
 
-  return ok({ ...entry, id: input.id, updatedAt, by: device.id })
+  return ok({
+    ...entry,
+    id: input.id,
+    updatedAt,
+    by: device.id,
+  })
 }
 
 /** 删一条：换成墓碑。空壳留着是为了让别的机器别把它复活（见 packages/vault/src/vault.ts 的 mergeVaultItems） */
@@ -422,7 +459,9 @@ async function pushRemote(
   return ok({
     pushed: value.pushed,
     // 远端被别的机器改过时它交回一份新的；那份认不出来就当作没拿到
-    remote: value.remote === null || value.remote === undefined ? null : (parseVaultFile(value.remote)?.file ?? null),
+    remote: value.remote === null || value.remote === undefined
+      ? null
+      : (parseVaultFile(value.remote)?.file ?? null),
     reason: value.reason,
   })
 }
@@ -504,5 +543,7 @@ export async function remoteKeyStatus(repo: string): Promise<Result<'none' | 'ma
     return fail(remote.error ?? '读取仓库失败')
   if (!remote.data)
     return ok('none')
-  return ok(sameVaultKey(remote.data, publicKeyOf(key)) ? 'match' : 'mismatch')
+  return ok(sameVaultKey(remote.data, publicKeyOf(key))
+    ? 'match'
+    : 'mismatch')
 }

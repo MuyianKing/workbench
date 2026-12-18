@@ -68,14 +68,19 @@ describe('bumpDay', () => {
   })
 
   it('时间戳非法时原样返回', () => {
-    const counts = { '2026-09-10': { run: 1 } }
+    const counts = {
+      '2026-09-10': { run: 1 },
+    }
     expect(bumpDay(counts, 'run', Number.NaN)).toBe(counts)
   })
 })
 
 describe('pruneDays', () => {
   it('丢掉超出保留范围的旧计数', () => {
-    const counts = { [TODAY_KEY]: { run: 2 }, '2020-01-01': { run: 9 } }
+    const counts = {
+      [TODAY_KEY]: { run: 2 },
+      '2020-01-01': { run: 9 },
+    }
     const pruned = pruneDays(counts, TODAY)
     expect(pruned[TODAY_KEY]).toEqual({ run: 2 })
     expect(pruned['2020-01-01']).toBeUndefined()
@@ -83,7 +88,9 @@ describe('pruneDays', () => {
 
   it('保留边界上的那一天', () => {
     const edge = dayKey(addDays(TODAY, -(ACTIVITY_DAYS - 1)))
-    expect(pruneDays({ [edge]: { run: 1 } }, TODAY)[edge]).toEqual({ run: 1 })
+    expect(pruneDays({
+      [edge]: { run: 1 },
+    }, TODAY)[edge]).toEqual({ run: 1 })
   })
 
   it('丢掉非正数与认不出的来源；一天的分项全烂掉时连这天一起去掉', () => {
@@ -94,7 +101,9 @@ describe('pruneDays', () => {
       },
       TODAY,
     )
-    expect(pruned).toEqual({ '2026-09-09': { note: 4 } })
+    expect(pruned).toEqual({
+      '2026-09-09': { note: 4 },
+    })
   })
 })
 
@@ -108,11 +117,16 @@ describe('sanitizeActivity', () => {
         '2026-09-08': { run: 0 },
         '2026-09-07': 'x',
       }),
-    ).toEqual({ [TODAY_KEY]: { run: 4, note: 2 }, '2026-09-09': { ai: 1 } })
+    ).toEqual({
+      [TODAY_KEY]: { run: 4, note: 2 },
+      '2026-09-09': { ai: 1 },
+    })
   })
 
   it('老数据文件里的裸数字按「启动 / 打包」收下（迁移只此一处）', () => {
-    expect(sanitizeActivity({ [TODAY_KEY]: 7, '2026-09-09': 0 })).toEqual({ [TODAY_KEY]: { run: 7 } })
+    expect(sanitizeActivity({ [TODAY_KEY]: 7, '2026-09-09': 0 })).toEqual({
+      [TODAY_KEY]: { run: 7 },
+    })
   })
 
   it('非对象一律当空处理', () => {
@@ -124,16 +138,23 @@ describe('sanitizeActivity', () => {
 
 describe('totalOf', () => {
   it('各来源求和', () => {
-    expect(totalOf({ [TODAY_KEY]: { run: 3, log: 2, kb: 1 } })).toEqual({ [TODAY_KEY]: 6 })
+    expect(totalOf({
+      [TODAY_KEY]: { run: 3, log: 2, kb: 1 },
+    })).toEqual({ [TODAY_KEY]: 6 })
   })
 
   it('空的那天不出现在总数里', () => {
-    expect(totalOf({ [TODAY_KEY]: {}, '2026-09-09': { run: 0 } })).toEqual({})
+    expect(totalOf({
+      [TODAY_KEY]: {},
+      '2026-09-09': { run: 0 },
+    })).toEqual({})
     expect(totalOf({})).toEqual({})
   })
 
   it('求和结果可以直接喂给日历', () => {
-    const calendar = buildActivityCalendar(totalOf({ [TODAY_KEY]: { run: 2, note: 2 } }), TODAY)
+    const calendar = buildActivityCalendar(totalOf({
+      [TODAY_KEY]: { run: 2, note: 2 },
+    }), TODAY)
     expect(calendar.total).toBe(4)
     expect(calendar.max).toBe(4)
   })
@@ -267,8 +288,13 @@ describe('streakOf', () => {
 describe('mergeActivityBreakdowns', () => {
   it('同一天同一来源相加，不同日期各自保留', () => {
     const merged = mergeActivityBreakdowns([
-      { '2026-09-10': { run: 2, note: 1 } },
-      { '2026-09-10': { run: 1, ai: 3 }, '2026-09-09': { kb: 1 } },
+      {
+        '2026-09-10': { run: 2, note: 1 },
+      },
+      {
+        '2026-09-10': { run: 1, ai: 3 },
+        '2026-09-09': { kb: 1 },
+      },
     ])
     expect(merged).toEqual({
       '2026-09-10': { run: 3, note: 1, ai: 3 },
@@ -278,8 +304,12 @@ describe('mergeActivityBreakdowns', () => {
   })
 
   it('不改动传进来的账本', () => {
-    const a = { '2026-09-10': { run: 1 } }
-    const b = { '2026-09-10': { run: 2 } }
+    const a = {
+      '2026-09-10': { run: 1 },
+    }
+    const b = {
+      '2026-09-10': { run: 2 },
+    }
     mergeActivityBreakdowns([a, b])
     expect(a['2026-09-10']).toEqual({ run: 1 })
     expect(b['2026-09-10']).toEqual({ run: 2 })
@@ -287,9 +317,14 @@ describe('mergeActivityBreakdowns', () => {
 
   it('认不出的日期键与来源、非正数一律不收', () => {
     const merged = mergeActivityBreakdowns([
-      { 'not-a-day': { run: 8 }, '2026-09-10': { run: 1, unknown: 9, note: 0 } } as never,
+      {
+        'not-a-day': { run: 8 },
+        '2026-09-10': { run: 1, unknown: 9, note: 0 },
+      } as never,
     ])
-    expect(merged).toEqual({ '2026-09-10': { run: 1 } })
+    expect(merged).toEqual({
+      '2026-09-10': { run: 1 },
+    })
   })
 
   it('空表与缺参都不炸', () => {
@@ -303,17 +338,26 @@ describe('sanitizeActivityShard', () => {
     const shard = sanitizeActivityShard({
       version: 1,
       device: ' dev-a ',
-      activity: { '2026-09-10': { run: 2, unknown: 1 }, 'bad': { run: 1 } },
+      activity: {
+        '2026-09-10': { run: 2, unknown: 1 },
+        'bad': { run: 1 },
+      },
     })
     expect(shard).toEqual({
       version: ACTIVITY_SHARD_VERSION,
       device: 'dev-a',
-      activity: { '2026-09-10': { run: 2 } },
+      activity: {
+        '2026-09-10': { run: 2 },
+      },
     })
   })
 
   it('没有设备 id 的整份丢掉（分不出本机就会重复计数）', () => {
-    expect(sanitizeActivityShard({ activity: { '2026-09-10': { run: 1 } } })).toBeNull()
+    expect(sanitizeActivityShard({
+      activity: {
+        '2026-09-10': { run: 1 },
+      },
+    })).toBeNull()
     expect(sanitizeActivityShard({ device: '  ', activity: {} })).toBeNull()
     expect(sanitizeActivityShard(null)).toBeNull()
     expect(sanitizeActivityShard([])).toBeNull()

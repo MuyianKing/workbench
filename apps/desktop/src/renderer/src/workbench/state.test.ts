@@ -54,7 +54,13 @@ describe('适配层交出去的列表', () => {
     const rendered = (await state.quickAppList()).apps
     const before = state.quickApps().length
 
-    rendered.push({ id: 'ghost', name: '幽灵', target: 'C:\\ghost.exe', order: 99, createdAt: 0 })
+    rendered.push({
+      id: 'ghost',
+      name: '幽灵',
+      target: 'C:\\ghost.exe',
+      order: 99,
+      createdAt: 0,
+    })
 
     expect(state.quickApps()).toHaveLength(before)
   })
@@ -94,8 +100,14 @@ describe('老数据的搬家', () => {
   })
 
   it('主题文件里已经有外观时以它为准，不再回迁也不需要落盘', async () => {
-    rawTheme = { version: 2, appearance: { accentColor: '#22c55e' } }
-    rawData = { settings: { accentColor: '#ef4444' }, projects: [] }
+    rawTheme = {
+      version: 2,
+      appearance: { accentColor: '#22c55e' },
+    }
+    rawData = {
+      settings: { accentColor: '#ef4444' },
+      projects: [],
+    }
     calls.length = 0
 
     await state.initState()
@@ -133,7 +145,10 @@ describe('活跃度计数', () => {
 
   it('老数据文件里那个裸数字按「启动 / 打包」收下（迁移只此一处）', async () => {
     const today = dayKey(Date.now())
-    rawData = { projects: [], activity: { [today]: 5 } }
+    rawData = {
+      projects: [],
+      activity: { [today]: 5 },
+    }
     rawTheme = { version: 2, cards: {} }
     await state.initState()
 

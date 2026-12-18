@@ -57,7 +57,9 @@ function rangeTitleOf(range: WorkRange, now: number, custom?: WorkRangeBounds | 
 /** 时间维度的一节栏头：9月14日（周一）—— 星期恒有，相对说法（今天 / 昨天）在邮件里多余，不写 */
 function dayHeading(day: string, now: number): string {
   const meta = dayMeta(day, now)
-  return meta.weekday ? `${meta.title || day}（${meta.weekday}）` : meta.title || day
+  return meta.weekday
+    ? `${meta.title || day}（${meta.weekday}）`
+    : meta.title || day
 }
 
 /** 正文首行已经带列表标记（`- ` / `* ` / `+ ` / `1. `）：带了就原样，别再补一个 */
@@ -79,7 +81,10 @@ function sectionItemLines(entries: readonly WorkLogEntry[], dated: boolean, now:
     const lines = entry.content.replace(/\r\n|\r/g, '\n').split('\n')
     const body = LIST_MARK.test(lines[0] ?? '')
       ? lines.join('\n')
-      : [`- ${lines[0] ?? ''}`, ...lines.slice(1)].join('\n')
+      : [
+          `- ${lines[0] ?? ''}`,
+          ...lines.slice(1),
+        ].join('\n')
     if (!dated)
       return body
     return `**${dayMeta(entry.date, now).title || entry.date}**\n\n${body}`
@@ -120,7 +125,10 @@ export function workLogToMarkdown(input: WorkLogMarkdownInput): WorkLogMarkdown 
     chunks.push('', `## ${section.heading}`, '', sectionItemLines(section.list, section.dated, now).join(section.dated ? '\n\n' : '\n'))
   }
 
-  return { title, body: chunks.join('\n') }
+  return {
+    title,
+    body: chunks.join('\n'),
+  }
 }
 
 /**

@@ -31,7 +31,9 @@ function report(message: string, stack?: string): void {
 function describe(error: unknown): { message: string, stack?: string } {
   if (error instanceof Error)
     return { message: error.message, stack: error.stack }
-  return { message: String(error) }
+  return {
+    message: String(error),
+  }
 }
 
 /** 装全局钩子。main.ts 里 createApp 之后、mount 之前调一次。 */

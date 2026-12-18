@@ -20,7 +20,11 @@ function headerLine(time: number, model: string): string {
     type: 'request/header',
     seq: 15,
     time,
-    data: { header: { config: { provider: 'deepseek-official', model } } },
+    data: {
+      header: {
+        config: { provider: 'deepseek-official', model },
+      },
+    },
   })
 }
 
@@ -29,7 +33,12 @@ function messageLine(time: number, usage: Record<string, number>): string {
     type: 'assistant/message',
     seq: 19,
     time,
-    data: { turn: 1, step: 1, message: { role: 'assistant', content: [] }, usage },
+    data: {
+      turn: 1,
+      step: 1,
+      message: { role: 'assistant', content: [] },
+      usage,
+    },
   })
 }
 
@@ -58,7 +67,12 @@ describe('dSH 会话解析', () => {
   it('按事件时间的本地日期与请求声明的模型分桶', () => {
     const days = collect(
       headerLine(TIME, 'deepseek-flash'),
-      messageLine(TIME, { inputTokens: 161, outputTokens: 892, cacheReadTokens: 29696, reasoningTokens: 0 }),
+      messageLine(TIME, {
+        inputTokens: 161,
+        outputTokens: 892,
+        cacheReadTokens: 29696,
+        reasoningTokens: 0,
+      }),
     )
 
     const counters = days[dayKey(TIME)]['deepseek-flash']
@@ -99,7 +113,12 @@ describe('dSH 会话解析', () => {
     // v4（桌面端）的 usage 形状：字段比 v3 多一个 cacheWriteTokens
     const days = collect(
       headerLine(TIME, 'deepseek-flash'),
-      messageLine(TIME, { inputTokens: 6935, outputTokens: 83, cacheReadTokens: 768, cacheWriteTokens: 12 }),
+      messageLine(TIME, {
+        inputTokens: 6935,
+        outputTokens: 83,
+        cacheReadTokens: 768,
+        cacheWriteTokens: 12,
+      }),
     )
 
     const counters = days[dayKey(TIME)]['deepseek-flash']
@@ -144,20 +163,36 @@ describe('dSH 会话解析', () => {
       JSON.stringify({ type: 'session', version: 3, id: 'x' }),
       messageLine(TIME, { inputTokens: 5 }),
       // 没有 usage 的 assistant 事件
-      JSON.stringify({ type: 'assistant/message', seq: 20, time: TIME, data: { step: 2 } }),
+      JSON.stringify({
+        type: 'assistant/message',
+        seq: 20,
+        time: TIME,
+        data: { step: 2 },
+      }),
       // 时间拿不到日期
-      JSON.stringify({ type: 'assistant/message', time: 'oops', data: { usage: { inputTokens: 999 } } }),
+      JSON.stringify({
+        type: 'assistant/message',
+        time: 'oops',
+        data: {
+          usage: { inputTokens: 999 },
+        },
+      }),
     )
 
     const models = days[dayKey(TIME)]
-    expect(Object.keys(days)).toEqual([dayKey(TIME)])
+    expect(Object.keys(days)).toEqual([
+      dayKey(TIME),
+    ])
     expect(models[DSH_DEFAULT_MODEL].inputTokens).toBe(5)
     expect(models[DSH_DEFAULT_MODEL].requests).toBe(1)
   })
 
   it('负数与非数字的计数归零，不把坏数据带进快照', () => {
     const days = collect(messageLine(TIME, { inputTokens: -5, outputTokens: Number.NaN }))
-    expect(days[dayKey(TIME)][DSH_DEFAULT_MODEL]).toEqual({ ...emptyCounters(), requests: 1 })
+    expect(days[dayKey(TIME)][DSH_DEFAULT_MODEL]).toEqual({
+      ...emptyCounters(),
+      requests: 1,
+    })
   })
 
   it('空文本不出任何天', () => {

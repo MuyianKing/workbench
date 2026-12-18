@@ -33,7 +33,10 @@ const { dayStart } = useWallClock()
 /** 本机设备 id：只留本机条目（拿不到时 entriesOfDevice 不筛，退化成原来的样子） */
 const localDeviceId = computed(() => localDevice.value.id)
 
-onMounted(() => void Promise.all([workLog.loadDevice(), workLog.load()]))
+onMounted(() => void Promise.all([
+  workLog.loadDevice(),
+  workLog.load(),
+]))
 
 /**
  * 切回首页时确认一次：首页整页留在内存里（KeepAlive），卡片不会重新挂载。
@@ -79,11 +82,15 @@ const rows = computed<PanelRow[]>(() =>
     entriesOfDevice(entries.value, localDeviceId.value, localDeviceId.value),
     today.value,
   ).map((entry) => {
-    const project = entry.projectId ? projects.value.get(entry.projectId) : undefined
+    const project = entry.projectId
+      ? projects.value.get(entry.projectId)
+      : undefined
     return {
       id: entry.id,
       text: markdownToPlainText(entry.content),
-      ...(entry.projectId ? { projectId: entry.projectId } : {}),
+      ...(entry.projectId
+        ? { projectId: entry.projectId }
+        : {}),
       projectName: project?.name ?? null,
       projectColor: sanitizeProjectColor(project?.color),
       missing: !!entry.projectId && !project,

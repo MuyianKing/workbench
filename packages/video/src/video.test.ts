@@ -4,11 +4,20 @@ import { describe, expect, it } from 'vitest'
 import { buildVideoTree, clampVideoRate, countVideos, findVideoNode, fitVideoFloatGeometry, flattenVideoNodes, formatVideoTime, isVideoFile, nextVideoNode, nextVideoRate, pushVideoHistory, removeFromVideoHistory, resizeVideoFloat, sanitizeVideoHistory, sanitizeVideoLastRel, sanitizeVideoRoot, sanitizeVideoTreeExpanded, VIDEO_HISTORY_MAX, VIDEO_NEXT_SECONDS, VIDEO_RATES, VIDEO_SEEK_SECONDS, VIDEO_TREE_EXPANDED_MAX, videoAbsPath, videoChain, videoDisplayName } from './video'
 
 function dir(rel: string): VideoEntry {
-  return { rel, name: relName(rel), isDir: true }
+  return {
+    rel,
+    name: relName(rel),
+    isDir: true,
+  }
 }
 
 function video(rel: string, duration = 0): VideoEntry {
-  return { rel, name: relName(rel), isDir: false, duration }
+  return {
+    rel,
+    name: relName(rel),
+    isDir: false,
+    duration,
+  }
 }
 
 /** 路径的最后一段（与 Rust 回来的 name 字段同一个写法） */
@@ -50,12 +59,17 @@ describe('mP4 过滤与建树', () => {
   })
 
   it('父目录不在清单里时挂到根上', () => {
-    const tree = buildVideoTree([video('丢失的文件夹/第1集.mp4')])
+    const tree = buildVideoTree([
+      video('丢失的文件夹/第1集.mp4'),
+    ])
     expect(namesOf(tree)).toEqual(['第1集'])
   })
 
   it('duration 只认正的有限数，认不出按 0', () => {
-    const tree = buildVideoTree([video('a.mp4', 95), { rel: 'b.mp4', name: 'b.mp4', isDir: false }])
+    const tree = buildVideoTree([
+      video('a.mp4', 95),
+      { rel: 'b.mp4', name: 'b.mp4', isDir: false },
+    ])
     expect(findVideoNode(tree, 'a.mp4')?.duration).toBe(95)
     expect(findVideoNode(tree, 'b.mp4')?.duration).toBe(0)
   })
@@ -67,7 +81,12 @@ describe('mP4 过滤与建树', () => {
   })
 
   it('计数与按链找节点', () => {
-    const tree = buildVideoTree([dir('a'), video('a/1.mp4'), video('a/2.mp4'), video('b.mp4')])
+    const tree = buildVideoTree([
+      dir('a'),
+      video('a/1.mp4'),
+      video('a/2.mp4'),
+      video('b.mp4'),
+    ])
     expect(countVideos(tree)).toBe(3)
     expect(videoChain(tree, 'a/2.mp4').map(node => node.name)).toEqual(['a', '2'])
     expect(videoChain(tree, '不存在的.mp4')).toEqual([])
@@ -216,14 +235,22 @@ describe('播放顺序', () => {
   })
 
   it('下一个按树的展示顺序摊平：文件夹在前、深度优先，最后一个没有下一个', () => {
-    const tree = buildVideoTree([dir('a'), video('a/1.mp4'), video('a/2.mp4'), video('b.mp4')])
+    const tree = buildVideoTree([
+      dir('a'),
+      video('a/1.mp4'),
+      video('a/2.mp4'),
+      video('b.mp4'),
+    ])
     expect(nextVideoNode(tree, 'a/1.mp4')?.rel).toBe('a/2.mp4')
     expect(nextVideoNode(tree, 'a/2.mp4')?.rel).toBe('b.mp4')
     expect(nextVideoNode(tree, 'b.mp4')).toBeNull()
   })
 
   it('路径先归一化再匹配，认不出的返回 null', () => {
-    const tree = buildVideoTree([video('1.mp4'), video('2.mp4')])
+    const tree = buildVideoTree([
+      video('1.mp4'),
+      video('2.mp4'),
+    ])
     expect(nextVideoNode(tree, '\\1.mp4')?.rel).toBe('2.mp4')
     expect(nextVideoNode(tree, '不存在的.mp4')).toBeNull()
     expect(nextVideoNode(tree, '')).toBeNull()

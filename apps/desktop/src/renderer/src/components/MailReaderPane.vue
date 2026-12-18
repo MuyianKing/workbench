@@ -48,14 +48,18 @@ const partyText = computed(() => {
   const message = mail.active
   if (!message)
     return ''
-  return message.folder === 'sent' ? message.toText || '(无收件人)' : message.fromText
+  return message.folder === 'sent'
+    ? message.toText || '(无收件人)'
+    : message.fromText
 })
 
 const partyAddress = computed(() => {
   const message = mail.active
   if (!message)
     return ''
-  return message.folder === 'sent' ? message.toAddress : message.fromAddress
+  return message.folder === 'sent'
+    ? message.toAddress
+    : message.fromAddress
 })
 
 function reply(): void {
@@ -64,7 +68,9 @@ function reply(): void {
     return
   emit('reply', {
     from: message.account,
-    to: message.folder === 'sent' ? message.toAddress : message.fromAddress,
+    to: message.folder === 'sent'
+      ? message.toAddress
+      : message.fromAddress,
     subject: message.subject,
     text: message.text,
   })

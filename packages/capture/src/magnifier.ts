@@ -26,11 +26,16 @@ export interface MagnifierView {
  * （与 `floor(cells / 2)` 的偏移一致），不会随光标移动来回跳。
  */
 export function magnifierView(cursor: Point, zoom: number, side: number): MagnifierView {
-  const safeZoom = zoom > 0 ? zoom : 1
+  const safeZoom = zoom > 0
+    ? zoom
+    : 1
   const cells = Math.max(1, Math.round(side / safeZoom))
   const cell = side / cells
 
-  const pixel = { x: Math.floor(cursor.x), y: Math.floor(cursor.y) }
+  const pixel = {
+    x: Math.floor(cursor.x),
+    y: Math.floor(cursor.y),
+  }
   const half = Math.floor(cells / 2)
   const source: Rect = {
     x: pixel.x - half,

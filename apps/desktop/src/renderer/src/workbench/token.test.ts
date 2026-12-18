@@ -83,7 +83,15 @@ function shard(device: string, input: number, day = today()): Record<string, unk
     device,
     name: device,
     updatedAt: 1,
-    sources: { zcode: { days: { [day]: { 'glm-5': { inputTokens: input, requests: 1 } } } } },
+    sources: {
+      zcode: {
+        days: {
+          [day]: {
+            'glm-5': { inputTokens: input, requests: 1 },
+          },
+        },
+      },
+    },
   }
 }
 
@@ -144,7 +152,13 @@ beforeAll(() => {
             gatewayPublished.push(args ?? {})
             if (failPublish)
               return Promise.reject('仓库推不上去')
-            return Promise.resolve({ changed: true, pushed: true, rows: 1, months: 1, log: '' })
+            return Promise.resolve({
+              changed: true,
+              pushed: true,
+              rows: 1,
+              months: 1,
+              log: '',
+            })
           }
           case 'token_sync_config': {
             // 外观那条出口（设置 → 外观 →「同步一次」）：只写 config/，用量分片一概不碰
@@ -168,8 +182,12 @@ beforeAll(() => {
             const repo = String((args as { repo?: unknown })?.repo ?? '')
             const owned = cloneRepo === repo
             return Promise.resolve({
-              usage: owned ? remotes[repo] ?? [] : [],
-              config: owned ? remoteConfigs[repo] ?? [] : [],
+              usage: owned
+                ? remotes[repo] ?? []
+                : [],
+              config: owned
+                ? remoteConfigs[repo] ?? []
+                : [],
             })
           }
           default:
@@ -229,7 +247,10 @@ function addCodebuddyFile(name: string, text: string, mtimeMs = Date.now()): {
   size: number
 } {
   const item = { path: `C:\\logs\\${name}`, mtimeMs, size: text.length }
-  codebuddy = { found: true, files: [...codebuddy.files, item] }
+  codebuddy = {
+    found: true,
+    files: [...codebuddy.files, item],
+  }
   codebuddyText[item.path] = text
   return item
 }
@@ -241,8 +262,22 @@ function dshSession(
   at = Date.now(),
 ): string {
   return [
-    JSON.stringify({ type: 'request/header', seq: 15, time: at, data: { header: { config: { model } } } }),
-    JSON.stringify({ type: 'assistant/message', seq: 19, time: at, data: { turn: 1, step: 1, usage } }),
+    JSON.stringify({
+      type: 'request/header',
+      seq: 15,
+      time: at,
+      data: {
+        header: {
+          config: { model },
+        },
+      },
+    }),
+    JSON.stringify({
+      type: 'assistant/message',
+      seq: 19,
+      time: at,
+      data: { turn: 1, step: 1, usage },
+    }),
   ].join('\n')
 }
 
@@ -253,7 +288,10 @@ function addDshSession(name: string, text: string, mtimeMs = Date.now()): {
   size: number
 } {
   const item = { path: `C:\\.dsh\\${name}`, mtimeMs, size: text.length }
-  dsh = { found: true, sessions: [...dsh.sessions, item] }
+  dsh = {
+    found: true,
+    sessions: [...dsh.sessions, item],
+  }
   dshFrames[item.path] = text
   return item
 }
@@ -266,8 +304,12 @@ function workbuddySession(
     inputTokens: 36775,
     outputTokens: 280,
     totalTokens: 37055,
-    inputTokensDetails: [{ cached_tokens: 3520 }],
-    outputTokensDetails: [{ reasoning_tokens: 243 }],
+    inputTokensDetails: [
+      { cached_tokens: 3520 },
+    ],
+    outputTokensDetails: [
+      { reasoning_tokens: 243 },
+    ],
   },
   at = Date.now(),
 ): string {
@@ -286,7 +328,10 @@ function addWorkbuddySession(name: string, text: string, mtimeMs = Date.now()): 
   size: number
 } {
   const item = { path: `C:\\.workbuddy\\${name}`, mtimeMs, size: text.length }
-  workbuddy = { found: true, sessions: [...workbuddy.sessions, item] }
+  workbuddy = {
+    found: true,
+    sessions: [...workbuddy.sessions, item],
+  }
   workbuddyText[item.path] = text
   return item
 }
@@ -317,9 +362,29 @@ describe('zCode 按项目实读', () => {
   it('同一天同一个模型按项目各一行时,模型合计相加而不是后一行盖掉前一行', async () => {
     const day = today()
     rows = [
-      { day, model: 'glm-5', project: 'E:\\muyian\\Workbench', input: 30, cacheRead: 10, requests: 1 },
-      { day, model: 'glm-5', project: 'e:/muyian/workbench', input: 12, cacheRead: 2, requests: 1 },
-      { day, model: 'glm-5', input: 5, cacheRead: 0, requests: 1 },
+      {
+        day,
+        model: 'glm-5',
+        project: 'E:\\muyian\\Workbench',
+        input: 30,
+        cacheRead: 10,
+        requests: 1,
+      },
+      {
+        day,
+        model: 'glm-5',
+        project: 'e:/muyian/workbench',
+        input: 12,
+        cacheRead: 2,
+        requests: 1,
+      },
+      {
+        day,
+        model: 'glm-5',
+        input: 5,
+        cacheRead: 0,
+        requests: 1,
+      },
     ]
 
     const token = await freshToken()
@@ -342,13 +407,32 @@ describe('多机合并', () => {
     localFile = {
       version: 3,
       updatedAt: 0,
-      sources: { zcode: { days: { [day]: { 'glm-5': { inputTokens: 10, requests: 1 } } } } },
+      sources: {
+        zcode: {
+          days: {
+            [day]: {
+              'glm-5': { inputTokens: 10, requests: 1 },
+            },
+          },
+        },
+      },
     }
     // 仓库里先放着：自己上一轮推的旧副本 + 另一台机器推的
-    remotes[REPO] = [shard('dev-local', 10, day), shard('dev-b', 5, day)]
+    remotes[REPO] = [
+      shard('dev-local', 10, day),
+      shard('dev-b', 5, day),
+    ]
     // 上一次运行留下的克隆还属于这个仓库：分片读的是本地目录，首屏就该带上那台机器
     cloneRepo = REPO
-    rows = [{ day, model: 'glm-5', input: 10, cacheRead: 0, requests: 1 }]
+    rows = [
+      {
+        day,
+        model: 'glm-5',
+        input: 10,
+        cacheRead: 0,
+        requests: 1,
+      },
+    ]
 
     const token = await freshToken()
     const result = await token.getTokenUsage({ repo: REPO })
@@ -365,9 +449,25 @@ describe('多机合并', () => {
     localFile = {
       version: 3,
       updatedAt: 5,
-      sources: { zcode: { days: { [day]: { 'glm-5': { inputTokens: 10, requests: 1 } } } } },
+      sources: {
+        zcode: {
+          days: {
+            [day]: {
+              'glm-5': { inputTokens: 10, requests: 1 },
+            },
+          },
+        },
+      },
     }
-    rows = [{ day, model: 'glm-5', input: 10, cacheRead: 0, requests: 1 }]
+    rows = [
+      {
+        day,
+        model: 'glm-5',
+        input: 10,
+        cacheRead: 0,
+        requests: 1,
+      },
+    ]
 
     const token = await freshToken()
     await token.getTokenUsage({ repo: '' })
@@ -381,8 +481,18 @@ describe('多机合并', () => {
   it('没开同步就只看本机那份，别的设备不参与', async () => {
     const day = today()
     localFile = shard('dev-local', 10, day)
-    remotes[REPO] = [shard('dev-b', 5, day)]
-    rows = [{ day, model: 'glm-5', input: 10, cacheRead: 0, requests: 1 }]
+    remotes[REPO] = [
+      shard('dev-b', 5, day),
+    ]
+    rows = [
+      {
+        day,
+        model: 'glm-5',
+        input: 10,
+        cacheRead: 0,
+        requests: 1,
+      },
+    ]
 
     const token = await freshToken()
     const result = await token.getTokenUsage({ repo: '' })
@@ -400,7 +510,15 @@ describe('多机合并', () => {
    */
   it('内容没变时不重写磁盘那份', async () => {
     const day = today()
-    rows = [{ day, model: 'glm-5', input: 10, cacheRead: 0, requests: 1 }]
+    rows = [
+      {
+        day,
+        model: 'glm-5',
+        input: 10,
+        cacheRead: 0,
+        requests: 1,
+      },
+    ]
 
     const token = await freshToken()
     // 第一轮：磁盘上什么都没有，必须写
@@ -412,7 +530,15 @@ describe('多机合并', () => {
     expect(saveCount).toBe(1)
 
     // 第三轮：实读多了一条，必须写
-    rows = [{ day, model: 'glm-5', input: 25, cacheRead: 0, requests: 2 }]
+    rows = [
+      {
+        day,
+        model: 'glm-5',
+        input: 25,
+        cacheRead: 0,
+        requests: 2,
+      },
+    ]
     await token.getTokenUsage({ repo: '' })
     expect(saveCount).toBe(2)
   })
@@ -423,9 +549,25 @@ describe('多机合并', () => {
     localFile = {
       version: 3,
       updatedAt: 0,
-      sources: { zcode: { days: { [day]: { 'glm-5': { inputTokens: 10, requests: 1 } } } } },
+      sources: {
+        zcode: {
+          days: {
+            [day]: {
+              'glm-5': { inputTokens: 10, requests: 1 },
+            },
+          },
+        },
+      },
     }
-    rows = [{ day, model: 'glm-5', input: 10, cacheRead: 0, requests: 1 }]
+    rows = [
+      {
+        day,
+        model: 'glm-5',
+        input: 10,
+        cacheRead: 0,
+        requests: 1,
+      },
+    ]
 
     const token = await freshToken()
     await token.getTokenUsage({ repo: '' })
@@ -448,7 +590,15 @@ describe('首屏快照(只读本地)', () => {
     const day = today()
     // 上次落盘的是 10；这次实读会读到 99，快照不该拿到它
     localFile = shard('dev-local', 10, day)
-    rows = [{ day, model: 'glm-5', input: 99, cacheRead: 0, requests: 1 }]
+    rows = [
+      {
+        day,
+        model: 'glm-5',
+        input: 99,
+        cacheRead: 0,
+        requests: 1,
+      },
+    ]
     addCodebuddyFile('a.log', codebuddyLog(day, 'hy4-preview', 60, 0))
     addDshSession('a.zstd', dshSession())
 
@@ -469,7 +619,15 @@ describe('首屏快照(只读本地)', () => {
   it('只是个先手：实读随后把数字修正上去', async () => {
     const day = today()
     localFile = shard('dev-local', 10, day)
-    rows = [{ day, model: 'glm-5', input: 99, cacheRead: 0, requests: 1 }]
+    rows = [
+      {
+        day,
+        model: 'glm-5',
+        input: 99,
+        cacheRead: 0,
+        requests: 1,
+      },
+    ]
 
     const token = await freshToken()
     expect(inputOn(await token.getTokenUsageSnapshot({ repo: '' }))).toBe(10)
@@ -480,7 +638,9 @@ describe('首屏快照(只读本地)', () => {
     const day = today()
     const OTHER = 'https://gitee.com/me/other.git'
     localFile = shard('dev-local', 10, day)
-    remotes[REPO] = [shard('dev-b', 5, day)]
+    remotes[REPO] = [
+      shard('dev-b', 5, day),
+    ]
     // 上一次运行留下的克隆属于 REPO
     cloneRepo = REPO
 
@@ -559,7 +719,10 @@ describe('codeBuddy(扩展日志)', () => {
     const grown = { ...first, size: codebuddyText[first.path].length }
     // 没变大就说明这条用例是空转的（上面的断言只是碰巧成立）
     expect(grown.size).toBeGreaterThan(first.size)
-    codebuddy = { found: true, files: [grown, codebuddy.files[1]] }
+    codebuddy = {
+      found: true,
+      files: [grown, codebuddy.files[1]],
+    }
 
     await token.getTokenUsage({ repo: '' })
     expect(textReads).toHaveLength(4)
@@ -641,7 +804,10 @@ describe('dSH(会话文件)', () => {
     dshFrames[first.path] = `${dshSession('deepseek-flash', { inputTokens: 100 })}\n${dshSession('deepseek-flash', { inputTokens: 100 })}`
     const grown = { ...first, size: dshFrames[first.path].length }
     expect(grown.size).toBeGreaterThan(first.size)
-    dsh = { found: true, sessions: [grown, dsh.sessions[1]] }
+    dsh = {
+      found: true,
+      sessions: [grown, dsh.sessions[1]],
+    }
 
     expect(dshOf(await token.getTokenUsage({ repo: '' }), 'deepseek-flash')).toBe(207)
     expect(dshDecodes).toHaveLength(3)
@@ -654,7 +820,10 @@ describe('dSH(会话文件)', () => {
     const token = await freshToken()
     expect(dshOf(await token.getTokenUsage({ repo: '' }), 'deepseek-flash')).toBe(107)
 
-    dsh = { found: true, sessions: dsh.sessions.filter(item => item.path !== second.path) }
+    dsh = {
+      found: true,
+      sessions: dsh.sessions.filter(item => item.path !== second.path),
+    }
     delete dshFrames[second.path]
 
     // 快照是「取最大值、永不缩水」的，所以本机快照里的 107 会一直在（那是刻意的：
@@ -727,7 +896,10 @@ describe('workBuddy(会话正文)', () => {
     workbuddyText[first.path] = `${workbuddySession('hy3', { inputTokens: 100 })}\n${workbuddySession('hy3', { inputTokens: 100 })}`
     const grown = { ...first, size: workbuddyText[first.path].length }
     expect(grown.size).toBeGreaterThan(first.size)
-    workbuddy = { found: true, sessions: [grown, workbuddy.sessions[1]] }
+    workbuddy = {
+      found: true,
+      sessions: [grown, workbuddy.sessions[1]],
+    }
 
     expect(workbuddyOf(await token.getTokenUsage({ repo: '' }), 'hy3')).toBe(207)
     expect(textReads).toHaveLength(3)
@@ -752,7 +924,15 @@ describe('换同步仓库', () => {
   it('换了地址立刻按新地址同步一次，不再等节流窗口', async () => {
     const day = today()
     localFile = shard('dev-local', 10, day)
-    rows = [{ day, model: 'glm-5', input: 10, cacheRead: 0, requests: 1 }]
+    rows = [
+      {
+        day,
+        model: 'glm-5',
+        input: 10,
+        cacheRead: 0,
+        requests: 1,
+      },
+    ]
 
     const token = await freshToken()
     await token.getTokenUsage({ repo: REPO })
@@ -774,9 +954,19 @@ describe('换同步仓库', () => {
   it('换仓库后不再显示老仓库的别的设备', async () => {
     const day = today()
     localFile = shard('dev-local', 10, day)
-    rows = [{ day, model: 'glm-5', input: 10, cacheRead: 0, requests: 1 }]
+    rows = [
+      {
+        day,
+        model: 'glm-5',
+        input: 10,
+        cacheRead: 0,
+        requests: 1,
+      },
+    ]
     // 老仓库里有另一台机器的分片，新仓库是空的
-    remotes[REPO] = [shard('dev-old-repo', 999, day)]
+    remotes[REPO] = [
+      shard('dev-old-repo', 999, day),
+    ]
     // 上一次运行留下的克隆属于老仓库：首屏读的就是它，所以先把这份数据拿出来
     cloneRepo = REPO
 
@@ -801,7 +991,15 @@ describe('同步节流', () => {
   it('间隔内不重复推，手动同步绕过节流', async () => {
     const day = today()
     localFile = shard('dev-local', 10, day)
-    rows = [{ day, model: 'glm-5', input: 10, cacheRead: 0, requests: 1 }]
+    rows = [
+      {
+        day,
+        model: 'glm-5',
+        input: 10,
+        cacheRead: 0,
+        requests: 1,
+      },
+    ]
 
     const token = await freshToken()
     await token.getTokenUsage({ repo })
@@ -828,7 +1026,15 @@ describe('同步节流', () => {
       vi.setSystemTime(new Date(2026, 8, 14, 10, 0, 0))
       const day = today()
       localFile = shard('dev-local', 10, day)
-      rows = [{ day, model: 'glm-5', input: 10, cacheRead: 0, requests: 1 }]
+      rows = [
+        {
+          day,
+          model: 'glm-5',
+          input: 10,
+          cacheRead: 0,
+          requests: 1,
+        },
+      ]
 
       const token = await freshToken()
       await token.getTokenUsage({ repo })
@@ -855,7 +1061,15 @@ describe('同步节流', () => {
     const day = today()
     localFile = shard('dev-local', 10, day)
     failPublish = true
-    rows = [{ day, model: 'glm-5', input: 10, cacheRead: 0, requests: 1 }]
+    rows = [
+      {
+        day,
+        model: 'glm-5',
+        input: 10,
+        cacheRead: 0,
+        requests: 1,
+      },
+    ]
 
     const token = await freshToken()
     const result = await token.getTokenUsage({ repo })
@@ -877,7 +1091,15 @@ describe('同步节流', () => {
     const day = today()
     localFile = shard('dev-local', 10, day)
     hangPublish = true
-    rows = [{ day, model: 'glm-5', input: 10, cacheRead: 0, requests: 1 }]
+    rows = [
+      {
+        day,
+        model: 'glm-5',
+        input: 10,
+        cacheRead: 0,
+        requests: 1,
+      },
+    ]
 
     const token = await freshToken()
     const result = await token.getTokenUsage({ repo })
@@ -890,7 +1112,15 @@ describe('同步节流', () => {
   it('后台同步跑完广播一次，手点的那次不广播', async () => {
     const day = today()
     localFile = shard('dev-local', 10, day)
-    rows = [{ day, model: 'glm-5', input: 10, cacheRead: 0, requests: 1 }]
+    rows = [
+      {
+        day,
+        model: 'glm-5',
+        input: 10,
+        cacheRead: 0,
+        requests: 1,
+      },
+    ]
 
     // 事件模块与适配层必须是同一份实例，所以要在 freshToken() 重置之后再导入
     const token = await freshToken()
@@ -928,7 +1158,15 @@ describe('用量与外观是两个独立的出口', () => {
   it('用量同步只推分片：自动那轮与面板按钮都不带外观', async () => {
     const day = today()
     localFile = shard('dev-local', 10, day)
-    rows = [{ day, model: 'glm-5', input: 10, cacheRead: 0, requests: 1 }]
+    rows = [
+      {
+        day,
+        model: 'glm-5',
+        input: 10,
+        cacheRead: 0,
+        requests: 1,
+      },
+    ]
 
     const token = await freshToken()
     await token.getTokenUsage({ repo: REPO })
@@ -949,7 +1187,15 @@ describe('用量与外观是两个独立的出口', () => {
   it('外观同步只推配置：整份 theme.json，且不碰用量分片', async () => {
     const day = today()
     localFile = shard('dev-local', 10, day)
-    rows = [{ day, model: 'glm-5', input: 10, cacheRead: 0, requests: 1 }]
+    rows = [
+      {
+        day,
+        model: 'glm-5',
+        input: 10,
+        cacheRead: 0,
+        requests: 1,
+      },
+    ]
 
     const token = await freshToken()
     const result = await token.syncThemeConfig(REPO)
@@ -972,7 +1218,15 @@ describe('用量与外观是两个独立的出口', () => {
       vi.setSystemTime(new Date(2026, 8, 14, 10, 0, 0))
       const day = today()
       localFile = shard('dev-local', 10, day)
-      rows = [{ day, model: 'glm-5', input: 10, cacheRead: 0, requests: 1 }]
+      rows = [
+        {
+          day,
+          model: 'glm-5',
+          input: 10,
+          cacheRead: 0,
+          requests: 1,
+        },
+      ]
 
       const token = await freshToken()
       const state = await import('./state')
@@ -989,7 +1243,9 @@ describe('用量与外观是两个独立的出口', () => {
       // 拖一下布局（改栏宽）：真的变了，时间戳记的是**变化**那一刻，不是推送那一刻
       state.updateThemeConfig({
         columns: DEFAULT_THEME.columns.map(column =>
-          column.id === 'col-1' ? { ...column, width: 320 } : column,
+          column.id === 'col-1'
+            ? { ...column, width: 320 }
+            : column,
         ),
       })
       const layoutChangedAt = Date.now()
@@ -1029,20 +1285,49 @@ describe('用量与外观是两个独立的出口', () => {
       updatedAt: 1,
       sources: {
         zcode: {
-          days: { [day]: { 'glm-5': { inputTokens: 10, requests: 1 } } },
-          projects: { [day]: { 'E:\\muyian\\Workbench': { inputTokens: 10, requests: 1 } } },
+          days: {
+            [day]: {
+              'glm-5': { inputTokens: 10, requests: 1 },
+            },
+          },
+          projects: {
+            [day]: {
+              'E:\\muyian\\Workbench': { inputTokens: 10, requests: 1 },
+            },
+          },
         },
       },
     }
-    rows = [{ day, model: 'glm-5', project: 'E:\\muyian\\Workbench', input: 10, cacheRead: 0, requests: 1 }]
+    rows = [
+      {
+        day,
+        model: 'glm-5',
+        project: 'E:\\muyian\\Workbench',
+        input: 10,
+        cacheRead: 0,
+        requests: 1,
+      },
+    ]
     remotes[REPO] = [
       shard('dev-local', 10, day),
-      { ...shard('dev-older', 20, day), name: '办公室', updatedAt: 100 },
-      { ...shard('dev-newer', 30, day), name: '笔记本', updatedAt: 200 },
+      {
+        ...shard('dev-older', 20, day),
+        name: '办公室',
+        updatedAt: 100,
+      },
+      {
+        ...shard('dev-newer', 30, day),
+        name: '笔记本',
+        updatedAt: 200,
+      },
     ]
     // 只有「办公室」点过外观那次的「同步一次」（其余机器只同步用量），而且它那份配置比分片新
     remoteConfigs[REPO] = [
-      { device: 'dev-local', name: '本机', theme: { version: THEME_VERSION, updatedAt: 1 } },
+      {
+        device: 'dev-local',
+        name: '本机',
+        theme: { version: THEME_VERSION, updatedAt: 1 },
+      },
       {
         device: 'dev-older',
         name: '办公室',

@@ -45,7 +45,9 @@ interface WorkBuddyUsage {
 }
 
 function finite(value: unknown): number {
-  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0
+  return typeof value === 'number' && Number.isFinite(value) && value > 0
+    ? Math.floor(value)
+    : 0
 }
 
 /**
@@ -126,7 +128,9 @@ export function collectWorkBuddySessionText(
       // WorkBuddy 的用量里没有缓存写入这一项，不编造
       cacheWriteTokens: 0,
       // 一条 usage 记的就是一次请求；字段缺失或非法时也按一次算
-      requests: requests > 0 ? requests : 1,
+      requests: requests > 0
+        ? requests
+        : 1,
     }
 
     const modelDays = (days[date] ??= {})

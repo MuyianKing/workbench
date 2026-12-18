@@ -60,7 +60,10 @@ const open = defineModel<boolean>({ required: true })
 /** 写到哪台设备：值是设备 id（本机那项也是真实 id）；打开弹窗时默认跟工作页当前看的那台一致 */
 const deviceId = ref('')
 /** 生成哪一段（必选、默认今天）：两端都是本地日期键，不跟工作页顶部的档位联动 */
-const dateRange = ref<[string, string]>([dayKey(Date.now()), dayKey(Date.now())])
+const dateRange = ref<[string, string]>([
+  dayKey(Date.now()),
+  dayKey(Date.now()),
+])
 /** 选中的项目 id：空 = 全部可见项目（默认空，可以不选） */
 const selectedIds = ref<string[]>([])
 /** 每个项目当前选的分支（项目 id → 分支名）：默认 dev，没有就退回当前分支 */
@@ -89,7 +92,10 @@ const deviceEntries = computed(() =>
 const dateShortcuts = [
   {
     text: '今天',
-    value: () => [new Date(), new Date()],
+    value: () => [
+      new Date(),
+      new Date(),
+    ],
   },
   {
     text: '昨天',
@@ -103,7 +109,10 @@ const dateShortcuts = [
     value: () => {
       const today = new Date()
       const monday = addDays(today, -((today.getDay() + 6) % 7))
-      return [monday, addDays(monday, 6)]
+      return [
+        monday,
+        addDays(monday, 6),
+      ]
     },
   },
 ]
@@ -116,7 +125,9 @@ const warnings = ref<string[]>([])
 
 const checkedCount = computed(() => rows.value.filter(row => row.checked).length)
 const commitCount = computed(() => rows.value.reduce((sum, row) => sum + row.commits.length, 0))
-const submitLabel = computed(() => (checkedCount.value ? `生成 ${checkedCount.value} 条` : '生成'))
+const submitLabel = computed(() => (checkedCount.value
+  ? `生成 ${checkedCount.value} 条`
+  : '生成'))
 
 /** 空态标题里的日期范围：同一天说「今天 / 昨天 / 前天」，跨天报日期区间 */
 const rangeTitle = computed(() => {
@@ -224,7 +235,10 @@ async function ensureBranches(): Promise<void> {
       ? result.data
       : { branches: [], current: '' }
     branchInfo.value = { ...branchInfo.value, [project.id]: info }
-    projectBranches.value = { ...projectBranches.value, [project.id]: defaultBranchOf(info) }
+    projectBranches.value = {
+      ...projectBranches.value,
+      [project.id]: defaultBranchOf(info),
+    }
     initializedBranches.add(project.id)
   }
 }

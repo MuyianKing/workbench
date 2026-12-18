@@ -16,7 +16,9 @@ describe('renderMarkdown', () => {
 
   it('resolveImageSrc 把图片地址换成给定的；返回空值保留原地址', () => {
     const env = {
-      resolveImageSrc: (src: string) => (src === './a.png' ? 'asset://已授权' : null),
+      resolveImageSrc: (src: string) => (src === './a.png'
+        ? 'asset://已授权'
+        : null),
     }
     expect(renderMarkdown('![甲](./a.png) ![乙](./b.png)', env)).toBe(
       '<p><img src="asset://已授权" alt="甲"> <img src="./b.png" alt="乙"></p>\n',

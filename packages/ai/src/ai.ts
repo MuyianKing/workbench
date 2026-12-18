@@ -106,40 +106,150 @@ export interface AiProviderPreset {
 }
 
 export const AI_PROVIDER_PRESETS: AiProviderPreset[] = [
-  { id: 'openai', label: 'OpenAI', baseUrl: 'https://api.openai.com/v1', apiFormat: 'openai-completions' },
-  { id: 'anthropic', label: 'Anthropic', baseUrl: 'https://api.anthropic.com', apiFormat: 'anthropic-messages' },
+  {
+    id: 'openai',
+    label: 'OpenAI',
+    baseUrl: 'https://api.openai.com/v1',
+    apiFormat: 'openai-completions',
+  },
+  {
+    id: 'anthropic',
+    label: 'Anthropic',
+    baseUrl: 'https://api.anthropic.com',
+    apiFormat: 'anthropic-messages',
+  },
   {
     id: 'google',
     label: 'Google Gemini',
     baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
     apiFormat: 'openai-completions',
   },
-  { id: 'deepseek', label: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1', apiFormat: 'openai-completions' },
-  { id: 'moonshot', label: '月之暗面 Kimi', baseUrl: 'https://api.moonshot.cn/v1', apiFormat: 'openai-completions' },
-  { id: 'zhipu', label: '智谱 AI', baseUrl: 'https://open.bigmodel.cn/api/paas/v4', apiFormat: 'openai-completions' },
-  { id: 'zai', label: 'Z.AI', baseUrl: 'https://api.z.ai/api/paas/v4', apiFormat: 'openai-completions' },
+  {
+    id: 'deepseek',
+    label: 'DeepSeek',
+    baseUrl: 'https://api.deepseek.com/v1',
+    apiFormat: 'openai-completions',
+  },
+  {
+    id: 'moonshot',
+    label: '月之暗面 Kimi',
+    baseUrl: 'https://api.moonshot.cn/v1',
+    apiFormat: 'openai-completions',
+  },
+  {
+    id: 'zhipu',
+    label: '智谱 AI',
+    baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
+    apiFormat: 'openai-completions',
+  },
+  {
+    id: 'zai',
+    label: 'Z.AI',
+    baseUrl: 'https://api.z.ai/api/paas/v4',
+    apiFormat: 'openai-completions',
+  },
   {
     id: 'dashscope',
     label: '通义千问',
     baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
     apiFormat: 'openai-completions',
   },
-  { id: 'siliconflow', label: '硅基流动', baseUrl: 'https://api.siliconflow.cn/v1', apiFormat: 'openai-completions' },
-  { id: 'volces', label: '火山方舟', baseUrl: 'https://ark.cn-beijing.volces.com/api/v3', apiFormat: 'openai-completions' },
-  { id: 'minimax', label: 'MiniMax', baseUrl: 'https://api.minimaxi.com/v1', apiFormat: 'openai-completions' },
-  { id: 'xiaomi', label: '小米 MiMo', baseUrl: 'https://api.xiaomimimo.com/v1', apiFormat: 'openai-completions' },
-  { id: 'openrouter', label: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', apiFormat: 'openai-completions' },
-  { id: 'groq', label: 'Groq', baseUrl: 'https://api.groq.com/openai/v1', apiFormat: 'openai-completions' },
-  { id: 'xai', label: 'xAI Grok', baseUrl: 'https://api.x.ai/v1', apiFormat: 'openai-completions' },
-  { id: 'mistral', label: 'Mistral', baseUrl: 'https://api.mistral.ai/v1', apiFormat: 'openai-completions' },
-  { id: 'together', label: 'Together AI', baseUrl: 'https://api.together.xyz/v1', apiFormat: 'openai-completions' },
-  { id: 'fireworks', label: 'Fireworks', baseUrl: 'https://api.fireworks.ai/inference/v1', apiFormat: 'openai-completions' },
-  { id: 'cerebras', label: 'Cerebras', baseUrl: 'https://api.cerebras.ai/v1', apiFormat: 'openai-completions' },
-  { id: 'nvidia', label: 'NVIDIA', baseUrl: 'https://integrate.api.nvidia.com/v1', apiFormat: 'openai-completions' },
-  { id: 'huggingface', label: 'Hugging Face', baseUrl: 'https://router.huggingface.co/v1', apiFormat: 'openai-completions' },
-  { id: 'baseten', label: 'Baseten', baseUrl: 'https://inference.baseten.co/v1', apiFormat: 'openai-completions' },
-  { id: 'opencode-zen', label: 'OpenCode Zen', baseUrl: 'https://opencode.ai/zen/v1', apiFormat: 'openai-completions' },
-  { id: 'opencode-go', label: 'OpenCode Go', baseUrl: 'https://opencode.ai/zen/go/v1', apiFormat: 'openai-completions' },
+  {
+    id: 'siliconflow',
+    label: '硅基流动',
+    baseUrl: 'https://api.siliconflow.cn/v1',
+    apiFormat: 'openai-completions',
+  },
+  {
+    id: 'volces',
+    label: '火山方舟',
+    baseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
+    apiFormat: 'openai-completions',
+  },
+  {
+    id: 'minimax',
+    label: 'MiniMax',
+    baseUrl: 'https://api.minimaxi.com/v1',
+    apiFormat: 'openai-completions',
+  },
+  {
+    id: 'xiaomi',
+    label: '小米 MiMo',
+    baseUrl: 'https://api.xiaomimimo.com/v1',
+    apiFormat: 'openai-completions',
+  },
+  {
+    id: 'openrouter',
+    label: 'OpenRouter',
+    baseUrl: 'https://openrouter.ai/api/v1',
+    apiFormat: 'openai-completions',
+  },
+  {
+    id: 'groq',
+    label: 'Groq',
+    baseUrl: 'https://api.groq.com/openai/v1',
+    apiFormat: 'openai-completions',
+  },
+  {
+    id: 'xai',
+    label: 'xAI Grok',
+    baseUrl: 'https://api.x.ai/v1',
+    apiFormat: 'openai-completions',
+  },
+  {
+    id: 'mistral',
+    label: 'Mistral',
+    baseUrl: 'https://api.mistral.ai/v1',
+    apiFormat: 'openai-completions',
+  },
+  {
+    id: 'together',
+    label: 'Together AI',
+    baseUrl: 'https://api.together.xyz/v1',
+    apiFormat: 'openai-completions',
+  },
+  {
+    id: 'fireworks',
+    label: 'Fireworks',
+    baseUrl: 'https://api.fireworks.ai/inference/v1',
+    apiFormat: 'openai-completions',
+  },
+  {
+    id: 'cerebras',
+    label: 'Cerebras',
+    baseUrl: 'https://api.cerebras.ai/v1',
+    apiFormat: 'openai-completions',
+  },
+  {
+    id: 'nvidia',
+    label: 'NVIDIA',
+    baseUrl: 'https://integrate.api.nvidia.com/v1',
+    apiFormat: 'openai-completions',
+  },
+  {
+    id: 'huggingface',
+    label: 'Hugging Face',
+    baseUrl: 'https://router.huggingface.co/v1',
+    apiFormat: 'openai-completions',
+  },
+  {
+    id: 'baseten',
+    label: 'Baseten',
+    baseUrl: 'https://inference.baseten.co/v1',
+    apiFormat: 'openai-completions',
+  },
+  {
+    id: 'opencode-zen',
+    label: 'OpenCode Zen',
+    baseUrl: 'https://opencode.ai/zen/v1',
+    apiFormat: 'openai-completions',
+  },
+  {
+    id: 'opencode-go',
+    label: 'OpenCode Go',
+    baseUrl: 'https://opencode.ai/zen/go/v1',
+    apiFormat: 'openai-completions',
+  },
 ]
 
 /** 认得出的预设（认不出的回空串：预设 id 只用来画头像，界面不该显示一个不存在的厂商） */
@@ -187,12 +297,16 @@ export function sanitizeAiBaseUrl(value: unknown): string {
 
 /** 模型 id 的收敛：去空白、限长（与清单里每一条同一条口径） */
 export function sanitizeAiModelId(value: unknown): string {
-  return typeof value === 'string' ? value.trim().slice(0, 120) : ''
+  return typeof value === 'string'
+    ? value.trim().slice(0, 120)
+    : ''
 }
 
 /** 上下文窗口的收敛：认不出的、非正数、离谱大的都回 0（= 不知道） */
 export function sanitizeAiContext(value: unknown): number {
-  const size = typeof value === 'number' ? value : Number(value)
+  const size = typeof value === 'number'
+    ? value
+    : Number(value)
   if (!Number.isFinite(size) || size <= 0)
     return 0
   return Math.min(Math.floor(size), 20_000_000)
@@ -204,7 +318,13 @@ export function sanitizeAiMaxTokens(value: unknown): number {
 }
 
 /** 支持思考的模型默认给哪几档：与 Pi 一致（见 aiThinkingMap 的说明） */
-export const AI_THINKING_BASE_LEVELS = ['off', 'minimal', 'low', 'medium', 'high']
+export const AI_THINKING_BASE_LEVELS = [
+  'off',
+  'minimal',
+  'low',
+  'medium',
+  'high',
+]
 
 /**
  * 思考档位的收敛：只留下这七档里认得出的、按档位顺序去重。
@@ -214,10 +334,14 @@ export const AI_THINKING_BASE_LEVELS = ['off', 'minimal', 'low', 'medium', 'high
 export function sanitizeAiThinkingLevels(value: unknown, reasoning: boolean): string[] {
   if (!reasoning)
     return ['off']
-  const raw = Array.isArray(value) ? value : AI_THINKING_BASE_LEVELS
+  const raw = Array.isArray(value)
+    ? value
+    : AI_THINKING_BASE_LEVELS
   const wanted = new Set(raw.filter((level): level is string => typeof level === 'string'))
   const levels = AI_THINKING_LEVELS.filter(level => wanted.has(level.id)).map(level => level.id)
-  return levels.length ? levels : [...AI_THINKING_BASE_LEVELS]
+  return levels.length
+    ? levels
+    : [...AI_THINKING_BASE_LEVELS]
 }
 
 /**
@@ -360,7 +484,9 @@ export function builtinModelMeta(id: string, provider = ''): AiBuiltinModelMeta 
   if (!raw)
     return null
   const lower = raw.toLowerCase()
-  const keys = raw === lower ? [raw] : [raw, lower]
+  const keys = raw === lower
+    ? [raw]
+    : [raw, lower]
   const names = Object.keys(AI_BUILTIN_MODELS).sort()
 
   if (provider) {
@@ -469,7 +595,9 @@ export function aiThinkingMap(entry: AiModelEntry): Record<string, string | null
     if (!extended)
       map[id] = null
   }
-  return Object.keys(map).length ? map : undefined
+  return Object.keys(map).length
+    ? map
+    : undefined
 }
 
 /**
@@ -479,7 +607,9 @@ export function aiThinkingMap(entry: AiModelEntry): Record<string, string | null
  */
 export function pickAiThinking(levels: string[], chosen: string): string {
   // 只有 off 的模型（不支持思考）传进来的就是 ['off']；清单是空的按同一档算
-  const list = sanitizeAiThinkingLevels(levels.length ? levels : ['off'], true)
+  const list = sanitizeAiThinkingLevels(levels.length
+    ? levels
+    : ['off'], true)
   if (list.includes(chosen))
     return chosen
   if (list.includes(AI_THINKING_DEFAULT))
@@ -605,11 +735,17 @@ export function aiProviderPayload(providers: AiProvider[]): AiProviderPayload[] 
             id: entry.id,
             name: entry.name,
             contextWindow: entry.contextWindow,
-            ...(entry.maxTokens > 0 ? { maxTokens: entry.maxTokens } : {}),
+            ...(entry.maxTokens > 0
+              ? { maxTokens: entry.maxTokens }
+              : {}),
             reasoning: entry.reasoning,
-            ...(map ? { thinkingLevelMap: map } : {}),
+            ...(map
+              ? { thinkingLevelMap: map }
+              : {}),
             // 键名是（Rust 的）imageInput，不是 Pi 文件里的 input —— 后者由 Rust 落
-            ...(entry.imageInput ? { imageInput: true } : {}),
+            ...(entry.imageInput
+              ? { imageInput: true }
+              : {}),
           }
         }),
     }))
@@ -752,7 +888,9 @@ export function sanitizeAiSessionId(value: unknown): string {
   if (id.length > AI_SESSION_ID_MAX)
     return ''
   // 首尾是字母数字、中间只收 `.` `_` `-`；**单个字符也认**（首尾同一位，Pi 的规则就是这样）
-  return /^[A-Z0-9](?:[\w.-]*[A-Z0-9])?$/i.test(id) ? id : ''
+  return /^[A-Z0-9](?:[\w.-]*[A-Z0-9])?$/i.test(id)
+    ? id
+    : ''
 }
 
 /** 标题的收敛：压成一行（换行会让树行高低不一）、去空白、限长 */
@@ -778,7 +916,9 @@ export function aiSessionTitle(instruction: string): string {
 
 /** 一个时间戳字段的收敛：认不出的回 0（排序用得着，不能是 NaN） */
 function sanitizeStamp(value: unknown): number {
-  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0
+  return typeof value === 'number' && Number.isFinite(value) && value > 0
+    ? value
+    : 0
 }
 
 /** 会话清单的收敛：丢掉认不出的、按 id 去重、限量（老数据文件里没有这一项） */
@@ -811,7 +951,9 @@ export function sanitizeAiSessions(value: unknown): AiSession[] {
     const provider = sanitizeAiName(record.provider)
     if (provider)
       entry.provider = provider
-    const model = typeof record.model === 'string' ? record.model.trim().slice(0, 200) : ''
+    const model = typeof record.model === 'string'
+      ? record.model.trim().slice(0, 200)
+      : ''
     if (model)
       entry.model = model
     if (AI_THINKING_LEVELS.some(level => level.id === record.thinking)) {
@@ -872,7 +1014,9 @@ export function aiSessionGroups(sessions: AiSession[]): AiSessionGroup[] {
       list.push(session)
     else byDir.set(session.dir, [session])
   }
-  return [...byDir.entries()]
+  return [
+    ...byDir.entries(),
+  ]
     .map(([dir, list]) => ({
       dir,
       name: noteRootName(dir),
@@ -943,13 +1087,21 @@ export function piLaunch(entry: string | null, selection: PiSelection, sessionId
     selection.thinking,
   ]
   return entry
-    ? { program: 'node', args: [entry, ...flags] }
-    : { program: 'pi', args: [...flags] }
+    ? {
+        program: 'node',
+        args: [entry, ...flags],
+      }
+    : {
+        program: 'pi',
+        args: [...flags],
+      }
 }
 
 /** 含空白的参数在日志里补上引号，读得出来这是一段 */
 function shellish(arg: string): string {
-  return /\s/.test(arg) ? `"${arg}"` : arg
+  return /\s/.test(arg)
+    ? `"${arg}"`
+    : arg
 }
 
 /**
@@ -972,7 +1124,11 @@ export function nodeSatisfiesPi(version: string): boolean {
   const match = /^v?(\d+)\.(\d+)(?:\.(\d+))?/.exec(version.trim())
   if (!match)
     return false
-  const actual = [Number(match[1]), Number(match[2]), Number(match[3] ?? 0)]
+  const actual = [
+    Number(match[1]),
+    Number(match[2]),
+    Number(match[3] ?? 0),
+  ]
   for (let index = 0; index < PI_NODE_MIN.length; index += 1) {
     if (actual[index] !== PI_NODE_MIN[index])
       return actual[index] > PI_NODE_MIN[index]
@@ -1014,7 +1170,9 @@ export function skillCommandOf(instruction: string): string {
 /** 去掉开头那条 `/skill:名字` 与它后面的空白（没有就原样返回） */
 export function stripSkillCommand(instruction: string): string {
   const match = /^\s*\/skill:\S+\s*/.exec(instruction)
-  return match ? instruction.slice(match[0].length) : instruction
+  return match
+    ? instruction.slice(match[0].length)
+    : instruction
 }
 
 /**
@@ -1033,12 +1191,16 @@ export function taskPrompt(input: AiTaskInput): string {
   const dir = input.dir.trim()
   const raw = input.instruction.trim()
   const skill = skillCommandOf(raw)
-  const instruction = skill ? stripSkillCommand(raw).trim() : raw
+  const instruction = skill
+    ? stripSkillCommand(raw).trim()
+    : raw
   const parts = [`${AI_PROMPT_PREFIX}${dir}`]
   if (instruction)
     parts.push('', instruction)
   const body = parts.join('\n')
-  return skill ? `${AI_SKILL_COMMAND}${skill} ${body}` : body
+  return skill
+    ? `${AI_SKILL_COMMAND}${skill} ${body}`
+    : body
 }
 
 /**
@@ -1052,10 +1214,14 @@ export function taskPrompt(input: AiTaskInput): string {
  */
 export function visibleInstruction(text: string): string {
   const skill = skillCommandOf(text)
-  const rest = stripScaffold(skill ? stripSkillCommand(text) : text)
+  const rest = stripScaffold(skill
+    ? stripSkillCommand(text)
+    : text)
   if (!skill)
     return rest
-  return rest ? `${AI_SKILL_COMMAND}${skill} ${rest}` : `${AI_SKILL_COMMAND}${skill}`
+  return rest
+    ? `${AI_SKILL_COMMAND}${skill} ${rest}`
+    : `${AI_SKILL_COMMAND}${skill}`
 }
 
 /** 去掉开头那行「你在下面这个目录里工作：…」（连同它后面的空行）；没有那行就原样返回 */
@@ -1066,7 +1232,9 @@ function stripScaffold(text: string): string {
   const rest = trimmed.slice(AI_PROMPT_PREFIX.length)
   const brk = rest.indexOf('\n')
   // 脚手架后面那个空行也一起吃掉，剩下的就是用户写的原文（尾部空白留给调用方去 trim）
-  return brk < 0 ? '' : rest.slice(brk + 1).replace(/^\n+/, '')
+  return brk < 0
+    ? ''
+    : rest.slice(brk + 1).replace(/^\n+/, '')
 }
 
 // ---------- 用户贴在输入框里的图 ----------
@@ -1088,7 +1256,12 @@ export interface AiImage {
  * 收哪几种图：**Pi 能直接内联给模型的那四种**（它的 `normalizeSupportedImageMimeType`）
  * —— 其余格式它要么转成 PNG、要么换成一句「图被略去」，不如在贴进来这一刻就说清楚。
  */
-export const AI_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif']
+export const AI_IMAGE_TYPES = [
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'image/gif',
+]
 
 /**
  * 一次最多贴几张：一张 4K 截图的 base64 就是好几 MB，而它们要挤进**同一行** JSON
@@ -1182,7 +1355,9 @@ function firstLine(text: string): string {
  */
 function failureLine(name: string, raw: string): AiLogLine {
   const detail = clean(raw)
-  const reason = detail ? firstLine(detail) : '工具调用失败'
+  const reason = detail
+    ? firstLine(detail)
+    : '工具调用失败'
   const line: AiLogLine = { kind: 'error', text: `${name || '工具'}：${reason}` }
   if (detail && detail !== reason)
     line.detail = detail
@@ -1200,7 +1375,13 @@ function toolPath(args: unknown): string {
   if (!args || typeof args !== 'object')
     return ''
   const record = args as Record<string, unknown>
-  for (const key of ['path', 'file_path', 'filePath', 'filename', 'file']) {
+  for (const key of [
+    'path',
+    'file_path',
+    'filePath',
+    'filename',
+    'file',
+  ]) {
     const value = record[key]
     if (typeof value === 'string' && value.trim())
       return value.trim()
@@ -1216,7 +1397,9 @@ function artifactPath(args: unknown): string {
   if (!args || typeof args !== 'object')
     return ''
   const value = (args as Record<string, unknown>).path
-  return typeof value === 'string' && value.trim() ? value.trim() : ''
+  return typeof value === 'string' && value.trim()
+    ? value.trim()
+    : ''
 }
 
 function toolVerb(name: string): { verb: string, writes: boolean } {
@@ -1253,7 +1436,9 @@ function toolCommand(name: string, args: unknown): string {
   if (!SHELL_TOOLS.has(name) || !args || typeof args !== 'object')
     return ''
   const value = (args as Record<string, unknown>).command
-  return typeof value === 'string' && value.trim() ? value.trim() : ''
+  return typeof value === 'string' && value.trim()
+    ? value.trim()
+    : ''
 }
 
 /**
@@ -1267,7 +1452,9 @@ function toolLineText(name: string, args: unknown): string {
   if (command)
     return `${verb} ${command}`
   const path = toolPath(args)
-  return path ? `${verb} ${path}` : `${verb} ${name}`
+  return path
+    ? `${verb} ${path}`
+    : `${verb} ${name}`
 }
 
 /**
@@ -1295,7 +1482,9 @@ function messageText(message: unknown): string {
 }
 
 function str(value: unknown): string {
-  return typeof value === 'string' ? value : ''
+  return typeof value === 'string'
+    ? value
+    : ''
 }
 
 /**
@@ -1351,8 +1540,15 @@ export function sessionMessagesToLines(messages: unknown): AiLogLine[] {
         .filter(part => str(part.type) === 'image')
         .map(imageDataUrl)
         .filter(Boolean)
-      if (text || images.length)
-        lines.push({ kind: 'user', text, ...(images.length ? { images } : {}) })
+      if (text || images.length) {
+        lines.push({
+          kind: 'user',
+          text,
+          ...(images.length
+            ? { images }
+            : {}),
+        })
+      }
       continue
     }
     // 工具结果（落盘的 role 是 toolResult）：只有失败的那条留一行，与实时那条同一句话
@@ -1386,16 +1582,23 @@ export function sessionMessagesToLines(messages: unknown): AiLogLine[] {
       // 与实时那条（parsePiEvent）同一口径：report_artifact 单独收进 artifact
       if (name === AI_ARTIFACT_TOOL) {
         const artifact = artifactPath(part.arguments)
-        lines.push(artifact ? { kind: 'tool', text: `产物 ${artifact}`, artifact } : { kind: 'tool', text: '报告产物' })
+        lines.push(artifact
+          ? { kind: 'tool', text: `产物 ${artifact}`, artifact }
+          : { kind: 'tool', text: '报告产物' })
         continue
       }
-      lines.push({ kind: 'tool', text: toolLineText(name, part.arguments) })
+      lines.push({
+        kind: 'tool',
+        text: toolLineText(name, part.arguments),
+      })
     }
   }
   return lines
 }
 function num(value: unknown): number | null {
-  return typeof value === 'number' && Number.isFinite(value) ? value : null
+  return typeof value === 'number' && Number.isFinite(value)
+    ? value
+    : null
 }
 
 /**
@@ -1445,7 +1648,12 @@ export function parsePiEvent(rawLine: string): AiLogLine | null {
   switch (type) {
     case 'session': {
       const model = str(event.model) || str((event.session as Record<string, unknown>)?.model)
-      return { kind: 'info', text: model ? `已连接模型 ${model}` : '已建立会话' }
+      return {
+        kind: 'info',
+        text: model
+          ? `已连接模型 ${model}`
+          : '已建立会话',
+      }
     }
     case 'response': {
       // RPC 的应答：成功的一律不画（每一条命令都有一条应答，画出来全是噪音），
@@ -1464,7 +1672,9 @@ export function parsePiEvent(rawLine: string): AiLogLine | null {
       const max = num(event.maxAttempts)
       return {
         kind: 'info',
-        text: attempt && max ? `连接不稳，正在重试（${attempt}/${max}）` : '连接不稳，正在重试',
+        text: attempt && max
+          ? `连接不稳，正在重试（${attempt}/${max}）`
+          : '连接不稳，正在重试',
       }
     }
     case 'tool_execution_start': {
@@ -1472,12 +1682,16 @@ export function parsePiEvent(rawLine: string): AiLogLine | null {
       // report_artifact 是模型报告的最终产物：单独收进 artifact，不混进过程文件的 path
       if (name === AI_ARTIFACT_TOOL) {
         const artifact = artifactPath(event.args)
-        return artifact ? { kind: 'tool', text: `产物 ${artifact}`, artifact } : { kind: 'tool', text: '报告产物' }
+        return artifact
+          ? { kind: 'tool', text: `产物 ${artifact}`, artifact }
+          : { kind: 'tool', text: '报告产物' }
       }
       const { writes } = toolVerb(name)
       const path = toolPath(event.args)
       const text = toolLineText(name, event.args)
-      return writes && path ? { kind: 'tool', text, path } : { kind: 'tool', text }
+      return writes && path
+        ? { kind: 'tool', text, path }
+        : { kind: 'tool', text }
     }
     case 'tool_execution_end': {
       // 失败与否看三处：事件顶层那两个（Pi 会给）、结果里的那一份（扩展可以改这一层，
@@ -1501,14 +1715,20 @@ export function parsePiEvent(rawLine: string): AiLogLine | null {
       const message = (event.message ?? {}) as Record<string, unknown>
       // 模型侧的失败长在 message 上（stopReason=error + errorMessage），别的都不算
       const failure = str(message.errorMessage)
-      if (failure)
-        return { kind: 'error', text: clean(failure) }
+      if (failure) {
+        return {
+          kind: 'error',
+          text: clean(failure),
+        }
+      }
       // 用户消息也会触发 message_end（@文件 的回显在这儿），只画助手说的
       const role = str(message.role)
       if (role && role !== 'assistant')
         return null
       const text = clean(messageText(message))
-      return text ? { kind: 'text', text } : null
+      return text
+        ? { kind: 'text', text }
+        : null
     }
     case 'error':
     case 'extension_error': {
@@ -1550,12 +1770,21 @@ export function parsePiDelta(rawLine: string): PiDelta | null {
     const text = str(delta.delta)
     if (!text)
       return null
-    return { kind: kind === 'text_delta' ? 'text' : 'thinking', text }
+    return {
+      kind: kind === 'text_delta'
+        ? 'text'
+        : 'thinking',
+      text,
+    }
   }
   // 一段思考结束：**这一块以它为准**。内容为空也要报一声 —— 调用方靠它把「正在思考」
   // 那个状态收掉（被厂商脱敏过的块一个字都没有）
-  if (kind === 'thinking_end')
-    return { kind: 'thinkingEnd', text: clean(str(delta.content)) }
+  if (kind === 'thinking_end') {
+    return {
+      kind: 'thinkingEnd',
+      text: clean(str(delta.content)),
+    }
+  }
   return null
 }
 
@@ -1597,7 +1826,9 @@ export function parsePiUsage(rawLine: string): AiUsage | null {
   const raw = (message.usage ?? {}) as Record<string, unknown>
   const field = (key: string): number => {
     const value = raw[key]
-    return typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0
+    return typeof value === 'number' && Number.isFinite(value) && value > 0
+      ? Math.floor(value)
+      : 0
   }
   const usage: AiUsage = {
     input: field('input'),
@@ -1607,7 +1838,9 @@ export function parsePiUsage(rawLine: string): AiUsage | null {
   }
   // 四个桶全是 0 = 这个端点没报消耗（自定义端点不保证都有），那就当没有
   const total = usage.input + usage.output + usage.cacheRead + usage.cacheWrite
-  return total > 0 ? usage : null
+  return total > 0
+    ? usage
+    : null
 }
 
 /**
@@ -1705,7 +1938,11 @@ export function parsePiConfirm(rawLine: string): AiConfirm | null {
   const id = str(frame.id)
   if (!id)
     return null
-  return { id, title: str(frame.title) || '执行命令前先确认', message: str(frame.message) }
+  return {
+    id,
+    title: str(frame.title) || '执行命令前先确认',
+    message: str(frame.message),
+  }
 }
 
 /**
@@ -1816,7 +2053,9 @@ export function formatDuration(ms: number): string {
   const total = Math.max(0, ms)
   const seconds = total / 1000
   if (seconds < 60) {
-    return seconds < 10 ? `${seconds.toFixed(1)} 秒` : `${Math.round(seconds)} 秒`
+    return seconds < 10
+      ? `${seconds.toFixed(1)} 秒`
+      : `${Math.round(seconds)} 秒`
   }
   const minutes = Math.floor(seconds / 60)
   const rest = Math.round(seconds - minutes * 60)

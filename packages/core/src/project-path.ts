@@ -42,7 +42,9 @@ export function relativeToProject(root: string, target: string): string {
     .slice(depth)
 
   // 切完是空的说明 target 就是 root 本身（或者多的只是斜杠），相对路径没有意义
-  return segments.length ? segments.join('/') : target
+  return segments.length
+    ? segments.join('/')
+    : target
 }
 
 /**

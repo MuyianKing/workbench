@@ -3,11 +3,20 @@ import { describe, expect, it } from 'vitest'
 import { buildNoteTree, countNodes, countNotes, findNoteNode, isNoteFile, isValidNoteName, joinRel, normalizeRel, NOTE_HISTORY_MAX, NOTE_TREE_EXPANDED_MAX, noteAbsPath, noteChain, noteDisplayName, noteDropAllowed, noteFileName, noteNameProblem, noteRootName, parentRel, pushNoteHistory, relName, removeFromNoteHistory, resolveNoteLink, sameNoteText, sanitizeNoteHistory, sanitizeNoteName, sanitizeNoteRoot, sanitizeNoteTreeExpanded, shouldAskBeforeDiskReload, sortNoteNodes, uniqueNoteName } from './note'
 
 function dir(rel: string): NoteEntry {
-  return { rel, name: relName(rel), isDir: true }
+  return {
+    rel,
+    name: relName(rel),
+    isDir: true,
+  }
 }
 
 function file(rel: string, mtimeMs = 0): NoteEntry {
-  return { rel, name: relName(rel), isDir: false, mtimeMs }
+  return {
+    rel,
+    name: relName(rel),
+    isDir: false,
+    mtimeMs,
+  }
 }
 
 /** 树里某一层的名字（按显示顺序），写断言时比整棵树好读 */
@@ -87,7 +96,11 @@ describe('名字', () => {
   })
 
   it('同层撞名时往后编号，文件夹与笔记一起算', () => {
-    const siblings = buildNoteTree([dir('周报'), file('周报.md'), file('周报 2.md')])
+    const siblings = buildNoteTree([
+      dir('周报'),
+      file('周报.md'),
+      file('周报 2.md'),
+    ])
     expect(uniqueNoteName(siblings, '周报')).toBe('周报 3')
     expect(uniqueNoteName(siblings, '别的')).toBe('别的')
     // 空名字落到默认名上
@@ -124,13 +137,18 @@ describe('组树', () => {
   })
 
   it('父目录没被扫出来时挂到根上，而不是整篇丢掉', () => {
-    const nodes = buildNoteTree([file('工作/周报.md')])
+    const nodes = buildNoteTree([
+      file('工作/周报.md'),
+    ])
     expect(namesOf(nodes)).toEqual(['周报'])
     expect(nodes[0].rel).toBe('工作/周报.md')
   })
 
   it('同一路径只收第一条；笔记的显示名不带后缀', () => {
-    const nodes = buildNoteTree([file('周报.md', 111), file('周报.md', 222)])
+    const nodes = buildNoteTree([
+      file('周报.md', 111),
+      file('周报.md', 222),
+    ])
     expect(nodes).toHaveLength(1)
     expect(nodes[0].name).toBe('周报')
     expect(nodes[0].mtimeMs).toBe(111)
@@ -138,8 +156,19 @@ describe('组树', () => {
   })
 
   it('排序返回新对象、不改入参', () => {
-    const folder: NoteNode = { id: 'b', rel: 'b', name: 'b', kind: 'folder', children: [] }
-    const note: NoteNode = { id: 'a.md', rel: 'a.md', name: 'a', kind: 'note' }
+    const folder: NoteNode = {
+      id: 'b',
+      rel: 'b',
+      name: 'b',
+      kind: 'folder',
+      children: [],
+    }
+    const note: NoteNode = {
+      id: 'a.md',
+      rel: 'a.md',
+      name: 'a',
+      kind: 'note',
+    }
     const source = [note, folder]
 
     const sorted = sortNoteNodes(source)
@@ -149,7 +178,10 @@ describe('组树', () => {
   })
 
   it('树里没有「根」这一层：顶层条目就是笔记本里的东西', () => {
-    const nodes = buildNoteTree([file('周报.md'), dir('工作')])
+    const nodes = buildNoteTree([
+      file('周报.md'),
+      dir('工作'),
+    ])
     expect(namesOf(nodes)).toEqual(['工作', '周报'])
     expect(nodes.every(node => node.rel && node.id === node.rel)).toBe(true)
   })
@@ -264,7 +296,14 @@ describe('正文里的链接', () => {
 describe('打开过的笔记本', () => {
   it('收敛掉空的、重复的与超上限的', () => {
     expect(sanitizeNoteHistory('不是数组')).toEqual([])
-    expect(sanitizeNoteHistory(['D:\\笔记\\', '', '  ', null, 'D:\\笔记', 'E:\\工作'])).toEqual([
+    expect(sanitizeNoteHistory([
+      'D:\\笔记\\',
+      '',
+      '  ',
+      null,
+      'D:\\笔记',
+      'E:\\工作',
+    ])).toEqual([
       'D:\\笔记',
       'E:\\工作',
     ])

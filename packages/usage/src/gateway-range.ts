@@ -107,9 +107,18 @@ export function sanitizeGatewayCustomRange(fromKey: string, toKey: string, now: 
   const to = dayStartSec(toKey)
   if (from === null || to === null)
     return { fromKey: today, toKey: today }
-  const lowKey = from <= to ? fromKey : toKey
-  const highKey = from <= to ? toKey : fromKey
-  return { fromKey: lowKey, toKey: highKey > today ? today : highKey }
+  const lowKey = from <= to
+    ? fromKey
+    : toKey
+  const highKey = from <= to
+    ? toKey
+    : fromKey
+  return {
+    fromKey: lowKey,
+    toKey: highKey > today
+      ? today
+      : highKey,
+  }
 }
 
 /**
@@ -130,11 +139,20 @@ export function resolveGatewayRange(
       return { fromKey: yesterday, toKey: yesterday }
     }
     case 'last3':
-      return { fromKey: gatewayUtc8DayKey(now - 2 * DAY_SECS), toKey: today }
+      return {
+        fromKey: gatewayUtc8DayKey(now - 2 * DAY_SECS),
+        toKey: today,
+      }
     case 'last7':
-      return { fromKey: gatewayUtc8DayKey(now - 6 * DAY_SECS), toKey: today }
+      return {
+        fromKey: gatewayUtc8DayKey(now - 6 * DAY_SECS),
+        toKey: today,
+      }
     case 'last30':
-      return { fromKey: gatewayUtc8DayKey(now - 29 * DAY_SECS), toKey: today }
+      return {
+        fromKey: gatewayUtc8DayKey(now - 29 * DAY_SECS),
+        toKey: today,
+      }
     case 'thisMonth':
       return { fromKey: `${today.slice(0, 7)}-01`, toKey: today }
     case 'lastMonth':
@@ -155,9 +173,14 @@ export function creditsSinceDayStart(
   rows: ReadonlyArray<{ ts: number, credit: number | null }>,
   now: number,
 ): number {
-  const since = gatewayRangeBounds({ fromKey: gatewayUtc8DayKey(now), toKey: gatewayUtc8DayKey(now) }, now).since
+  const since = gatewayRangeBounds({
+    fromKey: gatewayUtc8DayKey(now),
+    toKey: gatewayUtc8DayKey(now),
+  }, now).since
   return rows.reduce((sum, row) => (
-    row.ts >= since && row.credit !== null && row.credit > 0 ? sum + row.credit : sum
+    row.ts >= since && row.credit !== null && row.credit > 0
+      ? sum + row.credit
+      : sum
   ), 0)
 }
 

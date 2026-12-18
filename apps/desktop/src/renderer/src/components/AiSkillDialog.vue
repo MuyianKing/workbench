@@ -53,7 +53,9 @@ const urlProblem = computed(() => {
   const text = url.value.trim()
   if (!text)
     return ''
-  return /^https?:\/\/\S+$/i.test(text) ? '' : '地址要以 http:// 或 https:// 开头'
+  return /^https?:\/\/\S+$/i.test(text)
+    ? ''
+    : '地址要以 http:// 或 https:// 开头'
 })
 
 watch(
@@ -77,15 +79,21 @@ const scopeOptions = computed(() => [
 ])
 
 function rowsOf(level: AiSkillLevel): AiSkillRow[] {
-  return level === 'global' ? store.globalRows : store.projectRows
+  return level === 'global'
+    ? store.globalRows
+    : store.projectRows
 }
 
 function readyOf(level: AiSkillLevel): boolean {
-  return level === 'global' ? store.globalReady : store.projectReady
+  return level === 'global'
+    ? store.globalReady
+    : store.projectReady
 }
 
 function rootOf(level: AiSkillLevel): string {
-  return level === 'global' ? store.globalRoot : store.projectRoot
+  return level === 'global'
+    ? store.globalRoot
+    : store.projectRoot
 }
 
 /** 现在要画哪几组：全部时两条都上（各自能不能用另说），单选时只上那一条 */
@@ -115,14 +123,19 @@ function displayRoot(level: AiSkillLevel): string {
   if (level !== 'global')
     return root
   const matched = /^[a-zA-Z]:\\Users\\[^\\]+\\(.+)$/.exec(root)
-  return matched ? `~\\${matched[1]}` : root
+  return matched
+    ? `~\\${matched[1]}`
+    : root
 }
 
 async function importZip(level: AiSkillLevel): Promise<void> {
   if (busy.value)
     return
   const file = await window.workbench.pickFile('选择技能包', [
-    { name: '技能包（zip）', extensions: ['zip'] },
+    {
+      name: '技能包（zip）',
+      extensions: ['zip'],
+    },
   ])
   if (!file)
     return
@@ -152,7 +165,10 @@ async function submitUrl(): Promise<void> {
   if (busy.value || urlProblem.value || !url.value.trim())
     return
   busy.value = true
-  const id = await store.install(urlLevel.value, { kind: 'url', value: url.value.trim() })
+  const id = await store.install(urlLevel.value, {
+    kind: 'url',
+    value: url.value.trim(),
+  })
   busy.value = false
   if (id)
     urlOpen.value = false

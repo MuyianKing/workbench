@@ -32,7 +32,9 @@ const emit = defineEmits<{ back: [], open: [] }>()
  */
 const realPath = computed(() => {
   const trimmed = props.item.abs.replace(/\\/g, '/').replace(/\/+$/, '')
-  return trimmed && !trimmed.endsWith(props.item.rel) ? props.item.abs : ''
+  return trimmed && !trimmed.endsWith(props.item.rel)
+    ? props.item.abs
+    : ''
 })
 </script>
 

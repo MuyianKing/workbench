@@ -44,7 +44,9 @@ class StubElement implements EventTarget {
   }
 
   querySelector(selector: string): StubElement | null {
-    return selector === ':scope > svg.vditor-outline__action' ? this.action : null
+    return selector === ':scope > svg.vditor-outline__action'
+      ? this.action
+      : null
   }
 
   get classList() {
@@ -106,7 +108,12 @@ describe('toggleOutlineRow', () => {
   })
 
   it('收起后再点整行展开：箭头回位、子列表显隐交回样式表', () => {
-    const { item, arrow, subList } = makeRow({ dataTargetId: 'h1_0', hasSubList: true, hasAction: true, closed: true })
+    const { item, arrow, subList } = makeRow({
+      dataTargetId: 'h1_0',
+      hasSubList: true,
+      hasAction: true,
+      closed: true,
+    })
     expect(toggleOutlineRow(item)).toBe(true)
     expect(arrow!.classList.contains('vditor-outline__action--close')).toBe(false)
     expect(subList!.style.display).toBe('')

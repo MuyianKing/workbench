@@ -91,7 +91,9 @@ const todayCount = computed(() => store.activity[dayKey(dayStart.value)] ?? 0)
 const streak = computed(() => streakOf(store.activity, new Date(dayStart.value)))
 
 /** 外面的实况（`多云 19°`）：没填城市、还没取到、或取失败了都是空串 —— 那一段就不画 */
-const weatherText = computed(() => (weather.view ? formatWeatherView(weather.view) : ''))
+const weatherText = computed(() => (weather.view
+  ? formatWeatherView(weather.view)
+  : ''))
 
 /**
  * 今天这一行实话：只说非零的那些。
@@ -110,7 +112,9 @@ const facts = computed(() => {
   if (weatherText.value)
     parts.push(weatherText.value)
   if (store.runningCount) {
-    parts.push(isNight.value ? `${store.runningCount} 个项目还在跑` : `${store.runningCount} 个项目在跑`)
+    parts.push(isNight.value
+      ? `${store.runningCount} 个项目还在跑`
+      : `${store.runningCount} 个项目在跑`)
   }
   if (todayCount.value)
     parts.push(`今天 ${todayCount.value} 次操作`)

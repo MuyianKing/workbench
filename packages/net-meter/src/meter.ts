@@ -107,7 +107,9 @@ export function formatSpeed(bytesPerSec: number): SpeedParts {
 }
 
 function format(value: number): string {
-  return value < 10 ? value.toFixed(1) : String(Math.round(value))
+  return value < 10
+    ? value.toFixed(1)
+    : String(Math.round(value))
 }
 
 /**
@@ -156,8 +158,12 @@ export function dialShare(bytesPerSec: number, linkBitsPerSec: number): number {
   if (!Number.isFinite(bytesPerSec) || bytesPerSec <= 0)
     return 0
 
-  const linkBytes = Number.isFinite(linkBitsPerSec) && linkBitsPerSec > 0 ? linkBitsPerSec / 8 : 0
-  const full = linkBytes > 0 ? Math.min(dialRange(bytesPerSec), linkBytes) : dialRange(bytesPerSec)
+  const linkBytes = Number.isFinite(linkBitsPerSec) && linkBitsPerSec > 0
+    ? linkBitsPerSec / 8
+    : 0
+  const full = linkBytes > 0
+    ? Math.min(dialRange(bytesPerSec), linkBytes)
+    : dialRange(bytesPerSec)
   return Math.min(1, bytesPerSec / full)
 }
 

@@ -34,5 +34,7 @@ export function backgroundVeilAlpha(opacityPercent: unknown): number {
 
 /** 把设置里的路径收拾成可直接使用的一个字符串，非字符串一律当没有背景 */
 export function sanitizeBackgroundPath(value: unknown): string {
-  return typeof value === 'string' ? value.trim() : ''
+  return typeof value === 'string'
+    ? value.trim()
+    : ''
 }

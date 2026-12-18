@@ -5,7 +5,11 @@ interface Item {
   id: string
 }
 
-const items: Item[] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }]
+const items: Item[] = [
+  { id: 'a' },
+  { id: 'b' },
+  { id: 'c' },
+]
 
 describe('reorderById', () => {
   it('按给定顺序重排', () => {

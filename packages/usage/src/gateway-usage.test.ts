@@ -87,7 +87,9 @@ describe('summarizeGatewayRows', () => {
   })
 
   it('按天分桶只写日期', () => {
-    const summary = summarizeGatewayRows([row()], 'day')
+    const summary = summarizeGatewayRows([
+      row(),
+    ], 'day')
     expect(summary.byBucket[0].bucket).toBe('2026-10-20')
     expect(summary.bucketUnit).toBe('day')
   })

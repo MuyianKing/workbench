@@ -26,8 +26,13 @@ export function sortCategoryRows(
       const cmp = typeof av === 'string' && typeof bv === 'string'
         ? av.localeCompare(bv, 'zh-CN')
         : Number(av) - Number(bv)
-      return order === 'ascending' ? cmp : -cmp
+      return order === 'ascending'
+        ? cmp
+        : -cmp
     })
   }
-  return [...detail, ...total]
+  return [
+    ...detail,
+    ...total,
+  ]
 }

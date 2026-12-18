@@ -93,7 +93,13 @@ const FRAMEWORK_RULES: Array<[string, string]> = [
   ['parcel', 'Parcel'],
 ]
 
-const OUTPUT_DIR_CANDIDATES = ['dist', 'dist_electron', 'build', 'out', 'docs/.vitepress/dist']
+const OUTPUT_DIR_CANDIDATES = [
+  'dist',
+  'dist_electron',
+  'build',
+  'out',
+  'docs/.vitepress/dist',
+]
 
 /**
  * 脚本名白名单。首字符限定为字母 / 数字 / 下划线，于是 `-rf`（会被包管理器当成选项）
@@ -215,8 +221,12 @@ export async function resolveOutputDir(
     return { dir: manual, detected: true }
 
   const found = await detectOutputDir(scan, root)
-  if (found)
-    return { dir: resolveWithinProject(root, found), detected: true }
+  if (found) {
+    return {
+      dir: resolveWithinProject(root, found),
+      detected: true,
+    }
+  }
 
   return { dir: root, detected: false }
 }
@@ -244,7 +254,12 @@ async function detectNodeRequirement(
 const START_SCRIPT_RE = /^(start|run|boot|serve|dev)([-_.]|$)/i
 
 /** 这些是构建包装器，不是项目自己的启动脚本 */
-const WRAPPER_FILES = new Set(['mvnw', 'mvnw.cmd', 'gradlew', 'gradlew.bat'])
+const WRAPPER_FILES = new Set([
+  'mvnw',
+  'mvnw.cmd',
+  'gradlew',
+  'gradlew.bat',
+])
 
 interface MavenMeta {
   name?: string
@@ -288,7 +303,9 @@ function firstTag(xml: string, tag: string): string | undefined {
 function parseMaven(xml: string): MavenMeta {
   const cleaned = stripXmlBlocks(xml)
   const modulesBlock = xml.match(/<modules>([\s\S]*?)<\/modules>/i)?.[1] ?? ''
-  const modules = [...modulesBlock.matchAll(/<module>\s*([^<]+?)\s*<\/module>/gi)].map(m => m[1])
+  const modules = [
+    ...modulesBlock.matchAll(/<module>\s*([^<]+?)\s*<\/module>/gi),
+  ].map(m => m[1])
   return {
     name: firstTag(cleaned, 'name') ?? firstTag(cleaned, 'artifactId'),
     version: firstTag(cleaned, 'version'),
@@ -328,7 +345,9 @@ async function detectStartCommand(scan: ScanFs, root: string): Promise<string | 
   const priority = ['start', 'run', 'boot', 'serve', 'dev']
   const rank = (name: string): number => {
     const index = priority.findIndex(key => name.toLowerCase().startsWith(key))
-    return index === -1 ? priority.length : index
+    return index === -1
+      ? priority.length
+      : index
   }
   candidates.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
   return scriptCommandFor(candidates[0]).command
@@ -360,7 +379,9 @@ async function detectGradleOutputDir(scan: ScanFs, root: string): Promise<string
 /** 有 Windows 包装器就用项目自带的，缺了才退回系统命令（需在 PATH） */
 async function buildWrapper(scan: ScanFs, root: string, wrapper: string, fallback: string): Promise<string> {
   const names = await scan.listDir(root)
-  return names.some(name => name.toLowerCase() === wrapper) ? wrapper : fallback
+  return names.some(name => name.toLowerCase() === wrapper)
+    ? wrapper
+    : fallback
 }
 
 /** Spring Boot 的配置文件在模块的 src/main/resources 下 */
@@ -369,7 +390,9 @@ const SPRING_CONFIG_FILES = ['application.yml', 'application.yaml', 'application
 
 function toPort(raw: string): number | undefined {
   const port = Number(raw)
-  return Number.isInteger(port) && port >= 1 && port <= 65535 ? port : undefined
+  return Number.isInteger(port) && port >= 1 && port <= 65535
+    ? port
+    : undefined
 }
 
 /**
@@ -401,7 +424,9 @@ function parseYamlServerPort(text: string): number | undefined {
 
 function parsePropertiesServerPort(text: string): number | undefined {
   const matched = text.match(/^\s*server\.port\s*=\s*(\d{1,5})\s*$/m)
-  return matched ? toPort(matched[1]) : undefined
+  return matched
+    ? toPort(matched[1])
+    : undefined
 }
 
 /**
@@ -415,7 +440,10 @@ async function detectJavaServePort(
   root: string,
   modules: string[],
 ): Promise<number | undefined> {
-  const bases = [root, ...modules.map(module => joinPath(root, module))]
+  const bases = [
+    root,
+    ...modules.map(module => joinPath(root, module)),
+  ]
   for (const base of bases) {
     for (const file of SPRING_CONFIG_FILES) {
       const text = await scan.readText(joinPath(joinPath(base, SPRING_RESOURCE_DIR), file))
@@ -578,12 +606,17 @@ export async function scanProject(scan: ScanFs, dirPath: string): Promise<ScanRe
   }
 
   const scripts = pkg.scripts ?? {}
-  const deps = { ...(pkg.dependencies ?? {}), ...(pkg.devDependencies ?? {}) }
+  const deps = {
+    ...(pkg.dependencies ?? {}),
+    ...(pkg.devDependencies ?? {}),
+  }
   const { pm, lockFile } = await detectPackageManager(scan, dirPath)
   const outputDir = await detectOutputDir(scan, dirPath)
   // 名字不合规的脚本一律不进候选：这个目录可能是别人给的仓库，package.json 不由我们写
   const serve = pickServe(scripts)
-  const serveScript = serve && isValidScriptName(serve) ? serve : undefined
+  const serveScript = serve && isValidScriptName(serve)
+    ? serve
+    : undefined
   const nodeRequirement = await detectNodeRequirement(scan, dirPath, pkg.engines?.node)
 
   return {

@@ -105,7 +105,9 @@ export function isWorkLogStatus(value: unknown): value is WorkLogStatus {
 
 /** 认不出来的取值按默认处理：手改坏的数据文件不该让一条记录既不是待办也不是已完成 */
 export function sanitizeWorkLogStatus(value: unknown): WorkLogStatus {
-  return isWorkLogStatus(value) ? value : WORK_STATUS_DEFAULT
+  return isWorkLogStatus(value)
+    ? value
+    : WORK_STATUS_DEFAULT
 }
 
 /**
@@ -142,12 +144,16 @@ export function sanitizeWorkLogSource(raw: unknown): WorkLogSource | undefined {
     return undefined
 
   const commits = sanitizeCommitHashes(input.commits)
-  return commits.length ? { kind: 'git', commits } : undefined
+  return commits.length
+    ? { kind: 'git', commits }
+    : undefined
 }
 
 /** 点一下就是这两档之间来回切（时间轴上点记录即用它） */
 export function toggleWorkLogStatus(status: WorkLogStatus): WorkLogStatus {
-  return status === 'done' ? 'todo' : 'done'
+  return status === 'done'
+    ? 'todo'
+    : 'done'
 }
 
 /** 新增一条记录时提交的数据 */
@@ -188,7 +194,15 @@ export interface WorkLogFile {
  * 最左的「待办」不是一个时间段，而是**所有还没做完的事**（不分日期铺开），其余几档才是日期范围；
  * 最右的「自定义」用页面上那枚日期范围选择器的两端。
  */
-export const WORK_RANGES = ['todo', 'today', 'yesterday', 'week', 'lastWeek', 'month', 'custom'] as const
+export const WORK_RANGES = [
+  'todo',
+  'today',
+  'yesterday',
+  'week',
+  'lastWeek',
+  'month',
+  'custom',
+] as const
 export type WorkRange = (typeof WORK_RANGES)[number]
 
 export const WORK_RANGE_LABELS: Record<WorkRange, string> = {
@@ -246,11 +260,15 @@ export const WORK_SORT_DEFAULT: WorkSort = 'project'
  * 控件会是「一个都没选中」的样子。
  */
 export function sanitizeWorkRange(value: unknown): WorkRange {
-  return isWorkRange(value) ? value : WORK_RANGE_DEFAULT
+  return isWorkRange(value)
+    ? value
+    : WORK_RANGE_DEFAULT
 }
 
 export function sanitizeWorkSort(value: unknown): WorkSort {
-  return isWorkSort(value) ? value : WORK_SORT_DEFAULT
+  return isWorkSort(value)
+    ? value
+    : WORK_SORT_DEFAULT
 }
 
 /** 自定义区间：两端都是本地日期键（YYYY-MM-DD，含两端） */
@@ -265,11 +283,17 @@ export interface WorkRangeBounds {
  * 手改过的数据文件、以及选中「自定义」但还没挑过日期的第一次打开都会走到这里。
  */
 export function sanitizeWorkRangeBounds(from: unknown, to: unknown): WorkRangeBounds | null {
-  const left = typeof from === 'string' && isDateKey(from) ? from : ''
-  const right = typeof to === 'string' && isDateKey(to) ? to : ''
+  const left = typeof from === 'string' && isDateKey(from)
+    ? from
+    : ''
+  const right = typeof to === 'string' && isDateKey(to)
+    ? to
+    : ''
   if (!left || !right)
     return null
-  return left <= right ? { from: left, to: right } : { from: right, to: left }
+  return left <= right
+    ? { from: left, to: right }
+    : { from: right, to: left }
 }
 
 /** 还没挑过自定义区间时的默认值：今天一天 */
@@ -285,11 +309,15 @@ export function emptyWorkLog(): WorkLogFile {
 // ---------- 收敛 ----------
 
 function text(value: unknown): string {
-  return typeof value === 'string' ? value.trim() : ''
+  return typeof value === 'string'
+    ? value.trim()
+    : ''
 }
 
 function stamp(value: unknown, fallback: number): number {
-  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.floor(value) : fallback
+  return typeof value === 'number' && Number.isFinite(value) && value > 0
+    ? Math.floor(value)
+    : fallback
 }
 
 /** 墓碑收敛：id 为空或时间不合法就丢掉（缺一条墓碑最多让一条删除传不出去，不会把整份文件弄坏） */
@@ -303,7 +331,11 @@ export function sanitizeWorkLogTombstone(raw: unknown): WorkLogTombstone | null 
   if (!id || !updatedAt)
     return null
 
-  return { id, updatedAt, by: text(input.by) }
+  return {
+    id,
+    updatedAt,
+    by: text(input.by),
+  }
 }
 
 /**
@@ -326,7 +358,9 @@ export function sanitizeWorkLogEntry(
     return null
 
   const createdAt = stamp(input.createdAt, now)
-  const date = isDateKey(input.date) ? input.date : dayKey(createdAt)
+  const date = isDateKey(input.date)
+    ? input.date
+    : dayKey(createdAt)
   if (!date)
     return null
 
@@ -340,15 +374,23 @@ export function sanitizeWorkLogEntry(
     id: id || uuid(),
     date,
     // 空串按「没有所属项目」落盘，不留一个指向空的字段
-    ...(projectId ? { projectId } : {}),
-    ...(projectId && projectName ? { projectName } : {}),
-    ...(by ? { by } : {}),
+    ...(projectId
+      ? { projectId }
+      : {}),
+    ...(projectId && projectName
+      ? { projectName }
+      : {}),
+    ...(by
+      ? { by }
+      : {}),
     content,
     // 老数据文件里没有这个字段 —— 缺了就是「已完成」，界面因此不会把它标成待办
     status: sanitizeWorkLogStatus(input.status),
     createdAt,
     updatedAt: stamp(input.updatedAt, createdAt),
-    ...(source ? { source } : {}),
+    ...(source
+      ? { source }
+      : {}),
   }
 }
 
@@ -365,7 +407,9 @@ export function parseWorkLog(
   now: number = Date.now(),
 ): WorkLogFile {
   const parsed = (raw ?? {}) as Partial<WorkLogFile>
-  const source = Array.isArray(parsed.entries) ? parsed.entries : []
+  const source = Array.isArray(parsed.entries)
+    ? parsed.entries
+    : []
 
   const entries: WorkLogEntry[] = []
   const seen = new Set<string>()
@@ -378,7 +422,9 @@ export function parseWorkLog(
   }
 
   const tombById = new Map<string, WorkLogTombstone>()
-  for (const item of Array.isArray(parsed.tombstones) ? parsed.tombstones : []) {
+  for (const item of Array.isArray(parsed.tombstones)
+    ? parsed.tombstones
+    : []) {
     const tombstone = sanitizeWorkLogTombstone(item)
     if (!tombstone)
       continue
@@ -403,7 +449,9 @@ export function parseWorkLog(
   return {
     version: WORK_LOG_VERSION,
     entries: live,
-    tombstones: [...tombById.values()].sort((left, right) => left.id.localeCompare(right.id)),
+    tombstones: [
+      ...tombById.values(),
+    ].sort((left, right) => left.id.localeCompare(right.id)),
   }
 }
 
@@ -419,7 +467,9 @@ export function createWorkLogEntry(
   if (!content)
     return null
 
-  const date = isDateKey(input.date) ? input.date : dayKey(now)
+  const date = isDateKey(input.date)
+    ? input.date
+    : dayKey(now)
   if (!date)
     return null
 
@@ -430,15 +480,23 @@ export function createWorkLogEntry(
   return {
     id: uuid(),
     date,
-    ...(projectId ? { projectId } : {}),
-    ...(projectId && projectName ? { projectName } : {}),
-    ...(by ? { by } : {}),
+    ...(projectId
+      ? { projectId }
+      : {}),
+    ...(projectId && projectName
+      ? { projectName }
+      : {}),
+    ...(by
+      ? { by }
+      : {}),
     content,
     // 不传就是「已完成」：写下这条时事情多半已经做完了
     status: sanitizeWorkLogStatus(input.status),
     createdAt: now,
     updatedAt: now,
-    ...(source ? { source } : {}),
+    ...(source
+      ? { source }
+      : {}),
   }
 }
 
@@ -454,15 +512,23 @@ export function patchWorkLogEntry(
   patch: WorkLogPatch,
   now: number = Date.now(),
 ): WorkLogEntry {
-  const content = patch.content === undefined ? entry.content : text(patch.content)
+  const content = patch.content === undefined
+    ? entry.content
+    : text(patch.content)
   // 必填项被清空时按无效处理：保持原值，而不是存下一条空记录
   const nextContent = content || entry.content
 
-  const nextDate = patch.date === undefined ? entry.date : patch.date
-  const date = isDateKey(nextDate) ? nextDate : entry.date
+  const nextDate = patch.date === undefined
+    ? entry.date
+    : patch.date
+  const date = isDateKey(nextDate)
+    ? nextDate
+    : entry.date
 
   const status
-    = patch.status === undefined ? entry.status : sanitizeWorkLogStatus(patch.status)
+    = patch.status === undefined
+      ? entry.status
+      : sanitizeWorkLogStatus(patch.status)
 
   const projectId
     = patch.projectId === undefined
@@ -494,16 +560,24 @@ export function patchWorkLogEntry(
   return {
     id: entry.id,
     date,
-    ...(projectId ? { projectId } : {}),
-    ...(projectName ? { projectName } : {}),
-    ...(entry.by ? { by: entry.by } : {}),
+    ...(projectId
+      ? { projectId }
+      : {}),
+    ...(projectName
+      ? { projectName }
+      : {}),
+    ...(entry.by
+      ? { by: entry.by }
+      : {}),
     content: nextContent,
     status,
     createdAt: entry.createdAt,
     // 同一条记录在同一毫秒里连改两次时也保证时间戳严格递增：合并靠它分先后
     updatedAt: Math.max(Math.floor(now), entry.updatedAt + 1),
     // 手工编辑不动来源：改过正文的记录仍然知道自己是哪几笔提交生成的（去重靠它）
-    ...(entry.source ? { source: entry.source } : {}),
+    ...(entry.source
+      ? { source: entry.source }
+      : {}),
   }
 }
 
@@ -548,17 +622,26 @@ export function rangeBounds(
       return { from: day, to: day }
     }
     case 'week': {
-      return { from: dayKey(monday), to: dayKey(addDays(monday, 6)) }
+      return {
+        from: dayKey(monday),
+        to: dayKey(addDays(monday, 6)),
+      }
     }
     case 'lastWeek': {
       const lastMonday = addDays(monday, -7)
-      return { from: dayKey(lastMonday), to: dayKey(addDays(lastMonday, 6)) }
+      return {
+        from: dayKey(lastMonday),
+        to: dayKey(addDays(lastMonday, 6)),
+      }
     }
     case 'month': {
       const first = startOfDay(today)
       first.setDate(1)
       const last = new Date(first.getFullYear(), first.getMonth() + 1, 0)
-      return { from: dayKey(first), to: dayKey(last) }
+      return {
+        from: dayKey(first),
+        to: dayKey(last),
+      }
     }
     default: {
       const day = dayKey(today)
@@ -605,10 +688,17 @@ export function timelineOf(
     else byDay.set(entry.date, [entry])
   }
 
-  return [...byDay.entries()]
+  return [
+    ...byDay.entries(),
+  ]
     // 日期键是定长的，字典序即时间序：新的在前
-    .sort((a, b) => (a[0] < b[0] ? 1 : -1))
-    .map(([day, list]) => ({ day, entries: list.slice().sort(byRecentFirst) }))
+    .sort((a, b) => (a[0] < b[0]
+      ? 1
+      : -1))
+    .map(([day, list]) => ({
+      day,
+      entries: list.slice().sort(byRecentFirst),
+    }))
 }
 
 /** 关联的项目已经被删掉时归到这一组（键值刻意不可能与真实 id 相同） */
@@ -657,9 +747,15 @@ export function groupByProject(
   }
 
   /** 0 = 已知项目，1 = 未关联，2 = 已删除 */
-  const rankOf = (key: string): number => (key === '' ? 1 : key === DELETED_PROJECT_ID ? 2 : 0)
+  const rankOf = (key: string): number => (key === ''
+    ? 1
+    : key === DELETED_PROJECT_ID
+      ? 2
+      : 0)
 
-  return [...groups.entries()]
+  return [
+    ...groups.entries(),
+  ]
     .sort((a, b) => {
       const rank = rankOf(a[0]) - rankOf(b[0])
       if (rank !== 0)
@@ -669,7 +765,9 @@ export function groupByProject(
       return left.localeCompare(right)
     })
     .map(([key, list]) => ({
-      projectId: key === '' ? null : key,
+      projectId: key === ''
+        ? null
+        : key,
       entries: list.slice().sort(byRecentFirst),
     }))
 }
@@ -692,8 +790,11 @@ function entriesInRange(
 
 /** 从新到旧：先比日期，同一天再比写入时间 */
 function byRecentFirst(a: WorkLogEntry, b: WorkLogEntry): number {
-  if (a.date !== b.date)
-    return a.date < b.date ? 1 : -1
+  if (a.date !== b.date) {
+    return a.date < b.date
+      ? 1
+      : -1
+  }
   return b.createdAt - a.createdAt
 }
 
@@ -721,15 +822,29 @@ export function paginate<T>(items: readonly T[], page: number, pageSize: number)
   const size = Math.max(1, Math.floor(pageSize) || 1)
   const pages = Math.max(1, Math.ceil(items.length / size))
   const wanted = Math.floor(page)
-  const current = Math.min(Math.max(1, Number.isFinite(wanted) ? wanted : 1), pages)
+  const current = Math.min(Math.max(1, Number.isFinite(wanted)
+    ? wanted
+    : 1), pages)
   const start = (current - 1) * size
 
-  return { items: items.slice(start, start + size), page: current, pages }
+  return {
+    items: items.slice(start, start + size),
+    page: current,
+    pages,
+  }
 }
 
 // ---------- 展示 ----------
 
-const WEEKDAY_LABELS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'] as const
+const WEEKDAY_LABELS = [
+  '周日',
+  '周一',
+  '周二',
+  '周三',
+  '周四',
+  '周五',
+  '周六',
+] as const
 
 export interface WorkLogDayMeta {
   /** 9月15日 */
@@ -750,7 +865,15 @@ export function dayMeta(day: string, now: number): WorkLogDayMeta {
     (startOfDay(date).getTime() - startOfDay(now).getTime()) / 86_400_000,
   )
   const relative
-    = diff === 0 ? '今天' : diff === -1 ? '昨天' : diff === -2 ? '前天' : diff === 1 ? '明天' : ''
+    = diff === 0
+      ? '今天'
+      : diff === -1
+        ? '昨天'
+        : diff === -2
+          ? '前天'
+          : diff === 1
+            ? '明天'
+            : ''
 
   return {
     title: `${date.getMonth() + 1}月${date.getDate()}日`,

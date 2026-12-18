@@ -62,7 +62,9 @@ async function refresh(manual: boolean): Promise<void> {
     }
   }
   catch (err) {
-    hint.value = err instanceof Error ? err.message : '刷新 AI 热点失败'
+    hint.value = err instanceof Error
+      ? err.message
+      : '刷新 AI 热点失败'
   }
   finally {
     refreshing.value = false
@@ -173,7 +175,9 @@ watch(listEl, (el, _previous, onCleanup) => {
 /** 页脚：只说「这批内容什么时候拿回来的」。只有一源时不再重复「1 个源」那句废话 */
 const footer = computed(() => {
   const updatedAt = view.value?.updatedAt ?? 0
-  return updatedAt ? `更新于 ${formatTimestamp(updatedAt)}` : '还没有更新过'
+  return updatedAt
+    ? `更新于 ${formatTimestamp(updatedAt)}`
+    : '还没有更新过'
 })
 </script>
 

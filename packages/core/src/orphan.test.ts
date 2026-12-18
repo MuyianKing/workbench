@@ -71,7 +71,12 @@ function session(patch: Partial<ActiveSession> = {}): ActiveSession {
 describe('reapOrphanSessions', () => {
   it('没有记录时什么都不做', async () => {
     const result = await reapOrphanSessions([], depsOf({}))
-    expect(result).toEqual({ killed: 0, kept: [], adopted: 0, notes: [] })
+    expect(result).toEqual({
+      killed: 0,
+      kept: [],
+      adopted: 0,
+      notes: [],
+    })
   })
 
   it('记录为脏数据时不抛错', async () => {
@@ -83,7 +88,9 @@ describe('reapOrphanSessions', () => {
     const killTree = vi.fn()
     const deps = depsOf({ 100: OWNER_CREATED, 200: CREATED }, killTree)
 
-    const result = await reapOrphanSessions([session()], deps)
+    const result = await reapOrphanSessions([
+      session(),
+    ], deps)
     expect(result.killed).toBe(0)
     expect(result.kept).toHaveLength(1)
     expect(killTree).not.toHaveBeenCalled()
@@ -95,7 +102,9 @@ describe('reapOrphanSessions', () => {
     const killTree = vi.fn().mockResolvedValue(undefined)
     const deps = depsOf({ 100: OWNER_CREATED + 777, 200: CREATED }, killTree)
 
-    const result = await reapOrphanSessions([session()], deps)
+    const result = await reapOrphanSessions([
+      session(),
+    ], deps)
     expect(result.killed).toBe(1)
     expect(result.kept).toHaveLength(0)
     expect(killTree).toHaveBeenCalledWith(200)
@@ -105,7 +114,9 @@ describe('reapOrphanSessions', () => {
     const killTree = vi.fn().mockResolvedValue(undefined)
     const deps = depsOf({ 100: OWNER_CREATED, 200: CREATED }, killTree)
 
-    const result = await reapOrphanSessions([session({ ownerCreatedAt: undefined })], deps)
+    const result = await reapOrphanSessions([
+      session({ ownerCreatedAt: undefined }),
+    ], deps)
     expect(result.killed).toBe(1)
     expect(killTree).toHaveBeenCalledWith(200)
   })
@@ -115,7 +126,9 @@ describe('reapOrphanSessions', () => {
     // 同一个 PID，但创建时间是另一个进程的
     const deps = depsOf({ 200: CREATED + 9_999 }, killTree)
 
-    const result = await reapOrphanSessions([session()], deps)
+    const result = await reapOrphanSessions([
+      session(),
+    ], deps)
     expect(result.killed).toBe(0)
     expect(result.kept).toHaveLength(0)
     expect(result.notes.join()).toContain('复用')
@@ -126,22 +139,31 @@ describe('reapOrphanSessions', () => {
     const killTree = vi.fn()
     const deps = depsOf({ 200: CREATED }, killTree)
 
-    const result = await reapOrphanSessions([session({ processCreatedAt: undefined })], deps)
+    const result = await reapOrphanSessions([
+      session({ processCreatedAt: undefined }),
+    ], deps)
     expect(result.killed).toBe(0)
     expect(killTree).not.toHaveBeenCalled()
   })
 
   it('进程已消失时只丢记录，不报错', async () => {
-    const result = await reapOrphanSessions([session()], depsOf({}))
+    const result = await reapOrphanSessions([
+      session(),
+    ], depsOf({}))
     expect(result.killed).toBe(0)
     expect(result.notes).toEqual([])
   })
 
   it('开发服务还在监听端口时保留进程、丢掉记录（交给端口探测接管）', async () => {
     const killTree = vi.fn()
-    const deps = depsOf({ 200: CREATED }, killTree, { ports: { p1: 5173 }, listening: [5173] })
+    const deps = depsOf({ 200: CREATED }, killTree, {
+      ports: { p1: 5173 },
+      listening: [5173],
+    })
 
-    const result = await reapOrphanSessions([session({ kind: 'start' })], deps)
+    const result = await reapOrphanSessions([
+      session({ kind: 'start' }),
+    ], deps)
     expect(result.adopted).toBe(1)
     expect(result.killed).toBe(0)
     expect(result.kept).toHaveLength(0)
@@ -151,9 +173,14 @@ describe('reapOrphanSessions', () => {
 
   it('开发服务端口已经空了，照常清掉', async () => {
     const killTree = vi.fn().mockResolvedValue(undefined)
-    const deps = depsOf({ 200: CREATED }, killTree, { ports: { p1: 5173 }, listening: [] })
+    const deps = depsOf({ 200: CREATED }, killTree, {
+      ports: { p1: 5173 },
+      listening: [],
+    })
 
-    const result = await reapOrphanSessions([session({ kind: 'start' })], deps)
+    const result = await reapOrphanSessions([
+      session({ kind: 'start' }),
+    ], deps)
     expect(result.adopted).toBe(0)
     expect(result.killed).toBe(1)
     expect(killTree).toHaveBeenCalledWith(200)
@@ -162,17 +189,29 @@ describe('reapOrphanSessions', () => {
   it('项目没记端口时不能接管，照常清掉', async () => {
     const killTree = vi.fn().mockResolvedValue(undefined)
     // 端口是「这个进程还在服务」的唯一判据：没有它就没法保证界面能认出这条进程
-    const result = await reapOrphanSessions([session({ kind: 'start' })], depsOf({ 200: CREATED }, killTree))
+    const result = await reapOrphanSessions([
+      session({ kind: 'start' }),
+    ], depsOf({ 200: CREATED }, killTree))
     expect(result.adopted).toBe(0)
     expect(killTree).toHaveBeenCalledWith(200)
   })
 
   it('打包 / 安装 / 命令类即使端口还在听也照旧清掉', async () => {
-    for (const kind of ['build', 'install', 'custom', 'command']) {
+    for (const kind of [
+      'build',
+      'install',
+      'custom',
+      'command',
+    ]) {
       const killTree = vi.fn().mockResolvedValue(undefined)
-      const deps = depsOf({ 200: CREATED }, killTree, { ports: { p1: 5173 }, listening: [5173] })
+      const deps = depsOf({ 200: CREATED }, killTree, {
+        ports: { p1: 5173 },
+        listening: [5173],
+      })
 
-      const result = await reapOrphanSessions([session({ kind })], deps)
+      const result = await reapOrphanSessions([
+        session({ kind }),
+      ], deps)
       expect(result.adopted).toBe(0)
       expect(result.killed).toBe(1)
     }
@@ -180,9 +219,14 @@ describe('reapOrphanSessions', () => {
 
   it('老记录没有类别字段时也按可接管处理（接管只是不动进程）', async () => {
     const killTree = vi.fn()
-    const deps = depsOf({ 200: CREATED }, killTree, { ports: { p1: 5173 }, listening: [5173] })
+    const deps = depsOf({ 200: CREATED }, killTree, {
+      ports: { p1: 5173 },
+      listening: [5173],
+    })
 
-    const result = await reapOrphanSessions([session()], deps)
+    const result = await reapOrphanSessions([
+      session(),
+    ], deps)
     expect(result.adopted).toBe(1)
     expect(result.killed).toBe(0)
     expect(killTree).not.toHaveBeenCalled()
@@ -192,7 +236,9 @@ describe('reapOrphanSessions', () => {
     const killTree = vi.fn().mockResolvedValue(undefined)
     const deps = depsOf({ 200: CREATED }, killTree)
 
-    const result = await reapOrphanSessions([session()], deps)
+    const result = await reapOrphanSessions([
+      session(),
+    ], deps)
     expect(result.killed).toBe(1)
     expect(killTree).toHaveBeenCalledWith(200)
   })
@@ -201,7 +247,9 @@ describe('reapOrphanSessions', () => {
     const killTree = vi.fn().mockRejectedValue(new Error('taskkill 退出码 1'))
     const deps = depsOf({ 200: CREATED }, killTree)
 
-    const result = await reapOrphanSessions([session()], deps)
+    const result = await reapOrphanSessions([
+      session(),
+    ], deps)
     expect(result.killed).toBe(0)
     expect(result.notes.join()).toContain('失败')
   })
@@ -230,12 +278,17 @@ describe('会话记录的增删', () => {
   })
 
   it('按 PID 摘掉记录', () => {
-    const list = withoutSession([session({ pid: 200 }), session({ pid: 300 })], 200)
+    const list = withoutSession([
+      session({ pid: 200 }),
+      session({ pid: 300 }),
+    ], 200)
     expect(list.map(item => item.pid)).toEqual([300])
   })
 
   it('摘一个不存在的 PID 时列表不变', () => {
-    const list = [session({ pid: 200 })]
+    const list = [
+      session({ pid: 200 }),
+    ]
     expect(withoutSession(list, 999)).toHaveLength(1)
     expect(withoutSession(undefined, 999)).toEqual([])
   })

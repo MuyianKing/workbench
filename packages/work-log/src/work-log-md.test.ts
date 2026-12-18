@@ -24,26 +24,70 @@ function entry(
     status,
     createdAt,
     updatedAt: createdAt,
-    ...(projectId ? { projectId } : {}),
+    ...(projectId
+      ? { projectId }
+      : {}),
   }
 }
 
 describe('workLogToMarkdown', () => {
   it('主题带档名，预置周月档补上实际覆盖的日期', () => {
-    expect(workLogToMarkdown({ range: 'week', now: NOW, custom: null, sort: 'project', entries: [], projects: PROJECTS }).title)
+    expect(workLogToMarkdown({
+      range: 'week',
+      now: NOW,
+      custom: null,
+      sort: 'project',
+      entries: [],
+      projects: PROJECTS,
+    }).title)
       .toBe('工作日志 · 本周（9月14日 ~ 9月20日）')
-    expect(workLogToMarkdown({ range: 'lastWeek', now: NOW, custom: null, sort: 'project', entries: [], projects: PROJECTS }).title)
+    expect(workLogToMarkdown({
+      range: 'lastWeek',
+      now: NOW,
+      custom: null,
+      sort: 'project',
+      entries: [],
+      projects: PROJECTS,
+    }).title)
       .toBe('工作日志 · 上周（9月7日 ~ 9月13日）')
-    expect(workLogToMarkdown({ range: 'today', now: NOW, custom: null, sort: 'project', entries: [], projects: PROJECTS }).title)
+    expect(workLogToMarkdown({
+      range: 'today',
+      now: NOW,
+      custom: null,
+      sort: 'project',
+      entries: [],
+      projects: PROJECTS,
+    }).title)
       .toBe('工作日志 · 今天')
-    expect(workLogToMarkdown({ range: 'todo', now: NOW, custom: null, sort: 'project', entries: [], projects: PROJECTS }).title)
+    expect(workLogToMarkdown({
+      range: 'todo',
+      now: NOW,
+      custom: null,
+      sort: 'project',
+      entries: [],
+      projects: PROJECTS,
+    }).title)
       .toBe('工作日志 · 待办')
   })
 
   it('自定义档按界面上选的那段说：单日说相对说法，跨天报区间', () => {
-    expect(workLogToMarkdown({ range: 'custom', now: NOW, custom: { from: '2026-09-15', to: '2026-09-15' }, sort: 'time', entries: [], projects: PROJECTS }).title)
+    expect(workLogToMarkdown({
+      range: 'custom',
+      now: NOW,
+      custom: { from: '2026-09-15', to: '2026-09-15' },
+      sort: 'time',
+      entries: [],
+      projects: PROJECTS,
+    }).title)
       .toBe('工作日志 · 今天')
-    expect(workLogToMarkdown({ range: 'custom', now: NOW, custom: { from: '2026-09-01', to: '2026-09-15' }, sort: 'time', entries: [], projects: PROJECTS }).title)
+    expect(workLogToMarkdown({
+      range: 'custom',
+      now: NOW,
+      custom: { from: '2026-09-01', to: '2026-09-15' },
+      sort: 'time',
+      entries: [],
+      projects: PROJECTS,
+    }).title)
       .toBe('工作日志 · 9月1日 – 9月15日')
   })
 
@@ -110,7 +154,9 @@ describe('workLogToMarkdown', () => {
       now: NOW,
       custom: null,
       sort: 'time',
-      entries: [entry('2026-09-15', NOW, '第一行\n第二行\n- 第三行')],
+      entries: [
+        entry('2026-09-15', NOW, '第一行\n第二行\n- 第三行'),
+      ],
       projects: PROJECTS,
     })
 

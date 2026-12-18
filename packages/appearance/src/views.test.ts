@@ -122,7 +122,13 @@ describe('导航栏的顺序', () => {
       'etf',
       'env',
     ])
-    expect(orderedViews(['work', 'skills', 'vault', 'styles', 'projects'], order)).toEqual([
+    expect(orderedViews([
+      'work',
+      'skills',
+      'vault',
+      'styles',
+      'projects',
+    ], order)).toEqual([
       'home',
       'notes',
       'git',

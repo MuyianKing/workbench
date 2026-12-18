@@ -59,7 +59,12 @@ export async function runDetached(
   const exited = new Promise<number | null>(resolve => detachedExit.set(sessionId, resolve))
 
   try {
-    await invoke('spawn_session', { sessionId, line, cwd: null, pathPrepend: null })
+    await invoke('spawn_session', {
+      sessionId,
+      line,
+      cwd: null,
+      pathPrepend: null,
+    })
   }
   catch (error) {
     detachedLines.delete(sessionId)
@@ -104,7 +109,9 @@ async function appCreatedAt(): Promise<number | null> {
     }
   }
   // -1 表示问不到（极少见），返回 null 让记录里不带这个字段
-  return cachedAppCreatedAt < 0 ? null : cachedAppCreatedAt
+  return cachedAppCreatedAt < 0
+    ? null
+    : cachedAppCreatedAt
 }
 
 /** 日志行的时间戳，与 Electron 版一样只取到秒 */
@@ -116,7 +123,9 @@ function nowTime(): string {
 
 /** 实际使用的包管理器：auto 时用扫描锁文件得出的那个 */
 function packageManagerOf(project: Project): string {
-  return project.packageManager === 'auto' ? project.detectedPackageManager : project.packageManager
+  return project.packageManager === 'auto'
+    ? project.detectedPackageManager
+    : project.packageManager
 }
 
 /**
@@ -160,7 +169,9 @@ function emitStatus(meta: SessionMeta, status: ProcessStatusEvent['status'], ext
     projectId: meta.projectId,
     terminal: meta.terminal,
     status,
-    startedAt: status === 'running' || status === 'building' || status === 'installing' ? meta.startedAt : undefined,
+    startedAt: status === 'running' || status === 'building' || status === 'installing'
+      ? meta.startedAt
+      : undefined,
     currentCommand: meta.currentCommand,
     ...extra,
   })
@@ -268,8 +279,12 @@ async function run(input: RunInput): Promise<Result<null>> {
       // 类别决定「下次启动要不要接管」：开发服务还在监听端口时保留，其余残留一律清掉
       kind: input.kind,
       ownerPid: await appPid(),
-      ...(createdAt === null ? {} : { processCreatedAt: createdAt }),
-      ...(ownerCreated === null ? {} : { ownerCreatedAt: ownerCreated }),
+      ...(createdAt === null
+        ? {}
+        : { processCreatedAt: createdAt }),
+      ...(ownerCreated === null
+        ? {}
+        : { ownerCreatedAt: ownerCreated }),
     })
     // 活跃度只认「启动 / 打包」这两种主动操作，且记在进程真起来这一刻（见 state.recordActivity）。
     // 记录与广播成对走 activity 那个模块（见它的文件头）—— 首页的图靠广播当场变深
@@ -346,7 +361,11 @@ export function installSessionListeners(): void {
         terminal: sessionId,
         projectId: meta.projectId,
         // 后端只区分 out / err，其余一律按系统提示处理
-        stream: line.stream === 'out' ? 'out' : line.stream === 'err' ? 'err' : 'sys',
+        stream: line.stream === 'out'
+          ? 'out'
+          : line.stream === 'err'
+            ? 'err'
+            : 'sys',
         text: line.text,
         time,
       }))
@@ -378,8 +397,12 @@ export function installSessionListeners(): void {
       return
     }
 
-    pushLog(meta, 'sys', code === 0 ? '已结束' : `已退出（退出码 ${code ?? '未知'}）`)
-    emitStatus(meta, code === 0 ? 'success' : 'failed', {
+    pushLog(meta, 'sys', code === 0
+      ? '已结束'
+      : `已退出（退出码 ${code ?? '未知'}）`)
+    emitStatus(meta, code === 0
+      ? 'success'
+      : 'failed', {
       exitCode: code,
       durationMs: Date.now() - meta.startedAt,
     })
@@ -396,7 +419,9 @@ export function startProject(project: Project): Promise<Result<null>> {
   const script = project.scripts.serve
   const line = commandLineOf(project, script, '启动')
   if (!line) {
-    return Promise.resolve(fail(script ? `启动命令不合法或已失效：${script}` : '该项目没有可用的启动脚本'))
+    return Promise.resolve(fail(script
+      ? `启动命令不合法或已失效：${script}`
+      : '该项目没有可用的启动脚本'))
   }
 
   // 原始命令行不带 nvm 前置 PATH（自定义命令不以 node 为前提）
@@ -496,7 +521,9 @@ async function stopTerminal(terminal: string): Promise<Result<null>> {
  * 没给、或那一类已经不在了（界面比实际慢一拍），才退回「在跑的任意一条」。
  */
 export function stopOwner(projectId: string, kind?: TerminalKind): Promise<Result<null>> {
-  const owned = [...live.values()].filter(meta => meta.projectId === projectId)
+  const owned = [
+    ...live.values(),
+  ].filter(meta => meta.projectId === projectId)
   if (!owned.length)
     return Promise.resolve(fail('该项目当前没有在运行的命令'))
   const target = owned.find(meta => meta.kind === kind) ?? owned[0]

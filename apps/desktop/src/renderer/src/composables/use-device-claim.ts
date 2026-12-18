@@ -72,7 +72,9 @@ export function useDeviceClaim() {
     claiming.value = true
     try {
       const state = await claimState()
-      const newId = state.ok && state.data ? state.data.id : ''
+      const newId = state.ok && state.data
+        ? state.data.id
+        : ''
       if (!newId)
         return
 
@@ -80,7 +82,9 @@ export function useDeviceClaim() {
       await settings.updateSettings({ deviceClaimGuideDone: true })
 
       // 结果如实报：恢复成功的域列出来；网关是脱敏副本，顺带说明限制
-      const restored = result.restored.length ? `（${result.restored.join('、')}）` : ''
+      const restored = result.restored.length
+        ? `（${result.restored.join('、')}）`
+        : ''
       const tip = result.error
         ? `设备已认领${restored}，但有部分没恢复：${result.error}。请重启应用。`
         : `设备已认领${restored}，请重启应用后查看历史数据。`

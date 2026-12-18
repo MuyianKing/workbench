@@ -39,11 +39,17 @@ const props = defineProps<{ file: ParsedAttachment | null }>()
 /** closed 是 EP 那一声：父层等它（关掉动画走完）才把 file 清掉，这里显式转出去 */
 const emit = defineEmits<{ save: [], closed: [] }>()
 const visible = defineModel<boolean>({ required: true })
-const kind = computed(() => (props.file ? attachmentKind(props.file) : 'file'))
+const kind = computed(() => (props.file
+  ? attachmentKind(props.file)
+  : 'file'))
 /** markdown 的正文（只有这一类要在这儿解码；docx / pptx 直接把 base64 交给画的那个） */
-const text = computed(() => (props.file && kind.value === 'markdown' ? attachmentText(props.file) : ''))
+const text = computed(() => (props.file && kind.value === 'markdown'
+  ? attachmentText(props.file)
+  : ''))
 /** HTML 附件的沙箱文档（CSP 与 no-referrer 已注入，见 @workbench/mail 的 attachmentHtml） */
-const html = computed(() => (props.file && kind.value === 'html' ? attachmentHtml(props.file) : ''))
+const html = computed(() => (props.file && kind.value === 'html'
+  ? attachmentHtml(props.file)
+  : ''))
 /**
  * 按窗口给足地方的两档：HTML 是整页别人的东西，920px 会把页面排版挤成一团；
  * Excel 常有一二十列，按文稿宽度会被压得只能看到左边几列。其余四档（md / docx /

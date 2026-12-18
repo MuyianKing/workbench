@@ -41,5 +41,7 @@ export function hexToRgb(hex: string): Rgb {
 export function readableInkOn(color: Rgb): string {
   // 感知亮度（ITU-R BT.601），阈值取中间偏一点：白底上用深字更稳
   const luminance = (color.r * 299 + color.g * 587 + color.b * 114) / 1000
-  return luminance > 150 ? '#111111' : '#ffffff'
+  return luminance > 150
+    ? '#111111'
+    : '#ffffff'
 }

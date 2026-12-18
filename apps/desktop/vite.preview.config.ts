@@ -19,7 +19,9 @@ export default defineConfig({
   plugins: [
     vue(),
     Components({
-      resolvers: [ElementPlusResolver({ importStyle: 'css' })],
+      resolvers: [
+        ElementPlusResolver({ importStyle: 'css' }),
+      ],
       dirs: [],
       dts: false,
     }),

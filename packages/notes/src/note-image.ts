@@ -149,7 +149,9 @@ function fallbackToken(): string {
 /** 仓库里的相对路径：子目录 + 文件名（子目录为空就是文件名本身） */
 export function imageRepoPath(dir: string, name: string): string {
   const clean = sanitizeImageDir(dir)
-  return clean ? `${clean}/${name}` : name
+  return clean
+    ? `${clean}/${name}`
+    : name
 }
 
 /**
@@ -222,7 +224,9 @@ export function imageDeviceKey(deviceId: string): string {
  */
 export function imageNotebookKey(root: string): string {
   const clean
-    = typeof root === 'string' ? root.trim().replace(/\\/g, '/').replace(/\/+$/, '') : ''
+    = typeof root === 'string'
+      ? root.trim().replace(/\\/g, '/').replace(/\/+$/, '')
+      : ''
   if (!clean)
     return ''
 
@@ -246,7 +250,11 @@ export function imageScopeDir(dir: string, deviceId: string, root: string): stri
   const notebook = imageNotebookKey(root)
   if (!device || !notebook)
     return ''
-  return [sanitizeImageDir(dir), device, notebook].filter(Boolean).join('/')
+  return [
+    sanitizeImageDir(dir),
+    device,
+    notebook,
+  ].filter(Boolean).join('/')
 }
 
 /**
@@ -264,7 +272,10 @@ export function imageOriginScopeDir(dir: string, origin: string): string {
   const key = imageOriginKey(origin)
   if (!key)
     return ''
-  return [sanitizeImageDir(dir), key].filter(Boolean).join('/')
+  return [
+    sanitizeImageDir(dir),
+    key,
+  ].filter(Boolean).join('/')
 }
 
 /**
@@ -362,7 +373,9 @@ export function migrationReplacements(oldDir: string, newDir: string): ImageUrlR
   if (!oldPrefix || !newPrefix || oldPrefix === newPrefix)
     return []
 
-  const pairs: ImageUrlReplacement[] = [{ from: `${oldPrefix}/`, to: `${newPrefix}/` }]
+  const pairs: ImageUrlReplacement[] = [
+    { from: `${oldPrefix}/`, to: `${newPrefix}/` },
+  ]
   const encodedOld = oldPrefix.split('/').map(part => encodeURIComponent(part)).join('/')
   const encodedNew = newPrefix.split('/').map(part => encodeURIComponent(part)).join('/')
   if (encodedOld !== oldPrefix)
@@ -646,8 +659,11 @@ export function sortImageAssets(assets: readonly NoteImageAsset[]): NoteImageAss
   return [...assets].sort((left, right) => {
     const leftUnused = left.refs === 0
     const rightUnused = right.refs === 0
-    if (leftUnused !== rightUnused)
-      return leftUnused ? -1 : 1
+    if (leftUnused !== rightUnused) {
+      return leftUnused
+        ? -1
+        : 1
+    }
     return right.name.localeCompare(left.name)
   })
 }

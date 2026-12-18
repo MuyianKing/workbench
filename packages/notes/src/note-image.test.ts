@@ -331,8 +331,18 @@ describe('迁移旧图到共享层', () => {
   })
 
   it('缺任一层时什么都不迁', () => {
-    expect(planImageMigration({ images: oldImages, texts: [oldImages[0].name], oldDir: '', newDir })).toEqual([])
-    expect(planImageMigration({ images: oldImages, texts: [oldImages[0].name], oldDir, newDir: '' })).toEqual([])
+    expect(planImageMigration({
+      images: oldImages,
+      texts: [oldImages[0].name],
+      oldDir: '',
+      newDir,
+    })).toEqual([])
+    expect(planImageMigration({
+      images: oldImages,
+      texts: [oldImages[0].name],
+      oldDir,
+      newDir: '',
+    })).toEqual([])
   })
 
   it('改写正文只换目录前缀，裸文件名与其它文字都不动', () => {

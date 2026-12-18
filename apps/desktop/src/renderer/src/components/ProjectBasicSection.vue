@@ -20,7 +20,9 @@ const settings = useSettingsStore()
 const workLog = useWorkLogStore()
 
 const project = computed(() => store.drawerProject)
-const pathValid = computed(() => (project.value ? store.isPathValid(project.value.id) : true))
+const pathValid = computed(() => (project.value
+  ? store.isPathValid(project.value.id)
+  : true))
 
 /** 只读类型行：Java 项目带上构建框架（Maven / Gradle / Spring Boot），其余只显示类型 */
 const typeText = computed(() => {
@@ -40,7 +42,10 @@ onMounted(() => {
 })
 const deviceOptions = computed(() =>
   workLogDevices(workLog.entries, workLog.localDevice, workLog.remoteDevices)
-    .map(item => ({ id: item.id, label: workLogDeviceLabel(item) })),
+    .map(item => ({
+      id: item.id,
+      label: workLogDeviceLabel(item),
+    })),
 )
 
 /** 归属设备多选：就地改项目对象，与显示名 / 分组 / 标识色同一条落盘路径 */
@@ -111,7 +116,9 @@ const colorModel = computed({
     const color = sanitizeProjectColor(project.value?.color)
     if (!color)
       return ''
-    return isProjectColorPreset(color) ? color : CUSTOM_COLOR
+    return isProjectColorPreset(color)
+      ? color
+      : CUSTOM_COLOR
   },
   set: (value: string) => {
     const current = project.value
@@ -119,7 +126,9 @@ const colorModel = computed({
       return
     // 切到「自定义」时把当前看到的颜色带过去，否则取色器会从一个毫不相干的颜色开始。
     // 一律过一遍 sanitize：取值可能来自 DOM（主题变量的实际色值），落盘前要收敛成合法形态
-    const color = sanitizeProjectColor(value === CUSTOM_COLOR ? customPicker.value : value)
+    const color = sanitizeProjectColor(value === CUSTOM_COLOR
+      ? customPicker.value
+      : value)
     if (color)
       current.color = color
   },
@@ -132,7 +141,9 @@ const customPicker = computed({
     const color = sanitizeProjectColor(project.value?.color)
     if (!color)
       return readColorVar('primary')
-    return isProjectColorPreset(color) ? readColorVar(color) : color
+    return isProjectColorPreset(color)
+      ? readColorVar(color)
+      : color
   },
   set: (value: string | null) => {
     const current = project.value

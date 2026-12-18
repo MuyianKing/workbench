@@ -154,13 +154,20 @@ const domainsApi = {
     const path = await saveDialog({
       title: '导出保险库密钥',
       defaultPath: 'workbench-vault-key.txt',
-      filters: [{ name: '密钥文件', extensions: ['txt'] }],
+      filters: [
+        {
+          name: '密钥文件',
+          extensions: ['txt'],
+        },
+      ],
     })
     if (!path)
       return ok(false)
 
     const written = await vault.exportKey(path)
-    return written.ok ? ok(true) : fail(written.error ?? '导出密钥失败')
+    return written.ok
+      ? ok(true)
+      : fail(written.error ?? '导出密钥失败')
   },
   vaultImportKeyFile: async (): Promise<Result<boolean>> => {
     const path = await openDialog({
@@ -168,15 +175,23 @@ const domainsApi = {
       multiple: false,
       title: '选择密钥文件',
       filters: [
-        { name: '密钥文件', extensions: ['txt'] },
-        { name: '全部文件', extensions: ['*'] },
+        {
+          name: '密钥文件',
+          extensions: ['txt'],
+        },
+        {
+          name: '全部文件',
+          extensions: ['*'],
+        },
       ],
     })
     if (!path)
       return ok(false)
 
     const imported = await vault.importKeyFile(path)
-    return imported.ok ? ok(true) : fail(imported.error ?? '导入密钥失败')
+    return imported.ok
+      ? ok(true)
+      : fail(imported.error ?? '导入密钥失败')
   },
   vaultForgetKey: () => vault.forgetKey(),
   vaultLoad: () => vault.load(),
@@ -320,7 +335,9 @@ function createApi(): WorkbenchApi {
  */
 export function cleanupQoderResidue() {
   return guard(
-    invoke<{ done: boolean, errors: string[] }>('qoder_cleanup', { repo: syncRepo() }),
+    invoke<{ done: boolean, errors: string[] }>('qoder_cleanup', {
+      repo: syncRepo(),
+    }),
     '清理 Qoder 残留失败',
   )
 }
@@ -371,6 +388,8 @@ export async function reapOrphansOnStart(): Promise<void> {
   catch (error) {
     // 清理是尽力而为：失败不能让应用起不来
     console.warn('[workbench] 清理残留进程失败', error)
-    void window.workbench.logError(`[残留清理] 失败：${error instanceof Error ? error.message : String(error)}`)
+    void window.workbench.logError(`[残留清理] 失败：${error instanceof Error
+      ? error.message
+      : String(error)}`)
   }
 }

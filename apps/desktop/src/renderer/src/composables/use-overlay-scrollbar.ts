@@ -205,5 +205,10 @@ export function useOverlayScrollbar(
     measureNow()
   }
 
-  return { metrics, dragging, onThumbPointerDown, onTrackPointerDown }
+  return {
+    metrics,
+    dragging,
+    onThumbPointerDown,
+    onTrackPointerDown,
+  }
 }

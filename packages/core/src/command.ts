@@ -40,7 +40,9 @@ export const COMMAND_TEXT_MAX = 500
  * 返回 null 表示通过，否则是一句可以直接展示给用户的原因。
  */
 export function commandTextError(command: unknown): string | null {
-  const text = typeof command === 'string' ? command.trim() : ''
+  const text = typeof command === 'string'
+    ? command.trim()
+    : ''
   if (!text)
     return '命令不能为空'
   if (text.length > COMMAND_TEXT_MAX)
@@ -73,18 +75,26 @@ export function sanitizeCommands(raw: unknown, makeId: () => string): CommandEnt
       return
     const value = item as Partial<CommandEntry>
 
-    const command = typeof value.command === 'string' ? value.command.trim() : ''
+    const command = typeof value.command === 'string'
+      ? value.command.trim()
+      : ''
     if (commandTextError(command))
       return
 
-    const name = typeof value.name === 'string' ? value.name.trim() : ''
+    const name = typeof value.name === 'string'
+      ? value.name.trim()
+      : ''
     const order
-      = typeof value.order === 'number' && Number.isFinite(value.order) ? value.order : index
+      = typeof value.order === 'number' && Number.isFinite(value.order)
+        ? value.order
+        : index
 
     list.push({
       order,
       entry: {
-        id: typeof value.id === 'string' && value.id ? value.id : makeId(),
+        id: typeof value.id === 'string' && value.id
+          ? value.id
+          : makeId(),
         name: name || defaultCommandName(command),
         command,
         // 非法端口归到 undefined，与项目端口同一套规则

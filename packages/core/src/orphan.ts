@@ -139,9 +139,17 @@ export async function reapOrphanSessions(
   const kept: ActiveSession[] = []
   let adopted = 0
 
-  const list = Array.isArray(sessions) ? sessions.filter(Boolean) : []
-  if (list.length === 0)
-    return { killed: 0, kept: [], adopted: 0, notes }
+  const list = Array.isArray(sessions)
+    ? sessions.filter(Boolean)
+    : []
+  if (list.length === 0) {
+    return {
+      killed: 0,
+      kept: [],
+      adopted: 0,
+      notes,
+    }
+  }
 
   let killed = 0
   for (const session of list) {
@@ -170,8 +178,12 @@ export async function reapOrphanSessions(
     // 把它认成「外部运行中」——停止仍可按端口结束。端口已经空了就照常清掉。
     // 记着的端口 / 类别 / 当时的监听结果一起写进 note：真出现「在跑的项目被关」时，
     // 能看出当时是没端口、端口探测没听，还是类别不可接管，才好接着查端口记录为什么丢了。
-    const port = adoptable(session.kind) ? deps.projectPort(session.projectId) : undefined
-    const listening = port === undefined ? false : await deps.portInUse(port)
+    const port = adoptable(session.kind)
+      ? deps.projectPort(session.projectId)
+      : undefined
+    const listening = port === undefined
+      ? false
+      : await deps.portInUse(port)
     if (listening) {
       adopted += 1
       notes.push(
@@ -184,12 +196,16 @@ export async function reapOrphanSessions(
       await deps.killTree(session.pid)
       killed += 1
       notes.push(
-        `已结束上次残留的进程 PID ${session.pid}（${session.command}；类别 ${session.kind ?? '老记录无'}，端口 ${port ?? '未记录'}${port === undefined ? '' : ' 未在听'}）`,
+        `已结束上次残留的进程 PID ${session.pid}（${session.command}；类别 ${session.kind ?? '老记录无'}，端口 ${port ?? '未记录'}${port === undefined
+          ? ''
+          : ' 未在听'}）`,
       )
     }
     catch (error) {
       notes.push(
-        `结束残留进程 PID ${session.pid} 失败：${error instanceof Error ? error.message : String(error)}`,
+        `结束残留进程 PID ${session.pid} 失败：${error instanceof Error
+          ? error.message
+          : String(error)}`,
       )
     }
   }

@@ -68,7 +68,9 @@ export function sanitizeMailContacts(value: unknown): MailContact[] {
 
 /** 下拉与清单里怎么叫一个人：「名字 <地址>」；没名字就只摆地址。 */
 export function contactLabel(contact: MailContact): string {
-  return contact.name ? `${contact.name} <${contact.address}>` : contact.address
+  return contact.name
+    ? `${contact.name} <${contact.address}>`
+    : contact.address
 }
 
 /** 按地址找一个联系人（大小写不敏感 —— 存进去的一律是小写，手打进来的不一定）。 */

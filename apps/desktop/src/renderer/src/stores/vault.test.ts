@@ -30,25 +30,55 @@ let keyState: { exists: boolean, unlocked: boolean }
 let importResult: unknown
 
 function loaded(records: unknown[] = []) {
-  return { ok: true, data: { records, unreadable: 0, dropped: 0, updatedAt: 0 } }
+  return {
+    ok: true,
+    data: {
+      records,
+      unreadable: 0,
+      dropped: 0,
+      updatedAt: 0,
+    },
+  }
 }
 
 function syncOutcome() {
   if (syncFails)
     return { ok: false, error: '推送失败：远端拒绝了' }
-  return { ok: true, data: { records: [], unreadable: 0, dropped: 0, updatedAt: 0, remoteItems: 0, rounds: 1, keyMismatch: false } }
+  return {
+    ok: true,
+    data: {
+      records: [],
+      unreadable: 0,
+      dropped: 0,
+      updatedAt: 0,
+      remoteItems: 0,
+      rounds: 1,
+      keyMismatch: false,
+    },
+  }
 }
 
 function channels(): Record<string, unknown> {
   return {
-    vaultKeyState: () => Promise.resolve({ ok: true, data: { exists: keyState.exists, unlocked: keyState.unlocked, fingerprint: 'AA' } }),
+    vaultKeyState: () => Promise.resolve({
+      ok: true,
+      data: { exists: keyState.exists, unlocked: keyState.unlocked, fingerprint: 'AA' },
+    }),
     vaultHello: () => Promise.resolve({ ok: true, data: 'available' }),
     vaultLoad: () => Promise.resolve(loaded()),
     vaultSync: () => {
       syncCalls += 1
       return new Promise(resolve => pendingSync.push(() => resolve(syncOutcome())))
     },
-    vaultSaveEntry: (id: string, entry: unknown) => Promise.resolve({ ok: true, data: { ...(entry as object), id, updatedAt: 1, by: 'dev' } }),
+    vaultSaveEntry: (id: string, entry: unknown) => Promise.resolve({
+      ok: true,
+      data: {
+        ...(entry as object),
+        id,
+        updatedAt: 1,
+        by: 'dev',
+      },
+    }),
     vaultRemoveEntry: () => Promise.resolve({ ok: true, data: null }),
     vaultImportKeyFile: () => {
       // 导入这件事在适配层里成功之后，那把密钥就已经在内存里了 —— 之后的密钥状态是「有、已解锁」
@@ -64,7 +94,10 @@ beforeEach(() => {
   syncCalls = 0
   syncFails = false
   keyState = { exists: true, unlocked: true }
-  importResult = { ok: true, data: { exists: true, unlocked: true, fingerprint: 'AA' } }
+  importResult = {
+    ok: true,
+    data: { exists: true, unlocked: true, fingerprint: 'AA' },
+  }
 
   const table = channels()
   ;(globalThis as { window?: unknown }).window = {
@@ -81,8 +114,13 @@ beforeEach(() => {
   ;(globalThis as { document?: unknown }).document = {
     documentElement: {
       dataset: {},
-      classList: { toggle: () => {} },
-      style: { setProperty: () => {}, removeProperty: () => {} },
+      classList: {
+        toggle: () => {},
+      },
+      style: {
+        setProperty: () => {},
+        removeProperty: () => {},
+      },
     },
   }
   setActivePinia(createPinia())
@@ -110,7 +148,13 @@ async function bootReady() {
     configError: '',
     redirectUri: 'http://127.0.0.1:5274/callback',
     providers: ['gitee'],
-    account: { provider: 'gitee', id: '1', login: 'me', name: 'me', avatar: null },
+    account: {
+      provider: 'gitee',
+      id: '1',
+      login: 'me',
+      name: 'me',
+      avatar: null,
+    },
   }
   const store = useVaultStore()
   await store.init()
@@ -156,7 +200,12 @@ describe('保险库自动同步', () => {
   it('增删改之后各自动推一次', async () => {
     const store = await bootReady()
 
-    expect(await store.saveEntry('id-1', { name: 'gitee', password: 'p', notes: '', group: '开发' })).toBe(true)
+    expect(await store.saveEntry('id-1', {
+      name: 'gitee',
+      password: 'p',
+      notes: '',
+      group: '开发',
+    })).toBe(true)
     expect(syncCalls).toBe(1)
     pendingSync.shift()!()
     await settle()

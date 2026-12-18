@@ -34,7 +34,9 @@ const FLOW_WINDOW = 21
 const flowDays = computed(() => overview.value?.days.slice(-FLOW_WINDOW) ?? [])
 const dataAsOfText = computed(() => {
   const day = overview.value?.dataAsOf
-  return day ? formatDayKey(day, true) : '—'
+  return day
+    ? formatDayKey(day, true)
+    : '—'
 })
 
 const PHASE_LABELS: Record<EtfProgress['phase'], string> = {
@@ -49,7 +51,9 @@ const progressText = computed(() => {
   if (!progress.value)
     return ''
   const { phase, done, total } = progress.value
-  return total > 0 ? `${PHASE_LABELS[phase]} ${done}/${total}` : ''
+  return total > 0
+    ? `${PHASE_LABELS[phase]} ${done}/${total}`
+    : ''
 })
 
 /** 首次回填的提示：回填窗口有多大、中途关掉不丢（影响当下操作的等待预期） */
@@ -64,7 +68,9 @@ async function load(): Promise<void> {
     overview.value = await loadEtfOverview()
   }
   catch (error) {
-    notes.value = [String(error)]
+    notes.value = [
+      String(error),
+    ]
   }
   finally {
     loading.value = false
@@ -109,7 +115,11 @@ async function refresh(): Promise<void> {
     }
   }
   catch (error) {
-    notes.value = [error instanceof Error ? error.message : String(error)]
+    notes.value = [
+      error instanceof Error
+        ? error.message
+        : String(error),
+    ]
   }
   finally {
     refreshing.value = false

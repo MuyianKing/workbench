@@ -163,7 +163,9 @@ async function syncNow(): Promise<void> {
   }
   catch (error) {
     syncFailed.value = true
-    syncNote.value = error instanceof Error ? error.message : '同步失败'
+    syncNote.value = error instanceof Error
+      ? error.message
+      : '同步失败'
   }
   finally {
     syncing.value = false
@@ -206,7 +208,9 @@ onBeforeUnmount(() => {
 /**
  * 领域函数只认「这一段」：不在自定义档时传 null，其余档自己按 now 算边界。
  */
-const customBounds = computed(() => (range.value === 'custom' ? customRange.value : null))
+const customBounds = computed(() => (range.value === 'custom'
+  ? customRange.value
+  : null))
 
 /**
  * 切换器里的设备：本机恒在第一位（哪怕一条记录都没有），其余只列还有条目的。
@@ -232,7 +236,9 @@ const viewingOtherDevice = computed(
 /** 当前设备在按钮上显示的名字（与「从提交生成」弹窗同一个口径） */
 const activeDeviceLabel = computed(() => {
   const current = deviceOptions.value.find(item => item.id === activeDeviceId.value)
-  return current ? workLogDeviceLabel(current) : ''
+  return current
+    ? workLogDeviceLabel(current)
+    : ''
 })
 
 /** 这一页真正展示的条目：只留当前设备（本机标识拿不到时 entriesOfDevice 不筛） */
@@ -314,7 +320,9 @@ function openMail(): void {
   // 邮件只发已完成的记录（workLogToMarkdown 内部也滤一遍）；「待办」档整档都是待办
   const doneEntries = visibleEntries.value.filter(entry => entry.status === 'done')
   if (!doneEntries.length) {
-    ElMessage.info(range.value === 'todo' ? '待办都还没完成，邮件里只发已完成的记录' : '这一档还没有已完成的记录')
+    ElMessage.info(range.value === 'todo'
+      ? '待办都还没完成，邮件里只发已完成的记录'
+      : '这一档还没有已完成的记录')
     return
   }
   const md = workLogToMarkdown({
@@ -325,7 +333,12 @@ function openMail(): void {
     entries: doneEntries,
     projects: store.projects.map(project => ({ id: project.id, name: project.name })),
   })
-  mailDraft.value = { from: account.address, subject: md.title, text: md.body, count: doneEntries.length }
+  mailDraft.value = {
+    from: account.address,
+    subject: md.title,
+    text: md.body,
+    count: doneEntries.length,
+  }
   mailVisible.value = true
 }
 
@@ -338,7 +351,9 @@ function openMail(): void {
  */
 const lastLoggedText = computed(() => {
   const latest = visibleEntries.value.reduce(
-    (max, entry) => (entry.date > max ? entry.date : max),
+    (max, entry) => (entry.date > max
+      ? entry.date
+      : max),
     '',
   )
   if (!latest)
@@ -400,7 +415,12 @@ const emptyHint = computed(() => {
 })
 
 /** 换范围、维度或设备后回到第一页，否则会停在一个新视图里并不存在的页码上 */
-watch([range, sort, customRange, activeDeviceId], () => {
+watch([
+  range,
+  sort,
+  customRange,
+  activeDeviceId,
+], () => {
   page.value = 1
 })
 
@@ -434,7 +454,9 @@ const projectNames = computed(() => new Map(store.projects.map(item => [item.id,
  * 项目列表本身不跨设备同步，不兜底的话远端条目的标签会一律显示成「项目已删除」。
  */
 function projectNameOf(entry: WorkLogEntry): string | null {
-  const project = entry.projectId ? projectNames.value.get(entry.projectId) : undefined
+  const project = entry.projectId
+    ? projectNames.value.get(entry.projectId)
+    : undefined
   if (project)
     return project.name
   if (entry.projectId && localDevice.value.id && entry.by && entry.by !== localDevice.value.id)
@@ -444,7 +466,9 @@ function projectNameOf(entry: WorkLogEntry): string | null {
 
 /** 记录上那个项目标签的颜色：与项目卡上的圆点同一个来源（项目标识色） */
 function projectColorOf(projectId?: string | null): ProjectColor | undefined {
-  const project = projectId ? projectNames.value.get(projectId) : undefined
+  const project = projectId
+    ? projectNames.value.get(projectId)
+    : undefined
   return sanitizeProjectColor(project?.color)
 }
 
@@ -473,7 +497,9 @@ function entryColorOf(entry: WorkLogEntry): ProjectColor | undefined {
 
 /** 新增时的默认日期：停在「昨天」就默认记到昨天，其余档位按今天（待办不属于某一天，就是今天） */
 const defaultDate = computed(() =>
-  range.value === 'yesterday' ? dayKey(addDays(now.value, -1)) : dayKey(now.value),
+  range.value === 'yesterday'
+    ? dayKey(addDays(now.value, -1))
+    : dayKey(now.value),
 )
 
 /**
@@ -481,7 +507,9 @@ const defaultDate = computed(() =>
  * 否则刚记下的那条（默认已完成）会立刻从眼前的列表里消失，看着像没存上。
  */
 const defaultStatus = computed<WorkLogStatus>(() =>
-  range.value === 'todo' ? 'todo' : WORK_STATUS_DEFAULT,
+  range.value === 'todo'
+    ? 'todo'
+    : WORK_STATUS_DEFAULT,
 )
 
 function openCreate(): void {
@@ -534,7 +562,9 @@ async function toggleStatus(entry: WorkLogEntry): Promise<void> {
 async function remove(entry: WorkLogEntry): Promise<void> {
   // 确认框里放摘要而不是 markdown 原文：标记混在问句里读起来很别扭
   const preview = markdownToPlainText(entry.content)
-  const short = preview.length > 24 ? `${preview.slice(0, 24)}…` : preview
+  const short = preview.length > 24
+    ? `${preview.slice(0, 24)}…`
+    : preview
   const agreed = await confirmAction(`删除「${short}」？删除后不可恢复。`, '删除记录', {
     confirmButtonText: '删除',
   })

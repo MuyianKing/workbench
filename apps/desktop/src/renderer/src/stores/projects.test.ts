@@ -30,7 +30,11 @@ function makeProject(): Project {
     detectedPackageManager: 'pnpm',
     framework: 'Vue',
     version: '1.0.0',
-    scripts: { serve: 'dev', build: ['build'], defaultBuild: 'build' },
+    scripts: {
+      serve: 'dev',
+      build: ['build'],
+      defaultBuild: 'build',
+    },
     outputDir: 'dist',
     autoOpenExplorer: true,
     home: true,
@@ -46,49 +50,107 @@ let checkProjectPathsImpl: () => Promise<unknown>
 beforeEach(() => {
   vi.useFakeTimers()
 
-  updateProjectSpy = vi.fn(async () => ({ ok: true, data: makeProject() }))
-  checkProjectPathsImpl = async () => ({ ok: true, data: { p1: true } })
+  updateProjectSpy = vi.fn(async () => ({
+    ok: true,
+    data: makeProject(),
+  }))
+  checkProjectPathsImpl = async () => ({
+    ok: true,
+    data: { p1: true },
+  })
 
   const workbench = new Proxy({} as Record<string, unknown>, {
     get: (_target, key) => {
       if (key === 'getBootstrap')
         return () => null
-      if (key === 'listProjects')
-        return async () => ({ ok: true, data: { projects: [makeProject()], groups: [] } })
+      if (key === 'listProjects') {
+        return async () => ({
+          ok: true,
+          data: {
+            projects: [
+              makeProject(),
+            ],
+            groups: [],
+          },
+        })
+      }
       if (key === 'getSettings')
         return async () => ({ ok: true, data: DEFAULT_SETTINGS })
       if (key === 'getThemeConfig')
         return async () => ({ ok: true, data: DEFAULT_THEME })
-      if (key === 'updateSettings')
-        return async (patch: Record<string, unknown>) => ({ ok: true, data: { ...DEFAULT_SETTINGS, ...patch } })
+      if (key === 'updateSettings') {
+        return async (patch: Record<string, unknown>) => ({
+          ok: true,
+          data: {
+            ...DEFAULT_SETTINGS,
+            ...patch,
+          },
+        })
+      }
       if (key === 'getDataDir')
         return async () => ({ ok: true, data: 'C:/data' })
-      if (key === 'getActivity')
-        return async () => ({ ok: true, data: { total: 0, days: {} } })
-      if (key === 'listQuickApps')
-        return async () => ({ ok: true, data: { apps: [], missing: {} } })
+      if (key === 'getActivity') {
+        return async () => ({
+          ok: true,
+          data: { total: 0, days: {} },
+        })
+      }
+      if (key === 'listQuickApps') {
+        return async () => ({
+          ok: true,
+          data: { apps: [], missing: {} },
+        })
+      }
       if (key === 'listCommands')
         return async () => ({ ok: true, data: [] })
-      if (key === 'checkPackageManagers')
-        return async () => ({ ok: true, data: { npm: true, yarn: false, pnpm: true, node: '22.19.0' } })
-      if (key === 'getNvmStatus')
-        return async () => ({ ok: true, data: { available: false, versions: [] } })
-      if (key === 'getNrmStatus')
-        return async () => ({ ok: true, data: { available: false, registries: [] } })
-      if (key === 'authStatus')
-        return async () => ({ ok: true, data: { configured: false, providers: [], account: null } })
+      if (key === 'checkPackageManagers') {
+        return async () => ({
+          ok: true,
+          data: {
+            npm: true,
+            yarn: false,
+            pnpm: true,
+            node: '22.19.0',
+          },
+        })
+      }
+      if (key === 'getNvmStatus') {
+        return async () => ({
+          ok: true,
+          data: { available: false, versions: [] },
+        })
+      }
+      if (key === 'getNrmStatus') {
+        return async () => ({
+          ok: true,
+          data: { available: false, registries: [] },
+        })
+      }
+      if (key === 'authStatus') {
+        return async () => ({
+          ok: true,
+          data: { configured: false, providers: [], account: null },
+        })
+      }
       if (key === 'checkProjectPaths')
         return () => checkProjectPathsImpl()
       if (key === 'updateProject')
         return updateProjectSpy
-      if (key === 'checkPort')
-        return async () => ({ ok: true, data: { inUse: false } })
+      if (key === 'checkPort') {
+        return async () => ({
+          ok: true,
+          data: { inUse: false },
+        })
+      }
       return () => Promise.resolve({ ok: true, data: {} })
     },
   })
 
   ;(globalThis as { window?: unknown }).window = {
-    matchMedia: () => ({ matches: false, addEventListener: () => {} }),
+    matchMedia: () => ({
+      matches: false,
+      addEventListener: () => {},
+    }),
     workbench,
     addEventListener: () => {},
     setInterval: () => 1,
@@ -99,8 +161,13 @@ beforeEach(() => {
   ;(globalThis as { document?: unknown }).document = {
     documentElement: {
       dataset: {},
-      classList: { toggle: () => {} },
-      style: { setProperty: () => {}, removeProperty: () => {} },
+      classList: {
+        toggle: () => {},
+      },
+      style: {
+        setProperty: () => {},
+        removeProperty: () => {},
+      },
     },
   }
 
@@ -141,19 +208,30 @@ describe('配置变更自动落盘', () => {
   it('抽屉里给项目挂自定义命令并选为打包命令：改动会落盘', async () => {
     const store = await initStore()
     const project = store.projects[0]
-    project.scripts = { build: [], custom: [{ name: 'build', command: 'cargo build --release' }] }
+    project.scripts = {
+      build: [],
+      custom: [
+        { name: 'build', command: 'cargo build --release' },
+      ],
+    }
     await vi.advanceTimersByTimeAsync(500)
     updateProjectSpy.mockClear()
 
     // 模拟 ProjectCommandsSection / ProjectDrawerHeader 的 v-model 写入
-    project.scripts.build = [customRef(0)]
+    project.scripts.build = [
+      customRef(0),
+    ]
     project.scripts.defaultBuild = customRef(0)
     await vi.advanceTimersByTimeAsync(500)
 
     expect(updateProjectSpy).toHaveBeenCalled()
     const patch = updateProjectSpy.mock.calls.at(-1)![1] as Record<string, any>
-    expect(patch.scripts.build).toEqual([customRef(0)])
-    expect(patch.scripts.custom).toEqual([{ name: 'build', command: 'cargo build --release' }])
+    expect(patch.scripts.build).toEqual([
+      customRef(0),
+    ])
+    expect(patch.scripts.custom).toEqual([
+      { name: 'build', command: 'cargo build --release' },
+    ])
   })
 
   it('抽屉里改完不到 400ms 就关抽屉：关的那一下立刻落盘', async () => {
@@ -175,14 +253,16 @@ describe('配置变更自动落盘', () => {
     updateProjectSpy.mockClear()
 
     store.projects[0].lastUsedAt = Date.now() + 10_000
-    store.projects[0].history = [{
-      id: 'r1',
-      kind: 'start',
-      command: 'dev',
-      startedAt: 1,
-      durationMs: 2,
-      result: 'success',
-    }]
+    store.projects[0].history = [
+      {
+        id: 'r1',
+        kind: 'start',
+        command: 'dev',
+        startedAt: 1,
+        durationMs: 2,
+        result: 'success',
+      },
+    ]
     await vi.advanceTimersByTimeAsync(500)
 
     expect(updateProjectSpy).not.toHaveBeenCalled()
@@ -202,7 +282,10 @@ describe('目录有效性', () => {
   it('检查成功时按结果更新', async () => {
     const store = await initStore()
 
-    checkProjectPathsImpl = async () => ({ ok: true, data: { p1: false } })
+    checkProjectPathsImpl = async () => ({
+      ok: true,
+      data: { p1: false },
+    })
     await store.refreshPaths()
     expect(store.isPathValid('p1')).toBe(false)
   })

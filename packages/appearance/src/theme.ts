@@ -318,7 +318,9 @@ export type WidthField = keyof typeof WIDTH_FIELDS
 /** 收敛某个栏位的宽度；非法值回到这一档的默认宽度 */
 export function clampWidth(field: WidthField, value: unknown): number {
   const { min, max, def } = WIDTH_FIELDS[field]
-  const base = typeof value === 'number' && Number.isFinite(value) ? Math.round(value) : def
+  const base = typeof value === 'number' && Number.isFinite(value)
+    ? Math.round(value)
+    : def
   return Math.min(max, Math.max(min, base))
 }
 
@@ -411,7 +413,9 @@ export const DEFAULT_THEME: ThemeConfig = {
 
 /** 认不出来的高度模式回落到 fallback */
 export function sanitizeCardMode(value: unknown, fallback: CardMode): CardMode {
-  return value === 'fixed' || value === 'flex' ? value : fallback
+  return value === 'fixed' || value === 'flex'
+    ? value
+    : fallback
 }
 
 /** 收敛卡片间距；不是有限数字一律回到默认值 */
@@ -441,13 +445,18 @@ export function sanitizeColumnWidth(value: unknown): number | null {
  * 非法值回退到「切回固定高度时的那个值」，也就是默认布局里那一行的高度。
  */
 export function clampRowHeight(value: unknown, min: number): number {
-  const base = typeof value === 'number' && Number.isFinite(value) ? Math.round(value) : min
+  const base = typeof value === 'number' && Number.isFinite(value)
+    ? Math.round(value)
+    : min
   return Math.min(ROW_HEIGHT_MAX, Math.max(min, base))
 }
 
 /** 栏的深拷贝（含行）：默认布局是常量，不能被就地改到 */
 function cloneColumn(column: HomeColumn): HomeColumn {
-  return { ...column, rows: column.rows.map(row => ({ ...row })) }
+  return {
+    ...column,
+    rows: column.rows.map(row => ({ ...row })),
+  }
 }
 
 /** 收敛出来的一栏骨架：id 与宽度定下来了，行还是原始数据（交给调用方决定怎么用） */
@@ -466,17 +475,25 @@ interface ColumnSkeleton {
  * 卡片缺摆放时要不要去认默认布局的行，就看它（见 pickRow）。
  */
 function columnSkeleton(raw: unknown): { columns: ColumnSkeleton[], isDefault: boolean } {
-  const input = Array.isArray(raw) ? raw : []
+  const input = Array.isArray(raw)
+    ? raw
+    : []
   const columns: ColumnSkeleton[] = []
 
   for (const item of input) {
     if (columns.length >= COLUMN_COUNT_MAX)
       break
     const column = (item ?? {}) as Partial<HomeColumn>
-    const id = typeof column.id === 'string' ? column.id.trim() : ''
+    const id = typeof column.id === 'string'
+      ? column.id.trim()
+      : ''
     if (!id || columns.some(seen => seen.id === id))
       continue
-    columns.push({ id, width: sanitizeColumnWidth(column.width), rows: column.rows })
+    columns.push({
+      id,
+      width: sanitizeColumnWidth(column.width),
+      rows: column.rows,
+    })
   }
 
   // 一栏都没有（老文件、手改坏了）就摆默认那三栏，别让首页没有落脚的地方
@@ -499,19 +516,27 @@ function buildColumns(skeleton: ColumnSkeleton[]): HomeColumn[] {
   const usedRows = new Set<string>()
 
   for (const item of skeleton) {
-    columns.push({ id: item.id, width: item.width, rows: sanitizeRows(item.rows, usedRows, columns) })
+    columns.push({
+      id: item.id,
+      width: item.width,
+      rows: sanitizeRows(item.rows, usedRows, columns),
+    })
   }
   return columns
 }
 
 /** 收敛一条行清单：丢掉没有 id 的、id 重复的（行 id 全局唯一，跨栏也不许撞） */
 function sanitizeRows(raw: unknown, used: Set<string>, columns: HomeColumn[]): HomeRow[] {
-  const input = Array.isArray(raw) ? raw : []
+  const input = Array.isArray(raw)
+    ? raw
+    : []
   const rows: HomeRow[] = []
 
   for (const item of input) {
     const row = (item ?? {}) as Partial<HomeRow>
-    const id = typeof row.id === 'string' ? row.id.trim() : ''
+    const id = typeof row.id === 'string'
+      ? row.id.trim()
+      : ''
     if (!id || used.has(id))
       continue
     used.add(id)
@@ -526,7 +551,13 @@ function sanitizeRows(raw: unknown, used: Set<string>, columns: HomeColumn[]): H
   // 一栏至少留一行：卡片总得有地方放，拖进这一栏时也得有个落点
   return rows.length
     ? rows
-    : [{ id: nextRowId(columns, used), mode: 'flex', height: ROW_HEIGHT_MIN_DEFAULT }]
+    : [
+        {
+          id: nextRowId(columns, used),
+          mode: 'flex',
+          height: ROW_HEIGHT_MIN_DEFAULT,
+        },
+      ]
 }
 
 /**
@@ -640,8 +671,12 @@ export function resizeColumnPair(left: number, right: number, dx: number): [numb
   const sum = Math.round(left) + Math.round(right)
   const lo = Math.max(COLUMN_WIDTH_MIN, sum - COLUMN_WIDTH_MAX)
   const hi = Math.min(COLUMN_WIDTH_MAX, sum - COLUMN_WIDTH_MIN)
-  if (lo > hi)
-    return [Math.round(left), Math.round(right)]
+  if (lo > hi) {
+    return [
+      Math.round(left),
+      Math.round(right),
+    ]
+  }
 
   const next = Math.min(hi, Math.max(lo, Math.round(left + dx)))
   return [next, sum - next]
@@ -689,18 +724,28 @@ export function removeColumn(
 
   const merged: HomeColumn = {
     ...target,
-    rows: [...target.rows.map(row => ({ ...row })), ...columns[at].rows.map(row => ({ ...row }))],
+    rows: [
+      ...target.rows.map(row => ({ ...row })),
+      ...columns[at].rows.map(row => ({ ...row })),
+    ],
   }
   const next = columns
     .filter(column => column.id !== id)
-    .map(column => (column.id === target.id ? merged : cloneColumn(column)))
+    .map(column => (column.id === target.id
+      ? merged
+      : cloneColumn(column)))
 
   // 搬过来的行里可能有空的（那一栏本来就空着），顺手收拾掉
-  return { columns: pruneEmptyRows(next, cards), cards }
+  return {
+    columns: pruneEmptyRows(next, cards),
+    cards,
+  }
 }
 
 function finiteOr(value: unknown, fallback: number): number {
-  return typeof value === 'number' && Number.isFinite(value) ? value : fallback
+  return typeof value === 'number' && Number.isFinite(value)
+    ? value
+    : fallback
 }
 
 /** 默认布局里这块卡片所在的那一行（认不出的卡片补摆放时参照它） */
@@ -724,7 +769,9 @@ function defaultColumnIdOf(id: HomeCardId): ColumnId {
 function defaultRankOf(id: HomeCardId): number {
   const column = columnOfRow(DEFAULT_THEME.columns, DEFAULT_THEME.cards[id].row)
   const at = column?.rows.findIndex(row => row.id === DEFAULT_THEME.cards[id].row) ?? -1
-  return at === -1 ? 0 : at
+  return at === -1
+    ? 0
+    : at
 }
 
 /**
@@ -758,7 +805,11 @@ function pickRow(
   const home = defaultColumnIdOf(id)
   const column = columns.find(item => item.id === home) ?? columns[0]
   const source = defaultRowOf(id)
-  const row: HomeRow = { id: nextRowId(columns), mode: source.mode, height: source.height }
+  const row: HomeRow = {
+    id: nextRowId(columns),
+    mode: source.mode,
+    height: source.height,
+  }
   column.rows.push(row)
   return row.id
 }
@@ -792,7 +843,9 @@ export function normalizeOrder(
   for (const id of HOME_CARD_IDS) next[id] = { ...cards[id] }
 
   // 要收拾的就是卡片实际落到的那些行，行清单本身不必参与
-  const rows = [...new Set(HOME_CARD_IDS.map(id => next[id].row))]
+  const rows = [
+    ...new Set(HOME_CARD_IDS.map(id => next[id].row)),
+  ]
   for (const row of rows) {
     HOME_CARD_IDS.filter(id => next[id].row === row)
       .sort(
@@ -816,7 +869,9 @@ const LEGACY_COLUMN_IDS: Record<string, string> = {
 
 /** 老文件里的栏宽：是数字就用它，认不出来的回默认（区间由 sanitizeColumns 再收一次） */
 function legacyWidth(value: unknown, fallback: number | null): number | null {
-  return fallback === null ? null : finiteOr(value, fallback)
+  return fallback === null
+    ? null
+    : finiteOr(value, fallback)
 }
 
 /** 老文件里的栏骨架：v2 及更早是写死的左中右三栏（宽度住在 leftWidth / rightWidth），v3 是一份栏清单 */
@@ -824,9 +879,15 @@ function legacyColumns(input: Record<string, unknown>): unknown[] {
   if (Array.isArray(input.columns))
     return input.columns
   return [
-    { id: 'col-1', width: legacyWidth(input.leftWidth, DEFAULT_THEME.columns[0].width) },
+    {
+      id: 'col-1',
+      width: legacyWidth(input.leftWidth, DEFAULT_THEME.columns[0].width),
+    },
     { id: 'col-2', width: null },
-    { id: 'col-3', width: legacyWidth(input.rightWidth, DEFAULT_THEME.columns[2].width) },
+    {
+      id: 'col-3',
+      width: legacyWidth(input.rightWidth, DEFAULT_THEME.columns[2].width),
+    },
   ]
 }
 
@@ -866,7 +927,11 @@ function migrateLegacyLayout(input: Record<string, unknown>): Record<string, unk
     const home = defaultColumnIdOf(id)
     return {
       id,
-      column: isColumnId(columns, wanted) ? wanted : isColumnId(columns, home) ? home : columns[0].id,
+      column: isColumnId(columns, wanted)
+        ? wanted
+        : isColumnId(columns, home)
+          ? home
+          : columns[0].id,
       // 老文件里写过 order 的用它，没提到的按它在默认布局那一栏里排第几（见 defaultRankOf）
       order: Math.round(finiteOr(placement.order, defaultRankOf(id))),
       hidden: placement.hidden === true,
@@ -891,7 +956,12 @@ function migrateLegacyLayout(input: Record<string, unknown>): Record<string, unk
     })
   }
 
-  return { ...input, version: THEME_VERSION, columns, cards: migrated }
+  return {
+    ...input,
+    version: THEME_VERSION,
+    columns,
+    cards: migrated,
+  }
 }
 
 /**
@@ -910,7 +980,9 @@ function migrateLegacyLayout(input: Record<string, unknown>): Record<string, unk
  */
 export function sanitizeTheme(raw: unknown): ThemeConfig {
   const input = (raw ?? {}) as Partial<ThemeConfig>
-  const base = (input.version === THEME_VERSION ? input : migrateLegacyLayout(input)) as Partial<ThemeConfig>
+  const base = (input.version === THEME_VERSION
+    ? input
+    : migrateLegacyLayout(input)) as Partial<ThemeConfig>
   const skeleton = columnSkeleton(base.columns)
   const columns = buildColumns(skeleton.columns)
   const rawCards = (base.cards ?? {}) as Partial<Record<HomeCardId, CardPlacement>>
@@ -1093,7 +1165,9 @@ export function rowHeightMin(cards: Record<HomeCardId, CardPlacement>, row: RowI
 
 /** 一行在画布上占多高：固定高度按像素（不低于下限），自适应按下限示意 */
 export function rowBoxHeight(row: HomeRow, min: number): number {
-  return row.mode === 'flex' ? min : Math.max(row.height, min)
+  return row.mode === 'flex'
+    ? min
+    : Math.max(row.height, min)
 }
 
 /**
@@ -1118,7 +1192,11 @@ export function pruneEmptyRows(
       rows: [
         first
           ? { ...first }
-          : { id: nextRowId(columns), mode: 'flex' as CardMode, height: ROW_HEIGHT_MIN_DEFAULT },
+          : {
+              id: nextRowId(columns),
+              mode: 'flex' as CardMode,
+              height: ROW_HEIGHT_MIN_DEFAULT,
+            },
       ],
     }
   })
@@ -1134,7 +1212,9 @@ export function rowShapeFor(
   id: HomeCardId,
 ): Pick<HomeRow, 'mode' | 'height'> {
   const row = rowOf(columns, cards[id].row)
-  return row ? { mode: row.mode, height: row.height } : { mode: 'flex', height: ROW_HEIGHT_MIN_DEFAULT }
+  return row
+    ? { mode: row.mode, height: row.height }
+    : { mode: 'flex', height: ROW_HEIGHT_MIN_DEFAULT }
 }
 
 /**
@@ -1167,7 +1247,11 @@ export function moveCard(
   if (target.newRow) {
     const shape = rowShapeFor(cards, columns, id)
     const at = Math.max(0, Math.min(Math.round(target.rowIndex), column.rows.length))
-    row = { id: nextRowId(nextColumns), mode: shape.mode, height: shape.height }
+    row = {
+      id: nextRowId(nextColumns),
+      mode: shape.mode,
+      height: shape.height,
+    }
     column.rows.splice(at, 0, row)
   }
   else {
@@ -1193,7 +1277,10 @@ export function moveCard(
   if (row.mode === 'fixed')
     row.height = Math.max(row.height, rowHeightMin(normalized, row.id))
 
-  return { cards: normalized, columns: pruneEmptyRows(nextColumns, normalized) }
+  return {
+    cards: normalized,
+    columns: pruneEmptyRows(nextColumns, normalized),
+  }
 }
 
 /**

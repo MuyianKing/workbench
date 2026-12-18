@@ -31,8 +31,13 @@ beforeEach(() => {
   ;(globalThis as { document?: unknown }).document = {
     documentElement: {
       dataset: {},
-      classList: { toggle: () => {} },
-      style: { setProperty: () => {}, removeProperty: () => {} },
+      classList: {
+        toggle: () => {},
+      },
+      style: {
+        setProperty: () => {},
+        removeProperty: () => {},
+      },
     },
   }
   setActivePinia(createPinia())
@@ -42,7 +47,12 @@ beforeEach(() => {
 const { useKbStore } = await import('./kb')
 
 function scanEntry(rel: string, isDir = false): KbScanEntry {
-  return { rel, name: rel.split('/').pop() ?? rel, isDir, mtimeMs: 0 }
+  return {
+    rel,
+    name: rel.split('/').pop() ?? rel,
+    isDir,
+    mtimeMs: 0,
+  }
 }
 
 describe('「这个文件夹像不像知识库」', () => {
@@ -54,31 +64,43 @@ describe('「这个文件夹像不像知识库」', () => {
   it('有清单条目（列表数据源）就算', () => {
     const store = useKbStore()
 
-    store.manifest = [{ name: 'mu-ui', created: '2026-11-14' }]
+    store.manifest = [
+      { name: 'mu-ui', created: '2026-11-14' },
+    ]
     expect(store.looksLikeKb).toBe(true)
   })
 
   it('raw/ 或 data/ 两层任一在就算', () => {
     const store = useKbStore()
 
-    store.scanEntries = [scanEntry('raw', true)]
+    store.scanEntries = [
+      scanEntry('raw', true),
+    ]
     expect(store.looksLikeKb).toBe(true)
 
-    store.scanEntries = [scanEntry('data/mu-ui/a.md')]
+    store.scanEntries = [
+      scanEntry('data/mu-ui/a.md'),
+    ]
     expect(store.looksLikeKb).toBe(true)
   })
 
   it('旧结构的 kb/ 也在（迁移之前它就是全部条目）', () => {
     const store = useKbStore()
 
-    store.scanEntries = [scanEntry('kb', true)]
+    store.scanEntries = [
+      scanEntry('kb', true),
+    ]
     expect(store.looksLikeKb).toBe(true)
   })
 
   it('塞满别的项目文件的文件夹不像（多半是选错了目录）', () => {
     const store = useKbStore()
 
-    store.scanEntries = [scanEntry('src/main.ts'), scanEntry('package.json'), scanEntry('README.md')]
+    store.scanEntries = [
+      scanEntry('src/main.ts'),
+      scanEntry('package.json'),
+      scanEntry('README.md'),
+    ]
     expect(store.looksLikeKb).toBe(false)
   })
 })
@@ -87,19 +109,28 @@ describe('「要不要迁移」', () => {
   it('旧结构的 kb/ 在、清单还没有：要迁移', () => {
     const store = useKbStore()
 
-    store.scanEntries = [scanEntry('kb', true), scanEntry('kb/a.md')]
+    store.scanEntries = [
+      scanEntry('kb', true),
+      scanEntry('kb/a.md'),
+    ]
     expect(store.migrateNeeded).toBe(true)
   })
 
   it('清单已经有了（或 kb/ 不在）：不用迁移', () => {
     const store = useKbStore()
 
-    store.scanEntries = [scanEntry('kb', true)]
-    store.manifest = [{ name: 'mu-ui', created: '' }]
+    store.scanEntries = [
+      scanEntry('kb', true),
+    ]
+    store.manifest = [
+      { name: 'mu-ui', created: '' },
+    ]
     expect(store.migrateNeeded).toBe(false)
 
     store.manifest = []
-    store.scanEntries = [scanEntry('raw', true)]
+    store.scanEntries = [
+      scanEntry('raw', true),
+    ]
     expect(store.migrateNeeded).toBe(false)
   })
 })

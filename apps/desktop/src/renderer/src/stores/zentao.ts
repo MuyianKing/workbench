@@ -150,7 +150,9 @@ export const useZentaoStore = defineStore('zentao', () => {
 
   /** 把这一轮结果并进状态：推进基线，有新增加进待发队列并立刻发一次 */
   async function applyResult(list: ZentaoBugList, startedAt: number): Promise<void> {
-    const identity = session ? identityOf(session) : ''
+    const identity = session
+      ? identityOf(session)
+      : ''
     if (identity !== baselineIdentity) {
       baselineIds = null
       // 真的换了账号 / 部署才作废旧账：首次建立基线（baselineIdentity 还是空）要保留落盘的未读
@@ -169,7 +171,9 @@ export const useZentaoStore = defineStore('zentao', () => {
       }
     }
     // 角标账本：点开禅道之前就开始取数的那一轮，不把已清零的编号加回来
-    const addedIds = startedAt < clearedAt ? [] : diff.added.map(bug => bug.id)
+    const addedIds = startedAt < clearedAt
+      ? []
+      : diff.added.map(bug => bug.id)
     const next = mergeZentaoUnread(unreadIds.value, addedIds, diff.ids)
     if (!sameIds(next, unreadIds.value))
       commitUnread(next)

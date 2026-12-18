@@ -27,12 +27,16 @@ function fileNameOf(target: string): string {
 
 function extOf(file: string): string {
   const matched = file.match(/\.([^.]+)$/)
-  return matched ? matched[1].toLowerCase() : ''
+  return matched
+    ? matched[1].toLowerCase()
+    : ''
 }
 
 /** 路径含空格就加引号，`cmd /C` 与 `-File` 都能正确吃下 */
 function quote(path: string): string {
-  return /\s/.test(path) ? `"${path}"` : path
+  return /\s/.test(path)
+    ? `"${path}"`
+    : path
 }
 
 export function scriptKindOf(file: string): ScriptKind {
@@ -71,7 +75,11 @@ export function scriptCommandFor(path: string): ScriptCommand {
       return { kind, name, command: `bash ${quote(path)}` }
     default:
       // bat / cmd / exe / 其他：直接执行，cmd /C 会按扩展名找解释器
-      return { kind, name, command: quote(path) }
+      return {
+        kind,
+        name,
+        command: quote(path),
+      }
   }
 }
 

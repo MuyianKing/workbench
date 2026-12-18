@@ -72,7 +72,9 @@ watch(visible, (open) => {
   baseUrl.value = editing?.baseUrl ?? ''
   apiFormat.value = editing?.apiFormat ?? AI_API_FORMATS[0].id
   preset.value = editing?.preset ?? ''
-  models.value = editing ? editing.models.map(entry => ({ ...entry })) : []
+  models.value = editing
+    ? editing.models.map(entry => ({ ...entry }))
+    : []
   keyDraft.value = ''
   fetched.value = []
   fetchError.value = ''

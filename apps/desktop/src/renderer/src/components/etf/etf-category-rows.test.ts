@@ -19,7 +19,12 @@ function row(category: string, values: Partial<CategoryRow> = {}): CategoryRow {
 const rows: CategoryRow[] = [
   row('中证500', { monthYi: 10, todayYi: -2, lastScaleYi: 754 }),
   row('沪深300', { monthYi: 1828, todayYi: 116, lastScaleYi: 4310 }),
-  row('全部', { monthYi: 3143, todayYi: 152, lastScaleYi: 8348, isTotal: true }),
+  row('全部', {
+    monthYi: 3143,
+    todayYi: 152,
+    lastScaleYi: 8348,
+    isTotal: true,
+  }),
   row('创业板', { monthYi: 579, todayYi: 16.86, lastScaleYi: 1355 }),
 ]
 

@@ -75,7 +75,9 @@ const accentPresets: string[] = [...ACCENT_PRESETS]
 
 /** 主题色当前值：留空就是界面原本的中性色，得说清楚「没配」不等于没生效 */
 const accentLabel = computed(() =>
-  settings.settings.accentColor ? settings.settings.accentColor.toUpperCase() : '默认（中性色）',
+  settings.settings.accentColor
+    ? settings.settings.accentColor.toUpperCase()
+    : '默认（中性色）',
 )
 
 /**

@@ -64,7 +64,9 @@ const start = computed(() => {
 /** 省略了几行（截断的起点就是省略的行数） */
 const omitted = computed(() => start.value)
 
-const lines = computed(() => (start.value ? allLines.value.slice(start.value) : allLines.value))
+const lines = computed(() => (start.value
+  ? allLines.value.slice(start.value)
+  : allLines.value))
 
 const chunks = computed(() => {
   const list = lines.value

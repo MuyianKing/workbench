@@ -142,7 +142,9 @@ const WHITE_INK_FLOOR = 3
  * 校验与归一用的是 core 的 sanitizeHexColor（全项目唯一一份 hex 口径），这里只留回退语义。
  */
 export function sanitizeAccentColor(value: unknown): string {
-  return sanitizeHexColor(typeof value === 'string' ? value.trim() : '') ?? ACCENT_COLOR_DEFAULT
+  return sanitizeHexColor(typeof value === 'string'
+    ? value.trim()
+    : '') ?? ACCENT_COLOR_DEFAULT
 }
 
 /**
@@ -162,7 +164,9 @@ export function inkOnAccent(color: string, mode: AccentInkMode = ACCENT_INK_DEFA
   if (mode === 'dark')
     return DARK_INK
 
-  return contrastRatio(color, WHITE) >= WHITE_INK_FLOOR ? WHITE : DARK_INK
+  return contrastRatio(color, WHITE) >= WHITE_INK_FLOOR
+    ? WHITE
+    : DARK_INK
 }
 
 /**
@@ -190,7 +194,9 @@ function accentTextInk(hex: string, tint: string, theme: 'light' | 'dark'): stri
   if (contrastRatio(hex, tint) >= ACCENT_TEXT_FLOOR)
     return hex
 
-  const deep = theme === 'dark' ? WHITE : '#000000'
+  const deep = theme === 'dark'
+    ? WHITE
+    : '#000000'
   let lo = 0
   let hi = 1
   for (let i = 0; i < 24; i++) {
@@ -224,9 +230,15 @@ export function accentVariables(
   if (!hex)
     return {}
 
-  const blend = theme === 'dark' ? DARK_BLEND : LIGHT_BLEND
-  const deep = theme === 'dark' ? WHITE : '#000000'
-  const selected = theme === 'dark' ? SELECTED_BLEND_DARK : SELECTED_BLEND_LIGHT
+  const blend = theme === 'dark'
+    ? DARK_BLEND
+    : LIGHT_BLEND
+  const deep = theme === 'dark'
+    ? WHITE
+    : '#000000'
+  const selected = theme === 'dark'
+    ? SELECTED_BLEND_DARK
+    : SELECTED_BLEND_LIGHT
   const selectedTint = mixHex(hex, blend, selected)
 
   return {

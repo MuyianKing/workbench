@@ -94,7 +94,9 @@ export function topByDirection(
   direction: RankDirection,
   limit = PROCESS_RANK_LIMIT,
 ): ProcessRate[] {
-  const value = (row: ProcessRate): number => direction === 'down' ? row.down : row.up
+  const value = (row: ProcessRate): number => direction === 'down'
+    ? row.down
+    : row.up
   return [...rows]
     .filter(row => value(row) > 0)
     .sort((a, b) => value(b) - value(a) || b.down - a.down)

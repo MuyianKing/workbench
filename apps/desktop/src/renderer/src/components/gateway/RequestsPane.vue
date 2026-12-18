@@ -38,12 +38,22 @@ const names = ref<Record<string, string>>({})
 const filtered = computed(() => {
   const text = keyword.value.trim().toLowerCase()
   return rows.value
-    .filter(row => result.value === 'all' || (result.value === 'ok' ? row.ok : !row.ok))
+    .filter(row => result.value === 'all' || (result.value === 'ok'
+      ? row.ok
+      : !row.ok))
     .filter((row) => {
       if (!text)
         return true
       // 名字也进搜索：记得住「152****7052」的人不会去记那串 uid
-      return [row.model, row.uid, names.value[row.uid] ?? '', row.machine ?? '', row.ua, row.effort, row.error].some(field => field.toLowerCase().includes(text))
+      return [
+        row.model,
+        row.uid,
+        names.value[row.uid] ?? '',
+        row.machine ?? '',
+        row.ua,
+        row.effort,
+        row.error,
+      ].some(field => field.toLowerCase().includes(text))
     })
     .slice()
     .reverse()
@@ -82,7 +92,9 @@ function hitOf(row: GatewayUsageRow): string {
 
 /** 上游没给积分就是 `—`：0 会被读成「这次免费」 */
 function creditOf(row: GatewayUsageRow): string {
-  return row.credit === null ? '—' : String(Number(row.credit.toFixed(2)))
+  return row.credit === null
+    ? '—'
+    : String(Number(row.credit.toFixed(2)))
 }
 
 /** 一条流水的键：机器 + 时间 + 模型 + 账号，足够区分（同一毫秒同模型同账号极少） */

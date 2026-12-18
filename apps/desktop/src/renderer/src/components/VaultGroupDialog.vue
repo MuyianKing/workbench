@@ -74,7 +74,9 @@ function slotAt(x: number, y: number): number {
       = x >= rect.left && x <= rect.left + rect.width && y >= rect.top && y <= rect.top + rect.height
     const dx = x - (rect.left + rect.width / 2)
     const dy = y - (rect.top + rect.height / 2)
-    const distance = inside ? 0 : dx * dx + dy * dy
+    const distance = inside
+      ? 0
+      : dx * dx + dy * dy
     if (distance < nearestDistance) {
       nearestDistance = distance
       nearest = index

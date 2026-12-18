@@ -19,7 +19,9 @@ export const DESIGN_FILE_NAME = 'DESIGN.md'
 
 /** 表格单元格里的值：套反引号，没有的给一个短横 */
 function cell(value: string | undefined): string {
-  return value ? `\`${value}\`` : '—'
+  return value
+    ? `\`${value}\``
+    : '—'
 }
 
 /** 一行表格 */
@@ -75,15 +77,40 @@ export function designMarkdown(style: DesignStyle): string {
 
   // ---- 基础角色
   out.push('## 基础', '', '| 项目 | 值 |', '| --- | --- |')
-  out.push(row(['画布色', cell(palette.canvas)]))
-  out.push(row(['主色', cell(palette.accent)]))
-  out.push(row(['主色上的文字', cell(palette.onAccent)]))
-  out.push(row(['主文字', cell(palette.ink)]))
-  out.push(row(['次文字', cell(palette.muted)]))
-  out.push(row(['卡片底色', cell(palette.surface)]))
-  out.push(row(['分隔线', cell(palette.hairline)]))
-  if (style.font)
-    out.push(row(['展示字体', cell(style.font)]))
+  out.push(row([
+    '画布色',
+    cell(palette.canvas),
+  ]))
+  out.push(row([
+    '主色',
+    cell(palette.accent),
+  ]))
+  out.push(row([
+    '主色上的文字',
+    cell(palette.onAccent),
+  ]))
+  out.push(row([
+    '主文字',
+    cell(palette.ink),
+  ]))
+  out.push(row([
+    '次文字',
+    cell(palette.muted),
+  ]))
+  out.push(row([
+    '卡片底色',
+    cell(palette.surface),
+  ]))
+  out.push(row([
+    '分隔线',
+    cell(palette.hairline),
+  ]))
+  if (style.font) {
+    out.push(row([
+      '展示字体',
+      cell(style.font),
+    ]))
+  }
   out.push('')
 
   // ---- 颜色（按角色分组，与详情弹窗同一套分组）
@@ -95,7 +122,13 @@ export function designMarkdown(style: DesignStyle): string {
       if (!list.length)
         continue
       out.push(`### ${group}`, '', '| 变量名 | 含义 | 色值 |', '| --- | --- | --- |')
-      for (const [key, value] of list) out.push(row([cell(key), colorLabel(style, key), cell(value)]))
+      for (const [key, value] of list) {
+        out.push(row([
+          cell(key),
+          colorLabel(style, key),
+          cell(value),
+        ]))
+      }
       out.push('')
     }
   }
@@ -129,7 +162,13 @@ export function designMarkdown(style: DesignStyle): string {
   const rounded = numericScale(style.rounded)
   if (rounded.length) {
     out.push(`## 圆角（${rounded.length} 档）`, '', '| 变量名 | 含义 | 值 |', '| --- | --- | --- |')
-    for (const [key, raw] of rounded) out.push(row([cell(key), roundedLabel(style, key), cell(raw)]))
+    for (const [key, raw] of rounded) {
+      out.push(row([
+        cell(key),
+        roundedLabel(style, key),
+        cell(raw),
+      ]))
+    }
     out.push('')
   }
 
@@ -137,7 +176,13 @@ export function designMarkdown(style: DesignStyle): string {
   const spacing = numericScale(style.spacing)
   if (spacing.length) {
     out.push(`## 间距（${spacing.length} 档）`, '', '| 变量名 | 含义 | 值 |', '| --- | --- | --- |')
-    for (const [key, raw] of spacing) out.push(row([cell(key), spacingLabel(style, key), cell(raw)]))
+    for (const [key, raw] of spacing) {
+      out.push(row([
+        cell(key),
+        spacingLabel(style, key),
+        cell(raw),
+      ]))
+    }
     out.push('')
   }
 
@@ -153,7 +198,9 @@ export function designMarkdown(style: DesignStyle): string {
           continue
         out.push(`**${componentLabel(style, key)}** \`${key}\``, '')
         const facts = componentFacts(token, style)
-        out.push(...(facts.length ? facts : ['- 该条只声明了角色，没有具体规格']), '')
+        out.push(...(facts.length
+          ? facts
+          : ['- 该条只声明了角色，没有具体规格']), '')
       }
       if (entry.rest)
         out.push(`另有 ${entry.rest} 个同类组件未展开。`, '')

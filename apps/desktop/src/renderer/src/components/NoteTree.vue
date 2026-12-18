@@ -108,7 +108,10 @@ function openRowMenu(event: MouseEvent, data: NoteNode): void {
  * 怎么点都收不起来，别处却正常（踩过）。祖先本来就是我们显式放进清单的，用不着它代劳。
  */
 function expand(ids: string[]): void {
-  const next = new Set([...props.expanded, ...ids])
+  const next = new Set([
+    ...props.expanded,
+    ...ids,
+  ])
   emit('update:expanded', [...next])
 }
 
@@ -185,7 +188,9 @@ watch(
 
 /** 右键新建时的落点：文件夹就是它自己，文件则落在它所在的文件夹里 */
 function folderOf(data: NoteNode): string {
-  return data.kind === 'folder' ? data.rel : parentRel(data.rel)
+  return data.kind === 'folder'
+    ? data.rel
+    : parentRel(data.rel)
 }
 
 /** 节点行右键菜单的一项：读的动作只报路径，写的动作交回上层执行 */
@@ -216,7 +221,9 @@ function onMenuAct(command: 'new-note' | 'new-folder' | 'rename' | 'remove' | 'r
   }
   emit('create', {
     parentRel: folderOf(node),
-    kind: command === 'new-folder' ? 'folder' : 'note',
+    kind: command === 'new-folder'
+      ? 'folder'
+      : 'note',
   })
 }
 
@@ -237,7 +244,12 @@ interface RootItem {
 const ROOT_ITEMS: RootItem[] = [
   { command: 'new-note', label: '新建笔记', icon: Plus },
   { command: 'new-folder', label: '新建文件夹', icon: FolderAdd },
-  { command: 'refresh', label: '刷新列表', icon: Refresh, divided: true },
+  {
+    command: 'refresh',
+    label: '刷新列表',
+    icon: Refresh,
+    divided: true,
+  },
   { command: 'reveal', label: '在资源管理器中打开', icon: FolderOpened },
 ]
 
@@ -282,11 +294,19 @@ function runRootCommand(command: string): void {
     emit('reveal-root')
     return
   }
-  emit('create', { parentRel: '', kind: command === 'new-folder' ? 'folder' : 'note' })
+  emit('create', {
+    parentRel: '',
+    kind: command === 'new-folder'
+      ? 'folder'
+      : 'note',
+  })
 }
 
 // 点别处 / 右键别处 / Esc / 滚轮 / 窗口变化都收起（与正文那份菜单共用同一副骨架）
-useFloatingDismiss({ panel: () => rootPanel.value, onDismiss: () => (rootMenuOpen.value = false) })
+useFloatingDismiss({
+  panel: () => rootPanel.value,
+  onDismiss: () => (rootMenuOpen.value = false),
+})
 
 // ---------- 拖动 ----------
 

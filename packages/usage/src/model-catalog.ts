@@ -50,7 +50,9 @@ export function parseModelRate(rate: string): number | null {
   if (!match)
     return null
   const value = Number(match[1])
-  return Number.isFinite(value) && value >= 0 ? value : null
+  return Number.isFinite(value) && value >= 0
+    ? value
+    : null
 }
 
 /**
@@ -84,11 +86,17 @@ export function sortModels<T extends ModelCatalogEntry>(models: T[], key: ModelS
   const numeric = key === 'rate' || key === 'rateDesc'
     ? (model: T) => parseModelRate(model.rate)
     : (model: T) => {
-        const value = key === 'context' ? model.context : model.maxOutput
-        return value > 0 ? value : null
+        const value = key === 'context'
+          ? model.context
+          : model.maxOutput
+        return value > 0
+          ? value
+          : null
       }
   const ascending = key === 'rate'
-  const sign = ascending ? 1 : -1
+  const sign = ascending
+    ? 1
+    : -1
 
   return copy.sort((a, b) => {
     const left = rank(numeric(a), a.id)

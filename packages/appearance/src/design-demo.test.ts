@@ -34,7 +34,12 @@ function makeTidy(patch: Partial<DesignStyle> = {}): DesignStyle {
       'button-md': { fontFamily: 'Tidy Sans', fontSize: '14px', fontWeight: '600' },
     },
     rounded: { sm: '6px', md: '12px', full: '9999px' },
-    spacing: { sm: '8px', md: '16px', lg: '24px', section: '96px' },
+    spacing: {
+      sm: '8px',
+      md: '16px',
+      lg: '24px',
+      section: '96px',
+    },
     components: {
       'button-primary': {
         backgroundColor: '{colors.primary}',
@@ -143,7 +148,9 @@ describe('示例页面（74 套真实数据）', () => {
 
   it('内边距与字号都收敛过，不会把样张撑爆', () => {
     const px = (raw: string | undefined): number[] =>
-      [...(raw ?? '').matchAll(/([\d.]+)px/g)].map(m => Number(m[1]))
+      [
+        ...(raw ?? '').matchAll(/([\d.]+)px/g),
+      ].map(m => Number(m[1]))
     for (const style of styles) {
       const demo = buildDesignDemo(style)
       for (const value of [demo.primary.style.padding, demo.secondary.style.padding, demo.input.padding]) {

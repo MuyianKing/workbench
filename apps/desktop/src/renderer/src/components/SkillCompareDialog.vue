@@ -98,7 +98,9 @@ const shortHash = computed(() => (props.versionHash ?? '').slice(0, 7))
  */
 const baseBadge = computed(() => (isVersion.value ? '当前版本' : '库中的版本'))
 const incomingBadge = computed(() =>
-  isVersion.value ? `${shortHash.value} 那一版` : `「${props.projectName}」项目里的版本`,
+  isVersion.value
+    ? `${shortHash.value} 那一版`
+    : `「${props.projectName}」项目里的版本`,
 )
 const incomingHint = computed(() => (isVersion.value ? '确认后恢复到这一版' : '确认后将更新到库'))
 const actionLabel = computed(() => (isVersion.value ? '恢复到这个版本' : '用项目版本更新到库'))
@@ -109,7 +111,9 @@ const actionLabel = computed(() => (isVersion.value ? '恢复到这个版本' : 
  * （那一版里没有的文件会被删掉 —— 那也是「恢复到那一版」的一部分）。
  */
 const actionEnabled = computed(() =>
-  isVersion.value ? Boolean(props.versionHash) : canApply.value,
+  isVersion.value
+    ? Boolean(props.versionHash)
+    : canApply.value,
 )
 const actionDisabledHint = computed(() =>
   isVersion.value ? '缺少版本号，无法恢复' : '项目里没有这个文件，无从采纳',

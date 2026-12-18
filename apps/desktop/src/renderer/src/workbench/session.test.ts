@@ -40,7 +40,11 @@ function makeProject(id: string): Project {
     detectedPackageManager: 'pnpm',
     framework: '',
     version: '',
-    scripts: { serve: 'dev', build: ['build'], defaultBuild: 'build' },
+    scripts: {
+      serve: 'dev',
+      build: ['build'],
+      defaultBuild: 'build',
+    },
     autoOpenExplorer: false,
     order: 0,
     createdAt: 0,
@@ -107,7 +111,9 @@ describe('自定义引用按原始命令行执行', () => {
       nodeVersion: '20.0.0',
       scripts: {
         serve: customRef(0),
-        build: [customRef(1)],
+        build: [
+          customRef(1),
+        ],
         defaultBuild: customRef(1),
         custom: [
           { name: 'dev', command: 'cargo tauri dev' },

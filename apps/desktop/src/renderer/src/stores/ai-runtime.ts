@@ -122,7 +122,9 @@ export function useAiRuntime(options: {
       }
     }
     catch (error) {
-      notifyError(error instanceof Error ? error.message : '安装失败')
+      notifyError(error instanceof Error
+        ? error.message
+        : '安装失败')
     }
     finally {
       installing.value = false

@@ -60,7 +60,10 @@ export function useSettingsLayout({ settings }: { settings: Ref<AppSettings> }) 
         rows: column.rows.map(row => ({ ...row })),
       })),
       cards: Object.fromEntries(
-        (Object.keys(layout.cards) as HomeCardId[]).map(id => [id, { ...layout.cards[id] }]),
+        (Object.keys(layout.cards) as HomeCardId[]).map(id => [
+          id,
+          { ...layout.cards[id] },
+        ]),
       ) as Record<HomeCardId, CardPlacement>,
     }
   }
@@ -116,7 +119,9 @@ export function useSettingsLayout({ settings }: { settings: Ref<AppSettings> }) 
     const row = rowOf(themeConfig.value.columns, id)
     if (!row)
       return
-    row.mode = row.mode === 'flex' ? 'fixed' : 'flex'
+    row.mode = row.mode === 'flex'
+      ? 'fixed'
+      : 'flex'
     await commitColumns()
   }
 
@@ -171,7 +176,9 @@ export function useSettingsLayout({ settings }: { settings: Ref<AppSettings> }) 
    * （导航栏与设置菜单两处都从这儿取）；其余页照 @workbench/appearance 的默认名。
    */
   function viewLabelOf(id: ViewId): string {
-    return id === 'ai' ? settings.value.appName : VIEW_LABELS[id]
+    return id === 'ai'
+      ? settings.value.appName
+      : VIEW_LABELS[id]
   }
 
   /**
@@ -234,7 +241,9 @@ export function useSettingsLayout({ settings }: { settings: Ref<AppSettings> }) 
       return
 
     column.width
-      = column.width === null ? clampColumnWidth(currentWidth, COLUMN_WIDTH_DEFAULT) : null
+      = column.width === null
+        ? clampColumnWidth(currentWidth, COLUMN_WIDTH_DEFAULT)
+        : null
     await commitColumns()
   }
 

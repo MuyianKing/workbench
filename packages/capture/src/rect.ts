@@ -49,9 +49,18 @@ export function fromDrag(a: Point, b: Point): Rect {
  * 负值一旦漏进裁剪逻辑，取出来的是一块空图。
  */
 export function normalizeRect(rect: Rect): Rect {
-  const x = rect.width < 0 ? rect.x + rect.width : rect.x
-  const y = rect.height < 0 ? rect.y + rect.height : rect.y
-  return { x, y, width: Math.abs(rect.width), height: Math.abs(rect.height) }
+  const x = rect.width < 0
+    ? rect.x + rect.width
+    : rect.x
+  const y = rect.height < 0
+    ? rect.y + rect.height
+    : rect.y
+  return {
+    x,
+    y,
+    width: Math.abs(rect.width),
+    height: Math.abs(rect.height),
+  }
 }
 
 /**
@@ -89,7 +98,12 @@ export function unionRect(a: Rect, b: Rect): Rect {
   const top = Math.min(a.y, b.y)
   const right = Math.max(a.x + a.width, b.x + b.width)
   const bottom = Math.max(a.y + a.height, b.y + b.height)
-  return { x: left, y: top, width: right - left, height: bottom - top }
+  return {
+    x: left,
+    y: top,
+    width: right - left,
+    height: bottom - top,
+  }
 }
 
 /** 四周各放 `padding`（负数 = 缩进去） */

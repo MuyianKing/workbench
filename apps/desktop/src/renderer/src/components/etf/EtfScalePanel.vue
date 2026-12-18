@@ -63,7 +63,9 @@ function buildPath(values: number[]): { path: string, min: number, max: number }
   const step = 1000 / values.length
   // y 留上下各一成当内边距：贴着边画的线像被裁过
   const path = values
-    .map((value, index) => `${index === 0 ? 'M' : 'L'}${((index + 0.5) * step).toFixed(1)} ${(88 - (value - min) / span * 80).toFixed(1)}`)
+    .map((value, index) => `${index === 0
+      ? 'M'
+      : 'L'}${((index + 0.5) * step).toFixed(1)} ${(88 - (value - min) / span * 80).toFixed(1)}`)
     .join(' ')
   return { path, min, max }
 }
@@ -88,13 +90,22 @@ const tipX = computed(() =>
 
 const tip = computed(() => {
   const index = hoverIndex.value
-  const day = index !== null ? visible.value.days[index] : undefined
-  const value = index !== null ? visible.value.values[index] : undefined
+  const day = index !== null
+    ? visible.value.days[index]
+    : undefined
+  const value = index !== null
+    ? visible.value.values[index]
+    : undefined
   if (!day || value === undefined)
     return null
   const rows: Array<{ label: string, value: string, tone?: 'in' | 'out' }>
-    = [{ label: '总规模', value: `${formatYi(value)} 亿` }]
-  return { caption: formatDayKey(day.date, true), rows }
+    = [
+      { label: '总规模', value: `${formatYi(value)} 亿` },
+    ]
+  return {
+    caption: formatDayKey(day.date, true),
+    rows,
+  }
 })
 
 // ---------- 快捷档 ----------
@@ -111,7 +122,11 @@ watch(preset, (value) => {
   const total = totalPoints.value
   if (!value || total === 0)
     return
-  const width = value === 'all' ? total : Math.min(value === 'y3' ? THREE_YEAR_POINTS : YEAR_POINTS, total)
+  const width = value === 'all'
+    ? total
+    : Math.min(value === 'y3'
+        ? THREE_YEAR_POINTS
+        : YEAR_POINTS, total)
   windowCount.value = width
   windowStart.value = total - width
 })
@@ -143,7 +158,9 @@ function beginDrag(mode: DragMode, event: PointerEvent): void {
   }
   activeFinisher = startPointerDrag({
     start: { x: event.clientX, y: event.clientY },
-    bodyClass: mode === 'pan' ? 'is-panning-etf-range' : 'is-resizing-etf-range',
+    bodyClass: mode === 'pan'
+      ? 'is-panning-etf-range'
+      : 'is-resizing-etf-range',
     onMove: move => applyDrag(move.clientX - event.clientX),
     onEnd: (_last, cancelled) => {
       if (cancelled && dragBase) {

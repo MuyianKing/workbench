@@ -13,7 +13,15 @@ describe('git 页上次打开的仓库', () => {
 
   it('最近打开清单为空数组，逐项收敛并去重', () => {
     expect(sanitizeSettings({}).gitRepos).toEqual([])
-    expect(sanitizeSettings({ gitRepos: [' E:/repo/', 'e:\\repo\\', 'E:/other', '', 3] }).gitRepos)
+    expect(sanitizeSettings({
+      gitRepos: [
+        ' E:/repo/',
+        'e:\\repo\\',
+        'E:/other',
+        '',
+        3,
+      ],
+    }).gitRepos)
       .toEqual(['E:/repo', 'E:/other'])
     expect(sanitizeSettings({ gitRepos: 'E:/repo' }).gitRepos).toEqual([])
   })
@@ -87,7 +95,10 @@ describe('行为记忆那几项设置', () => {
 
   /** 外观那一批要留在 theme.json 里；这几项反过来必须留在数据文件里，不能被当成外观摘掉 */
   it('它们不是外观项，不会被 stripAppearance 摘掉', () => {
-    const value = sanitizeSettings({ appearance: { projectSort: 'name' }, projectSort: 'created' })
+    const value = sanitizeSettings({
+      appearance: { projectSort: 'name' },
+      projectSort: 'created',
+    })
     expect(value.projectSort).toBe('created')
   })
 })
@@ -113,7 +124,14 @@ describe('禅道检查间隔', () => {
     expect(sanitizeSettings({ zentaoPollMinutes: raw }).zentaoPollMinutes).toBe(expected)
   })
 
-  it.each([undefined, null, '30', Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY])(
+  it.each([
+    undefined,
+    null,
+    '30',
+    Number.NaN,
+    Number.POSITIVE_INFINITY,
+    Number.NEGATIVE_INFINITY,
+  ])(
     '非法落盘值 %s 回到域包默认值',
     (raw) => {
       expect(sanitizeSettings({ zentaoPollMinutes: raw }).zentaoPollMinutes).toBe(ZENTAO_POLL_MINUTES_DEFAULT)
@@ -144,7 +162,10 @@ describe('禅道检查间隔', () => {
  * monorepo 化搬进了 persisted-data.ts —— 它们吃 AppSettings / StoredSettings，那是应用级类型。
  */
 function settings(patch: Partial<AppSettings> = {}): AppSettings {
-  return { ...DEFAULT_SETTINGS, ...patch }
+  return {
+    ...DEFAULT_SETTINGS,
+    ...patch,
+  }
 }
 
 describe('哪些设置算外观', () => {
@@ -156,7 +177,13 @@ describe('哪些设置算外观', () => {
 
     // 反过来：这几项是「换台机器就不成立」的，绝不能进外观
     const stored = DEFAULT_STORED_SETTINGS as Record<string, unknown>
-    for (const key of ['hotkey', 'hotkeyEnabled', 'launchAtLogin', 'tokenSyncRepo', 'activeView']) {
+    for (const key of [
+      'hotkey',
+      'hotkeyEnabled',
+      'launchAtLogin',
+      'tokenSyncRepo',
+      'activeView',
+    ]) {
       expect(stored).toHaveProperty(key)
       expect(APPEARANCE_SETTING_KEYS as readonly string[]).not.toContain(key)
     }
@@ -199,25 +226,35 @@ describe('按落点拆一份设置补丁', () => {
       activeView: 'projects',
     })
 
-    expect(appearance).toEqual({ hiddenViews: ['notes'] })
+    expect(appearance).toEqual({
+      hiddenViews: ['notes'],
+    })
     // 当前页留在数据文件里：「这台机器上次停在哪儿」换台机器就不成立
     expect(stored).toEqual({ activeView: 'projects' })
     expect(DEFAULT_STORED_SETTINGS).not.toHaveProperty('hiddenViews')
   })
 
   it('关掉的页一样要过收敛（手改过的主题文件可能写着认不出来的 id）', () => {
-    expect(sanitizeAppearanceSettings({ hiddenViews: ['notes', 'nope', 'notes'] }).hiddenViews).toEqual([
+    expect(sanitizeAppearanceSettings({
+      hiddenViews: ['notes', 'nope', 'notes'],
+    }).hiddenViews).toEqual([
       'notes',
     ])
     expect(sanitizeAppearanceSettings({ hiddenViews: 'notes' }).hiddenViews).toEqual([])
   })
 
   it('导航栏顺序同样算外观，也要收敛成一个完整排列', () => {
-    const { appearance } = splitSettingsPatch({ viewOrder: ['notes', 'home'] })
-    expect(appearance).toEqual({ viewOrder: ['notes', 'home'] })
+    const { appearance } = splitSettingsPatch({
+      viewOrder: ['notes', 'home'],
+    })
+    expect(appearance).toEqual({
+      viewOrder: ['notes', 'home'],
+    })
 
     // 认不出来的丢掉，落下的按默认顺序补到末尾；不是数组就回默认
-    expect(sanitizeAppearanceSettings({ viewOrder: ['notes', 'nope', 'home'] }).viewOrder).toEqual([
+    expect(sanitizeAppearanceSettings({
+      viewOrder: ['notes', 'nope', 'home'],
+    }).viewOrder).toEqual([
       'notes',
       'home',
       'work',
@@ -243,10 +280,19 @@ describe('按落点拆一份设置补丁', () => {
     const { settings: stored, appearance } = splitSettingsPatch(patch)
 
     const merged = mergeSettingsAppearance(
-      { ...(stripAppearance(before) as StoredSettings), ...stored },
-      { ...pickAppearance(before), ...appearance },
+      {
+        ...(stripAppearance(before) as StoredSettings),
+        ...stored,
+      },
+      {
+        ...pickAppearance(before),
+        ...appearance,
+      },
     )
-    expect(merged).toEqual({ ...before, ...patch })
+    expect(merged).toEqual({
+      ...before,
+      ...patch,
+    })
   })
 })
 
@@ -264,7 +310,10 @@ describe('老数据搬家', () => {
   })
 
   it('主题文件里已经有外观时不再搬（否则每次启动都把新值覆盖回老的）', () => {
-    const theme = { version: 2, appearance: { accentColor: '#22c55e' } }
+    const theme = {
+      version: 2,
+      appearance: { accentColor: '#22c55e' },
+    }
     const raw = migrateAppearanceIntoTheme(theme, { accentColor: '#ef4444' })
 
     // 同一份对象原样返回：调用方据此判断「没搬家，不用落盘」
@@ -292,7 +341,13 @@ describe('老数据搬家', () => {
 
   it('单个 mailAccount 搬成 mailAccounts 清单，旧字段不再写回', () => {
     const value = sanitizeSettings({
-      mailAccount: { address: 'A@163.com', imapHost: 'imap.163.com', imapPort: 993, smtpHost: 'smtp.163.com', smtpPort: 465 },
+      mailAccount: {
+        address: 'A@163.com',
+        imapHost: 'imap.163.com',
+        imapPort: 993,
+        smtpHost: 'smtp.163.com',
+        smtpPort: 465,
+      },
     })
     expect(value.mailAccounts).toHaveLength(1)
     expect(value.mailAccounts[0].address).toBe('a@163.com')
@@ -303,7 +358,12 @@ describe('老数据搬家', () => {
 
   it('mailAccounts 清单照常收敛：没地址的丢、按地址去重', () => {
     const value = sanitizeSettings({
-      mailAccounts: [{ address: 'a@163.com' }, { address: 'a@163.com' }, { imapHost: 'x' }, { address: 'b@qq.com' }],
+      mailAccounts: [
+        { address: 'a@163.com' },
+        { address: 'a@163.com' },
+        { imapHost: 'x' },
+        { address: 'b@qq.com' },
+      ],
     })
     expect(value.mailAccounts.map(account => account.address)).toEqual(['a@163.com', 'b@qq.com'])
     expect(value.mailAccounts[1].imapHost).toBe('imap.qq.com')
@@ -311,9 +371,15 @@ describe('老数据搬家', () => {
 
   it('通讯录照常收敛：没地址的丢、按地址去重（先来的名字留着）', () => {
     const value = sanitizeSettings({
-      mailContacts: [{ name: '张三', address: 'A@163.com' }, { name: '别名', address: 'a@163.com' }, { name: '没地址' }],
+      mailContacts: [
+        { name: '张三', address: 'A@163.com' },
+        { name: '别名', address: 'a@163.com' },
+        { name: '没地址' },
+      ],
     })
-    expect(value.mailContacts).toEqual([{ name: '张三', address: 'a@163.com' }])
+    expect(value.mailContacts).toEqual([
+      { name: '张三', address: 'a@163.com' },
+    ])
     expect(sanitizeSettings({}).mailContacts).toEqual([])
   })
 
@@ -360,7 +426,14 @@ describe('theme.json 的整份收敛（适配层视角）', () => {
         { id: 'col-1', width: 320 },
         { id: 'col-2', width: null },
       ],
-      cards: { quick: { column: 'col-2', order: 0, mode: 'fixed', height: 120 } },
+      cards: {
+        quick: {
+          column: 'col-2',
+          order: 0,
+          mode: 'fixed',
+          height: 120,
+        },
+      },
     }
     const theme = sanitizeTheme(legacy)
 

@@ -76,7 +76,17 @@ export async function checkNodeVersion(projectId: string): Promise<NodeCheckResu
   }
   catch (error) {
     console.warn('[workbench] 探测 nvm 失败', error)
-    return { required, actual: '', source: 'system', ok: true }
+    return {
+      required,
+      actual: '',
+      source: 'system',
+      ok: true,
+    }
   }
-  return { required, actual, source: 'system', ok: satisfiesNodeVersion(required, actual) }
+  return {
+    required,
+    actual,
+    source: 'system',
+    ok: satisfiesNodeVersion(required, actual),
+  }
 }

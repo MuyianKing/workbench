@@ -72,7 +72,12 @@ export const IDLE_RUN: AiRun = Object.freeze({
   thinkBuffer: '',
   thinkTimer: null,
   thinking: false,
-  usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+  usage: {
+    input: 0,
+    output: 0,
+    cacheRead: 0,
+    cacheWrite: 0,
+  },
 })
 
 /**
@@ -116,7 +121,12 @@ export function useAiRunState() {
       thinkBuffer: '',
       thinkTimer: null,
       thinking: false,
-      usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      usage: {
+        input: 0,
+        output: 0,
+        cacheRead: 0,
+        cacheWrite: 0,
+      },
     }
     runs.set(sessionId, created)
     // 回**代理**而不是 created 本体：reactive Map 的 get 才会把对象包成响应式代理，
@@ -139,8 +149,12 @@ export function useAiRunState() {
     const text = run.streamBuffer
     run.streamBuffer = ''
     run.streamText = ''
-    if (keep && text.trim())
-      run.lines = [...run.lines, { kind: 'text', text }]
+    if (keep && text.trim()) {
+      run.lines = [
+        ...run.lines,
+        { kind: 'text', text },
+      ]
+    }
   }
 
   /**
@@ -157,8 +171,12 @@ export function useAiRunState() {
     run.thinkBuffer = ''
     run.thinkText = ''
     run.thinking = false
-    if (keep && text)
-      run.lines = [...run.lines, { kind: 'thinking', text }]
+    if (keep && text) {
+      run.lines = [
+        ...run.lines,
+        { kind: 'thinking', text },
+      ]
+    }
   }
 
   /**
@@ -185,11 +203,23 @@ export function useAiRunState() {
     const usage = formatUsageSummary(run.usage)
     run.lines = [
       ...run.lines,
-      { kind: 'duration', text: usage ? `用时 ${text} · ${usage}` : `用时 ${text}` },
+      {
+        kind: 'duration',
+        text: usage
+          ? `用时 ${text} · ${usage}`
+          : `用时 ${text}`,
+      },
     ]
   }
 
-  return { runs, runOf, endStream, endThink, isTurnMarker, noteDuration }
+  return {
+    runs,
+    runOf,
+    endStream,
+    endThink,
+    isTurnMarker,
+    noteDuration,
+  }
 }
 
 /**

@@ -446,7 +446,9 @@ export const useTerminalStore = defineStore('terminal', () => {
 
   function onLog(payload: ProcessLogPayload): void {
     // 主进程批量通道推的是一整批；单条直发的是系统提示这类零散消息
-    const events = Array.isArray(payload) ? payload : [payload]
+    const events = Array.isArray(payload)
+      ? payload
+      : [payload]
 
     for (const event of events) {
       if (terminals[event.terminal]) {
@@ -765,7 +767,9 @@ export const useTerminalStore = defineStore('terminal', () => {
 
   /** 当前选中的终端 */
   const activeTerminalState = computed(() =>
-    activeTerminal.value ? terminals[activeTerminal.value] ?? null : null,
+    activeTerminal.value
+      ? terminals[activeTerminal.value] ?? null
+      : null,
   )
 
   /**

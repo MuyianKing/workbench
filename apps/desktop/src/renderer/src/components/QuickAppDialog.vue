@@ -29,7 +29,9 @@ const visible = computed({
 const editing = computed(() => catalog.quickEditing)
 const title = computed(() => (editing.value ? '编辑常用软件' : '添加常用软件'))
 
-const icon = computed(() => (form.target.trim() ? catalog.quickIconOf(form.target.trim()) : ''))
+const icon = computed(() => (form.target.trim()
+  ? catalog.quickIconOf(form.target.trim())
+  : ''))
 const initial = computed(() => (form.name.trim() || '?').slice(0, 1).toUpperCase())
 
 const canSubmit = computed(() => !!form.target.trim() && !!form.name.trim())

@@ -23,7 +23,9 @@ export type EnvServiceId = (typeof ENV_SERVICE_IDS)[number]
  * 在这里被丢掉，渲染层不必再逐处判类型。空清单 = 一个都没固定，首页那张卡片给空态。
  */
 export function sanitizeEnvHomeServices(value: unknown): EnvServiceId[] {
-  const input = Array.isArray(value) ? value : []
+  const input = Array.isArray(value)
+    ? value
+    : []
   return ENV_SERVICE_IDS.filter(id => input.includes(id))
 }
 
@@ -57,13 +59,17 @@ export function dirOf(path: string): string {
   if (index <= 0)
     return ''
   const dir = trimmed.slice(0, index)
-  return /^[A-Z]:$/i.test(dir) ? `${dir}\\` : dir
+  return /^[A-Z]:$/i.test(dir)
+    ? `${dir}\\`
+    : dir
 }
 
 function joinPath(dir: string, name: string): string {
   if (!dir)
     return name
-  return /[\\/]$/.test(dir) ? `${dir}${name}` : `${dir}\\${name}`
+  return /[\\/]$/.test(dir)
+    ? `${dir}${name}`
+    : `${dir}\\${name}`
 }
 
 /** 交给 cmd 的路径一律加引号；Windows 文件名里不会有双引号，不必转义 */
@@ -89,18 +95,33 @@ export function serviceStartCommand(service: EnvServiceLike): ServiceStartComman
 
   if (service.id === 'mysql') {
     const config = service.configPath?.trim()
-    if (config)
-      return { program: executable, args: [`--defaults-file=${config}`], cwd }
+    if (config) {
+      return {
+        program: executable,
+        args: [`--defaults-file=${config}`],
+        cwd,
+      }
+    }
     const dataDir = service.dataDir?.trim()
-    if (dataDir)
-      return { program: executable, args: [`--datadir=${dataDir}`, `--port=${service.port}`], cwd }
+    if (dataDir) {
+      return {
+        program: executable,
+        args: [`--datadir=${dataDir}`, `--port=${service.port}`],
+        cwd,
+      }
+    }
     return null
   }
 
   if (service.id === 'redis') {
     const config = service.configPath?.trim()
-    if (config)
-      return { program: executable, args: [config], cwd }
+    if (config) {
+      return {
+        program: executable,
+        args: [config],
+        cwd,
+      }
+    }
     const dataDir = service.dataDir?.trim() || cwd
     if (!dataDir)
       return null
@@ -171,12 +192,16 @@ export function formatUptime(seconds: number | null | undefined): string {
   const hours = Math.floor(minutes / 60)
   if (hours < 24) {
     const rest = minutes % 60
-    return rest > 0 ? `${hours} 小时 ${rest} 分` : `${hours} 小时`
+    return rest > 0
+      ? `${hours} 小时 ${rest} 分`
+      : `${hours} 小时`
   }
 
   const days = Math.floor(hours / 24)
   const restHours = hours % 24
-  return restHours > 0 ? `${days} 天 ${restHours} 小时` : `${days} 天`
+  return restHours > 0
+    ? `${days} 天 ${restHours} 小时`
+    : `${days} 天`
 }
 
 /** 连接数：没有值就是横线；0 也要如实显示 */

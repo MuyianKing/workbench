@@ -31,7 +31,9 @@ const props = defineProps<{
 const canvas = ref<HTMLCanvasElement | null>(null)
 
 /** backing store 也按物理像素：HiDPI 屏上放大镜里的格子才是真的一格一个像素 */
-const density = computed(() => (typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1))
+const density = computed(() => (typeof window === 'undefined'
+  ? 1
+  : window.devicePixelRatio || 1))
 const backing = computed(() => Math.round(props.side * density.value))
 
 function draw(): void {
@@ -87,7 +89,13 @@ function draw(): void {
 }
 
 onMounted(draw)
-watch(() => [props.cursor.x, props.cursor.y, props.bitmap, props.zoom, props.side], draw)
+watch(() => [
+  props.cursor.x,
+  props.cursor.y,
+  props.bitmap,
+  props.zoom,
+  props.side,
+], draw)
 </script>
 
 <template>

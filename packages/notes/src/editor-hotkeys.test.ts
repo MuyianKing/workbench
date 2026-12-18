@@ -35,7 +35,12 @@ describe('sanitizeEditorHotkeys', () => {
     const names = EDITOR_HOTKEY_ACTIONS.map(action => action.name)
     expect(new Set(names).size).toBe(names.length)
     // 不开放的四个动作一个都不许出现在清单里
-    for (const banned of ['undo', 'redo', 'outline', 'fullscreen'])
+    for (const banned of [
+      'undo',
+      'redo',
+      'outline',
+      'fullscreen',
+    ])
       expect(names).not.toContain(banned)
   })
 })

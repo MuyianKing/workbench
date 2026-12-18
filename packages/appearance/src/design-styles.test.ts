@@ -224,7 +224,11 @@ describe('键名的中文标签', () => {
   })
 
   it('三种标签入口分别取各自块的手写表', () => {
-    const style = makeStyle({ labels: { colors: { primary: '品牌主色' } } })
+    const style = makeStyle({
+      labels: {
+        colors: { primary: '品牌主色' },
+      },
+    })
     expect(colorLabel(style, 'primary')).toBe('品牌主色')
     expect(colorLabel(style, 'surface-dark')).toBe('表面·深色')
   })
@@ -249,7 +253,12 @@ describe('配色与组件的分组', () => {
     expect(componentGroup('hero-band')).toBe('版式')
 
     const grouped = groupComponents(makeStyle())
-    const flat = [...grouped['按钮'], ...grouped['卡片'], ...grouped['表单'], ...grouped['版式']]
+    const flat = [
+      ...grouped['按钮'],
+      ...grouped['卡片'],
+      ...grouped['表单'],
+      ...grouped['版式'],
+    ]
     expect(flat.sort()).toEqual(['button-primary', 'feature-card', 'text-input'])
   })
 
@@ -281,7 +290,12 @@ describe('配色与组件的分组', () => {
 
 describe('筛选与排序', () => {
   const styles = [
-    makeStyle({ brand: 'a', title: 'Alpha', accent: '#ff0000', theme: 'light' }),
+    makeStyle({
+      brand: 'a',
+      title: 'Alpha',
+      accent: '#ff0000',
+      theme: 'light',
+    }),
     makeStyle({
       brand: 'b',
       title: 'Beta',
@@ -290,7 +304,12 @@ describe('筛选与排序', () => {
       category: 'AI 与大模型',
       description: '深色画布与冷蓝主色。',
     }),
-    makeStyle({ brand: 'c', title: 'Gamma', accent: '#3ecf8e', theme: 'dark' }),
+    makeStyle({
+      brand: 'c',
+      title: 'Gamma',
+      accent: '#3ecf8e',
+      theme: 'dark',
+    }),
   ]
 
   it('关键词命中品牌名、分类、中文描述与色值', () => {
@@ -367,8 +386,13 @@ describe('外部数据收敛', () => {
         accent: '#fff',
         theme: 'dark',
         strip: ['#fff', 'nope', 42],
-        typography: { a: { fontSize: 16, fontWeight: '700' }, b: 'no' },
-        components: { c: { padding: '4px', height: 40 } },
+        typography: {
+          a: { fontSize: 16, fontWeight: '700' },
+          b: 'no',
+        },
+        components: {
+          c: { padding: '4px', height: 40 },
+        },
       },
     ])
     expect(cleaned[0].theme).toBe('dark')

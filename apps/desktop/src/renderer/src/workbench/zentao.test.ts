@@ -5,7 +5,9 @@ const invoke = vi.fn<(command: string, args?: Record<string, unknown>) => Promis
 
 beforeEach(() => {
   invoke.mockReset()
-  vi.stubGlobal('window', { __TAURI_INTERNALS__: { invoke } })
+  vi.stubGlobal('window', {
+    __TAURI_INTERNALS__: { invoke },
+  })
 })
 afterEach(() => vi.unstubAllGlobals())
 
@@ -25,29 +27,57 @@ describe('禅道适配层', () => {
   it('按当前会话读取产品和 Bug，聚合在 TS 完成（列表不再显示，产品名不补）', async () => {
     invoke.mockImplementation(async (command, args) => {
       expect(args?.sessionId).toBe('session-2')
-      if (command === 'zentao_products')
-        return { page: 1, total: 1, limit: 1, products: [{ id: 7 }] }
+      if (command === 'zentao_products') {
+        return {
+          page: 1,
+          total: 1,
+          limit: 1,
+          products: [
+            { id: 7 },
+          ],
+        }
+      }
       expect(args?.page).toBe(1)
       expect(args?.browse).toBe('assigntome')
-      return { bugs: [{ id: 9, title: '测试问题', status: 'resolved' }], page: 1, total: 1, limit: 100 }
+      return {
+        bugs: [
+          { id: 9, title: '测试问题', status: 'resolved' },
+        ],
+        page: 1,
+        total: 1,
+        limit: 100,
+      }
     })
     const result = await bugs('session-2', 'assigntome')
     expect(result.ok).toBe(true)
-    expect(result.data?.bugs).toEqual([{
-      id: 9,
-      title: '测试问题',
-      status: 'resolved',
-      productId: 7,
-      productName: '',
-      severity: null,
-      pri: null,
-      openedDate: '',
-      assignedTo: '',
-      openedBy: '',
-    }])
+    expect(result.data?.bugs).toEqual([
+      {
+        id: 9,
+        title: '测试问题',
+        status: 'resolved',
+        productId: 7,
+        productName: '',
+        severity: null,
+        pri: null,
+        openedDate: '',
+        assignedTo: '',
+        openedBy: '',
+      },
+    ])
     expect(invoke.mock.calls).toEqual([
-      ['zentao_products', { sessionId: 'session-2' }],
-      ['zentao_page', { sessionId: 'session-2', productId: 7, page: 1, browse: 'assigntome' }],
+      [
+        'zentao_products',
+        { sessionId: 'session-2' },
+      ],
+      [
+        'zentao_page',
+        {
+          sessionId: 'session-2',
+          productId: 7,
+          page: 1,
+          browse: 'assigntome',
+        },
+      ],
     ])
   })
 
@@ -62,7 +92,14 @@ describe('禅道适配层', () => {
 
   it('分页失败不返回部分列表，并保留认证过期标记', async () => {
     const message = 'ZENTAO_AUTH_EXPIRED:请重新登录'
-    invoke.mockResolvedValueOnce({ products: [{ id: 7, name: '产品甲' }], page: 1, total: 1, limit: 100 })
+    invoke.mockResolvedValueOnce({
+      products: [
+        { id: 7, name: '产品甲' },
+      ],
+      page: 1,
+      total: 1,
+      limit: 100,
+    })
       .mockRejectedValueOnce(message)
     const result = await bugs('old-session', 'assigntome')
     expect(result.ok).toBe(false)
@@ -83,7 +120,12 @@ describe('禅道适配层', () => {
   })
 
   it('不合法的成功响应也返回失败，而非空列表', async () => {
-    invoke.mockResolvedValue({ products: [], page: 1, total: 2, limit: 100 })
+    invoke.mockResolvedValue({
+      products: [],
+      page: 1,
+      total: 2,
+      limit: 100,
+    })
     expect((await bugs('1', 'assigntome')).ok).toBe(false)
   })
 })

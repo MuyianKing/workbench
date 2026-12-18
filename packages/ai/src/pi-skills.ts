@@ -86,7 +86,9 @@ export function skillPathOf(root: string, id: string): string {
   const name = id.trim()
   if (!base)
     return name
-  const separator = base.includes('\\') || !base.includes('/') ? '\\' : '/'
+  const separator = base.includes('\\') || !base.includes('/')
+    ? '\\'
+    : '/'
   return `${base}${separator}${name.replace(/[\\/]/g, separator)}`
 }
 
@@ -139,7 +141,9 @@ export function aiSkillRows(
       root,
       key,
       enabled: !disabled.includes(key),
-      md: typeof record.skillMd === 'string' ? record.skillMd : '',
+      md: typeof record.skillMd === 'string'
+        ? record.skillMd
+        : '',
     })
   }
   return rows

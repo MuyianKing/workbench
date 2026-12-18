@@ -22,7 +22,12 @@ export function bugs(sessionId: string, browse: ZentaoBrowse): Promise<Result<Ze
         // 本部署下是空的，见 Rust 侧 products() 的说明）
         if (productId === null)
           return invoke<unknown>('zentao_products', { sessionId })
-        return invoke<unknown>('zentao_page', { sessionId, productId, page, browse: mode })
+        return invoke<unknown>('zentao_page', {
+          sessionId,
+          productId,
+          page,
+          browse: mode,
+        })
       },
       // 列表已经不显示了，产品名没人要：不传 readProductName，省掉每个产品一次请求
       undefined,

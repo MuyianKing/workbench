@@ -145,7 +145,9 @@ const skillQuery = computed<string | null>(() => {
   if (!text.startsWith(AI_SKILL_COMMAND))
     return null
   const rest = text.slice(AI_SKILL_COMMAND.length)
-  return /^\S*$/.test(rest) ? rest : null
+  return /^\S*$/.test(rest)
+    ? rest
+    : null
 })
 
 /** 候选：装好且**开着**的技能（关掉的不该出现在这儿），按名字 / 描述筛一下，最多 8 条 */
@@ -156,7 +158,9 @@ const skillCandidates = computed(() => {
   const text = query.trim().toLowerCase()
   return skillsStore.pickable
     .filter(row =>
-      text ? `${row.name} ${row.id} ${row.description}`.toLowerCase().includes(text) : true,
+      text
+        ? `${row.name} ${row.id} ${row.description}`.toLowerCase().includes(text)
+        : true,
     )
     .slice(0, 8)
 })
@@ -211,10 +215,14 @@ function readImage(file: File): Promise<AiImage | null> {
   return new Promise((resolve) => {
     const reader = new FileReader()
     reader.onload = () => {
-      const dataUrl = typeof reader.result === 'string' ? reader.result : ''
+      const dataUrl = typeof reader.result === 'string'
+        ? reader.result
+        : ''
       // 类型从数据 URL 的头部取（浏览器自己按文件内容写的那个），取不到再退给剪贴板报的
       const mimeType = /^data:([^;,]+)/.exec(dataUrl)?.[1]?.trim() || file.type
-      resolve(dataUrl && mimeType ? { dataUrl, mimeType } : null)
+      resolve(dataUrl && mimeType
+        ? { dataUrl, mimeType }
+        : null)
     }
     reader.onerror = () => resolve(null)
     reader.readAsDataURL(file)
@@ -229,7 +237,9 @@ function readImage(file: File): Promise<AiImage | null> {
  * 一件都没有（普通文字粘贴）就不拦，交给输入框自己粘。
  */
 async function onPaste(event: ClipboardEvent): Promise<void> {
-  const items = [...(event.clipboardData?.items ?? [])].filter(
+  const items = [
+    ...(event.clipboardData?.items ?? []),
+  ].filter(
     item => item.kind === 'file' && item.type.startsWith('image/'),
   )
   if (!items.length)

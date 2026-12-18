@@ -78,7 +78,9 @@ const SAMPLE_HF = JSON.stringify([
       publishedAt: '2026-09-16T20:00:00.000Z',
     },
   },
-  { paper: { id: '9999.1' } }, // 没有标题：丢掉
+  {
+    paper: { id: '9999.1' },
+  }, // 没有标题：丢掉
 ])
 
 describe('parseRss', () => {
@@ -319,7 +321,14 @@ describe('sanitizeAiNewsCache', () => {
           nextFetchAt: -5,
           failCount: -2,
           lastError: '限流',
-          items: [{ guid: 'g', title: 't', link: 'l', pubDate: 1 }],
+          items: [
+            {
+              guid: 'g',
+              title: 't',
+              link: 'l',
+              pubDate: 1,
+            },
+          ],
         },
       },
     })
@@ -334,7 +343,15 @@ describe('sanitizeAiNewsCache', () => {
 
   it('没有标题的条目被滤掉（避免界面上出现空行）', () => {
     const cache = sanitizeAiNewsCache({
-      sources: { s: { items: [{ title: '有' }, { title: '' }, { guid: 'only-guid' }] } },
+      sources: {
+        s: {
+          items: [
+            { title: '有' },
+            { title: '' },
+            { guid: 'only-guid' },
+          ],
+        },
+      },
     })
     expect(cache.sources.s.items).toHaveLength(1)
   })
@@ -346,7 +363,14 @@ describe('sanitizeAiNewsCache', () => {
       etag: 'W/"old"',
       nextFetchAt: 888,
       failCount: 1,
-      items: [{ guid: 'g1', title: '旧缓存的一条', link: 'https://x.com/1', pubDate: 5 }],
+      items: [
+        {
+          guid: 'g1',
+          title: '旧缓存的一条',
+          link: 'https://x.com/1',
+          pubDate: 5,
+        },
+      ],
     })
     // 那些内容只属于已经撤掉的源，搬进来也没有地方能显示
     expect(cache.version).toBe(2)
@@ -357,12 +381,22 @@ describe('sanitizeAiNewsCache', () => {
 describe('每源调度策略', () => {
   it('没有状态或过了 nextFetchAt 就该拉', () => {
     expect(shouldFetchSource(undefined, 100)).toBe(true)
-    expect(shouldFetchSource({ ...emptySourceState(), nextFetchAt: 100 }, 99)).toBe(false)
-    expect(shouldFetchSource({ ...emptySourceState(), nextFetchAt: 100 }, 100)).toBe(true)
+    expect(shouldFetchSource({
+      ...emptySourceState(),
+      nextFetchAt: 100,
+    }, 99)).toBe(false)
+    expect(shouldFetchSource({
+      ...emptySourceState(),
+      nextFetchAt: 100,
+    }, 100)).toBe(true)
   })
 
   it('成功：续期该源的间隔、清零失败计数与错误', () => {
-    const before = { ...emptySourceState(), failCount: 3, lastError: '限流' }
+    const before = {
+      ...emptySourceState(),
+      failCount: 3,
+      lastError: '限流',
+    }
     const after = applySourceSuccess(before, [], 'W/"e"', 3 * 3600_000, 1000)
     expect(after.updatedAt).toBe(1000)
     expect(after.nextFetchAt).toBe(1000 + 3 * 3600_000)
@@ -371,7 +405,13 @@ describe('每源调度策略', () => {
   })
 
   it('304：只续期并换 ETag，已有条目留着', () => {
-    const before = { ...emptySourceState(), etag: 'W/"old"', items: [item('旧')] }
+    const before = {
+      ...emptySourceState(),
+      etag: 'W/"old"',
+      items: [
+        item('旧'),
+      ],
+    }
     const after = applySourceNotModified(before, 'W/"new"', 3600_000, 2000)
     expect(after.etag).toBe('W/"new"')
     expect(after.items).toHaveLength(1)
@@ -379,7 +419,10 @@ describe('每源调度策略', () => {
   })
 
   it('304 但服务端没给新 ETag 时保留旧的', () => {
-    const after = applySourceNotModified({ ...emptySourceState(), etag: 'W/"keep"' }, '', 1000, 0)
+    const after = applySourceNotModified({
+      ...emptySourceState(),
+      etag: 'W/"keep"',
+    }, '', 1000, 0)
     expect(after.etag).toBe('W/"keep"')
   })
 
@@ -406,22 +449,46 @@ describe('每源调度策略', () => {
 describe('合并视图', () => {
   it('只并清单里给出的源，按时间从新到旧', () => {
     const cache = cacheOf({
-      qbitai: [item('量子位旧', 100), item('量子位新', 300)],
-      hf: [item('HF 中', 200)],
+      qbitai: [
+        item('量子位旧', 100),
+        item('量子位新', 300),
+      ],
+      hf: [
+        item('HF 中', 200),
+      ],
     })
     const merged = mergedItems(cache, ['qbitai', 'hf'])
     expect(merged.map(i => i.title)).toEqual(['量子位新', 'HF 中', '量子位旧'])
   })
 
   it('没列在清单里的源不出现（撤掉的源留在旧缓存里那份也不并）', () => {
-    const cache = cacheOf({ qbitai: [item('量子位', 100)], hf: [item('HF', 200)] })
+    const cache = cacheOf({
+      qbitai: [
+        item('量子位', 100),
+      ],
+      hf: [
+        item('HF', 200),
+      ],
+    })
     expect(mergedItems(cache, ['hf']).map(i => i.title)).toEqual(['HF'])
     expect(mergedItems(cache, ['qbitai']).map(i => i.title)).toEqual(['量子位'])
   })
 
   it('同一个链接在多源出现时先去重（按清单顺序先到先得）', () => {
-    const dup: AiNewsItem = { guid: 'g', title: '同一条', link: 'https://x.com/same', pubDate: 100, summary: '', source: 'A' }
-    const cache = cacheOf({ qbitai: [dup], hf: [{ ...dup, source: 'B' }] })
+    const dup: AiNewsItem = {
+      guid: 'g',
+      title: '同一条',
+      link: 'https://x.com/same',
+      pubDate: 100,
+      summary: '',
+      source: 'A',
+    }
+    const cache = cacheOf({
+      qbitai: [dup],
+      hf: [
+        { ...dup, source: 'B' },
+      ],
+    })
     const merged = mergedItems(cache, ['qbitai', 'hf'])
     expect(merged).toHaveLength(1)
     expect(merged[0].source).toBe('A')
@@ -452,13 +519,23 @@ describe('合并视图', () => {
 })
 
 function item(title: string, pubDate = 0): AiNewsItem {
-  return { guid: title, title, link: `https://x.com/${encodeURIComponent(title)}`, pubDate, summary: '', source: '' }
+  return {
+    guid: title,
+    title,
+    link: `https://x.com/${encodeURIComponent(title)}`,
+    pubDate,
+    summary: '',
+    source: '',
+  }
 }
 
 function cacheOf(sources: Record<string, AiNewsItem[]>) {
   const cache = emptyAiNewsCache()
   for (const [id, items] of Object.entries(sources)) {
-    cache.sources[id] = { ...emptySourceState(), items }
+    cache.sources[id] = {
+      ...emptySourceState(),
+      items,
+    }
   }
   return cache
 }

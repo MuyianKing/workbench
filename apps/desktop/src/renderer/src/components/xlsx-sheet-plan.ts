@@ -32,7 +32,9 @@ export function planSheet(rows: string[][], merges: CellRange[] = [], maxRows = 
   )
   const filled: string[][] = visible.map(row => [
     ...row,
-    ...Array.from<string>({ length: Math.max(0, width - row.length) }).fill(''),
+    ...Array.from<string>({
+      length: Math.max(0, width - row.length),
+    }).fill(''),
   ])
   const covered = new Set<string>()
   const spans = new Map<string, { colspan?: number, rowspan?: number }>()
@@ -48,8 +50,12 @@ export function planSheet(rows: string[][], merges: CellRange[] = [], maxRows = 
       continue // 单格合并区：没有跨度，别把它当覆盖格把自己的格子抹掉
 
     spans.set(`${top}:${left}`, {
-      colspan: right - left + 1 > 1 ? right - left + 1 : undefined,
-      rowspan: bottom - top + 1 > 1 ? bottom - top + 1 : undefined,
+      colspan: right - left + 1 > 1
+        ? right - left + 1
+        : undefined,
+      rowspan: bottom - top + 1 > 1
+        ? bottom - top + 1
+        : undefined,
     })
     for (let r = top; r <= bottom; r++) {
       for (let c = left; c <= right; c++) {
@@ -65,7 +71,9 @@ export function planSheet(rows: string[][], merges: CellRange[] = [], maxRows = 
       if (covered.has(`${r}:${c}`))
         return
       const span = spans.get(`${r}:${c}`)
-      cells.push(span ? { text, ...span } : { text })
+      cells.push(span
+        ? { text, ...span }
+        : { text })
     })
     return cells
   })

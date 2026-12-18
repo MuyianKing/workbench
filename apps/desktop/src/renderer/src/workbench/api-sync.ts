@@ -23,7 +23,9 @@ import * as workLog from './work-log'
  * 登录回来接着用，不必重填一遍。
  */
 export function syncRepo(): string {
-  return state.account() ? state.settings().tokenSyncRepo : ''
+  return state.account()
+    ? state.settings().tokenSyncRepo
+    : ''
 }
 
 /**
@@ -66,7 +68,10 @@ export const syncApi = {
       if (!repo)
         return { enabled: false, deviceName: '' }
       const { id, name } = await localDevice()
-      return { enabled: Boolean(id), deviceName: name }
+      return {
+        enabled: Boolean(id),
+        deviceName: name,
+      }
     })(), '读取同步状态失败'),
 
   // ---------- 统计 ----------
@@ -74,10 +79,14 @@ export const syncApi = {
    * Token 用量：实读 + 合并 + 按需同步。
    * 同步仓库地址从设置里现取 —— 用户刚在设置里填完，下一次刷新就该用上新地址。
    */
-  getTokenUsage: () => guard(getTokenUsage({ repo: syncRepo() }), '读取 token 用量失败'),
+  getTokenUsage: () => guard(getTokenUsage({
+    repo: syncRepo(),
+  }), '读取 token 用量失败'),
   /** 首屏先手：只读本地那份快照，实读结果随后覆盖它（见 apps/desktop/src/renderer/src/types.ts 的说明） */
   getTokenUsageSnapshot: () =>
-    guard(getTokenUsageSnapshot({ repo: syncRepo() }), '读取 token 快照失败'),
+    guard(getTokenUsageSnapshot({
+      repo: syncRepo(),
+    }), '读取 token 快照失败'),
   /** 手动同步：绕过自动同步的节流（面板上的同步按钮），只推拉用量分片 */
   syncTokenUsage: () => guard(syncTokenUsage(syncRepo()), '同步 token 用量失败'),
   /**
@@ -121,11 +130,25 @@ export const syncApi = {
    */
   syncWorkLogs: async () => {
     const repo = syncRepo()
-    if (!repo)
-      return ok({ enabled: false, changed: false, device: '', entries: [], devices: [] })
+    if (!repo) {
+      return ok({
+        enabled: false,
+        changed: false,
+        device: '',
+        entries: [],
+        devices: [],
+      })
+    }
     const { id, name } = await localDevice()
-    if (!id)
-      return ok({ enabled: false, changed: false, device: '', entries: [], devices: [] })
+    if (!id) {
+      return ok({
+        enabled: false,
+        changed: false,
+        device: '',
+        entries: [],
+        devices: [],
+      })
+    }
     return workLog.syncWorkLog(repo, { id, name })
   },
 

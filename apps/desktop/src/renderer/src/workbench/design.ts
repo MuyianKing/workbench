@@ -18,7 +18,10 @@ export async function writeDesign(
   content: string,
 ): Promise<Result<DesignWriteOutcome>> {
   return guard(
-    invoke<DesignWriteOutcome>('design_write', { projectDir: projectDir.trim(), content }),
+    invoke<DesignWriteOutcome>('design_write', {
+      projectDir: projectDir.trim(),
+      content,
+    }),
     '写入 DESIGN.md 失败',
   )
 }

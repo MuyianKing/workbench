@@ -39,7 +39,9 @@ export default defineConfig({
      * `src/renderer/src/element-plus-styles.ts`，指令本身由 `main.ts` 的 `app.use(ElLoading)` 注册。
      */
     Components({
-      resolvers: [ElementPlusResolver({ importStyle: 'css' })],
+      resolvers: [
+        ElementPlusResolver({ importStyle: 'css' }),
+      ],
       dirs: [],
       dts: false,
     }),

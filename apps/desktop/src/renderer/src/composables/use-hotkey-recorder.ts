@@ -8,7 +8,13 @@
 import { ref } from 'vue'
 
 /** 只按住这些键时还不构成组合，继续等下一个键 */
-const MODIFIER_KEYS = new Set(['Control', 'Shift', 'Alt', 'Meta', 'CapsLock'])
+const MODIFIER_KEYS = new Set([
+  'Control',
+  'Shift',
+  'Alt',
+  'Meta',
+  'CapsLock',
+])
 
 /** 浏览器事件名 → 快捷键串里那一段 */
 const KEY_ALIAS: Record<string, string> = {

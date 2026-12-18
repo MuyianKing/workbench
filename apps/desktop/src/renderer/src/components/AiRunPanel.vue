@@ -102,7 +102,12 @@ const scroller = ref<HTMLElement | null>(null)
 const shown = computed(() =>
   props.lines
     .map(line =>
-      line.kind === 'user' ? { ...line, text: visibleInstruction(line.text).trim() } : line,
+      line.kind === 'user'
+        ? {
+            ...line,
+            text: visibleInstruction(line.text).trim(),
+          }
+        : line,
     )
     .filter(line => !(line.kind === 'user' && !line.text && !line.images?.length)),
 )
@@ -114,7 +119,9 @@ const confirm = computed(() => props.confirms[0] ?? null)
 const turns = computed(() => aiTurns(shown.value, props.running))
 
 /** 还在跑的那一轮是哪一个（它那块「过程」摊着、转着；跑完自动收起） */
-const liveIndex = computed(() => (props.running ? (turns.value[turns.value.length - 1]?.index ?? -1) : -1))
+const liveIndex = computed(() => (props.running
+  ? (turns.value[turns.value.length - 1]?.index ?? -1)
+  : -1))
 
 /** 这一条带了好几张图没有（查看器里那个「第几张 / 共几张」只在多于一张时才画：单张时的「1 / 1」是噪音） */
 function manyShots(images?: string[]): boolean {
@@ -123,14 +130,18 @@ function manyShots(images?: string[]): boolean {
 
 /** 那一块「过程」的标题：只报步数（状态词在对话末尾那行） */
 function processLabel(turn: { process: AiLogLine[], index: number }): string {
-  return turn.process.length ? `过程 · ${turn.process.length} 步` : '过程'
+  return turn.process.length
+    ? `过程 · ${turn.process.length} 步`
+    : '过程'
 }
 
 /** 对话末尾那行「还在跑」的状态：有活动轮才画（主语是程序名，智能体跟程序同一个名字） */
 const activeLabel = computed(() => {
   if (!props.running || liveIndex.value < 0)
     return ''
-  return props.thinking ? '正在思考…' : `${props.appName}正在努力探索中....`
+  return props.thinking
+    ? '正在思考…'
+    : `${props.appName}正在努力探索中....`
 })
 
 /**

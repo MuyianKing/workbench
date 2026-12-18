@@ -155,13 +155,23 @@ function metricsOf(service: EnvService, state: string): string {
 }
 
 const rows = computed<ServiceRow[]>(() => services.value.map((service) => {
-  const action = environment.envAction?.id === service.id ? environment.envAction.kind : null
+  const action = environment.envAction?.id === service.id
+    ? environment.envAction.kind
+    : null
   const state = action
-    ?? (['running', 'stopped', 'missing', 'conflict', 'unknown'].includes(service.state)
+    ?? ([
+      'running',
+      'stopped',
+      'missing',
+      'conflict',
+      'unknown',
+    ].includes(service.state)
       ? service.state
       : 'unknown')
   const status = statusOf(state)
-  const rowAction = action ? null : actionOf(state)
+  const rowAction = action
+    ? null
+    : actionOf(state)
   return {
     service,
     kind: service.id as EnvServiceId,

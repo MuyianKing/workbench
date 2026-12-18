@@ -113,14 +113,18 @@ async function submit(): Promise<void> {
     ? store.projects.find(project => project.id === form.projectId)
     : undefined
   const projectChanged = form.projectId !== (current?.projectId ?? '')
-  const projectName = projectChanged ? (selectedProject?.name ?? null) : undefined
+  const projectName = projectChanged
+    ? (selectedProject?.name ?? null)
+    : undefined
 
   const payload = {
     date: form.date || dayKey(Date.now()),
     projectId: form.projectId || undefined,
     content: form.content.trim(),
     status: form.status,
-    ...(selectedProject ? { projectName: selectedProject.name } : {}),
+    ...(selectedProject
+      ? { projectName: selectedProject.name }
+      : {}),
   }
 
   saving.value = true
@@ -130,7 +134,9 @@ async function submit(): Promise<void> {
           date: payload.date,
           // 清空下拉 = 解除关联：显式传 null，主进程才知道要把这个字段摘掉
           projectId: form.projectId || null,
-          ...(projectChanged ? { projectName } : {}),
+          ...(projectChanged
+            ? { projectName }
+            : {}),
           content: payload.content,
           status: payload.status,
         })

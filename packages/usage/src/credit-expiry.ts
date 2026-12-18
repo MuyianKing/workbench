@@ -51,8 +51,13 @@ export function creditExpiry(
   now: number,
   options: { enterprise?: boolean } = {},
 ): CreditExpiry {
-  if (item.noExpiry)
-    return { tier: 'plain', hint: options.enterprise ? '周期重置' : '无期限', days: null }
+  if (item.noExpiry) {
+    return {
+      tier: 'plain',
+      hint: options.enterprise ? '周期重置' : '无期限',
+      days: null,
+    }
+  }
 
   if (item.expiresAt === null)
     return { tier: 'unknown', hint: '到期未知', days: null }
@@ -158,7 +163,11 @@ export function soonExpiryTotals<T extends SoonExpiryTotalsInput>(
     remain += item.remain
     size += item.size
   }
-  return { remain, size, used: Math.max(0, size - remain) }
+  return {
+    remain,
+    size,
+    used: Math.max(0, size - remain),
+  }
 }
 
 /** 包上的 Unix 秒 → UTC+8 日期键（`YYYY-MM-DD`），弹层里那列日期用它 */

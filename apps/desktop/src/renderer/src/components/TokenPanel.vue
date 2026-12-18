@@ -51,7 +51,9 @@ const rangePreset = ref<TokenRangePreset>('last30')
 const fromKey = ref('')
 const toKey = ref('')
 
-const days = computed(() => (result.value ? flattenSources(result.value.data) : {}))
+const days = computed(() => (result.value
+  ? flattenSources(result.value.data)
+  : {}))
 const todayKey = computed(() => dayKey(nowTick.value))
 /** 实读失败的工具及原因(有失败时底部状态点转红,但不影响其余来源展示) */
 const sourceErrorText = computed(() =>
@@ -88,7 +90,9 @@ const deviceText = computed(() => {
   if (!status?.enabled)
     return ''
   const others = status.devices.map(item => item.name).join('、')
-  return others ? `${status.deviceName}、${others}` : status.deviceName
+  return others
+    ? `${status.deviceName}、${others}`
+    : status.deviceName
 })
 
 /** 标题行右侧那行字:实读失败优先,其次是同步失败,再次才是更新时间 */
@@ -97,7 +101,9 @@ const statusText = computed(() => {
     return '部分来源不可用'
   if (sync.value?.enabled && syncError.value)
     return '同步失败'
-  return updatedAt.value ? `更新于 ${formatRelative(updatedAt.value, nowTick.value)}` : ''
+  return updatedAt.value
+    ? `更新于 ${formatRelative(updatedAt.value, nowTick.value)}`
+    : ''
 })
 
 /** 悬停提示:实读与同步的具体原因、同步到哪个仓库、还有哪些设备合进来了 */
@@ -249,7 +255,9 @@ const shareRangeLabel = computed(() =>
 )
 
 function selectBucket(index: number): void {
-  selectedBucketIndex.value = selectedBucketIndex.value === index ? null : index
+  selectedBucketIndex.value = selectedBucketIndex.value === index
+    ? null
+    : index
 }
 </script>
 

@@ -39,18 +39,33 @@ const ungroupedCount = computed(() => store.projects.filter(p => !p.groupId).len
 
 const chips = computed(() => {
   const list: Array<{ key: string, label: string, count: number, sortable: boolean }> = [
-    { key: 'all', label: '全部', count: store.projects.length, sortable: false },
+    {
+      key: 'all',
+      label: '全部',
+      count: store.projects.length,
+      sortable: false,
+    },
   ]
 
   // 没有项目在跑就不占一个位置；但正停在这个筛选上时得把标签留住，
   // 否则筛选还在生效、列表却是空的，界面上找不到「是谁在筛」
   if (store.runningCount > 0 || store.groupFilter === 'running') {
-    list.push({ key: 'running', label: '运行中', count: store.runningCount, sortable: false })
+    list.push({
+      key: 'running',
+      label: '运行中',
+      count: store.runningCount,
+      sortable: false,
+    })
   }
 
   // 没有未归类的项目就不占一个位置
   if (ungroupedCount.value > 0) {
-    list.push({ key: UNGROUPED, label: '未分组', count: ungroupedCount.value, sortable: false })
+    list.push({
+      key: UNGROUPED,
+      label: '未分组',
+      count: ungroupedCount.value,
+      sortable: false,
+    })
   }
 
   for (const g of store.sortedGroups) {
@@ -128,7 +143,9 @@ function onDrop(key: string, event: DragEvent): void {
   if (!id)
     return
 
-  store.assignGroup(id, key === UNGROUPED ? undefined : key)
+  store.assignGroup(id, key === UNGROUPED
+    ? undefined
+    : key)
 }
 
 function pickSort(key: string): void {

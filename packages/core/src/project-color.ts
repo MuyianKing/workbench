@@ -14,7 +14,13 @@
  */
 
 /** 预设色，顺序即「自动分配」的优先次序 —— 就是 Element Plus 的五个主题色 */
-export const PROJECT_COLOR_PRESETS = ['primary', 'success', 'warning', 'danger', 'info'] as const
+export const PROJECT_COLOR_PRESETS = [
+  'primary',
+  'success',
+  'warning',
+  'danger',
+  'info',
+] as const
 
 export type ProjectColorPreset = (typeof PROJECT_COLOR_PRESETS)[number]
 
@@ -59,7 +65,9 @@ export function sanitizeHexColor(value: unknown): string | null {
   if (!matched)
     return null
   const digits = matched[1].toLowerCase()
-  const full = digits.length === 3 ? [...digits].map(d => d + d).join('') : digits
+  const full = digits.length === 3
+    ? [...digits].map(d => d + d).join('')
+    : digits
   return `#${full}`
 }
 
@@ -81,7 +89,9 @@ export function sanitizeProjectColor(value: unknown): ProjectColor | undefined {
 
 /** 标识色对应的 CSS 值：预设取主题变量，自定义色直接就是它自己 */
 export function projectColorVar(color: ProjectColor): string {
-  return isProjectColorPreset(color) ? `var(--el-color-${color})` : color
+  return isProjectColorPreset(color)
+    ? `var(--el-color-${color})`
+    : color
 }
 
 /**

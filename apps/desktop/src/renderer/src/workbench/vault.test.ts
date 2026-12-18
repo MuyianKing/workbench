@@ -83,7 +83,9 @@ function bridge(): void {
               refuseNextPush -= 1
               const hook = beforeRefusal
               beforeRefusal = null
-              return (hook ? hook() : Promise.resolve()).then(() => ({
+              return (hook
+                ? hook()
+                : Promise.resolve()).then(() => ({
                 pushed: false,
                 remote,
               }))
@@ -107,7 +109,13 @@ async function freshModule(): Promise<typeof import('./vault')> {
 
 /** 一条记录：名字必填，其余三项按需给 —— 夹具之间不该互相漏字段 */
 function entry(name: string, extra: Partial<VaultEntry> = {}): VaultEntry {
-  return { name, password: '', notes: '', group: '', ...extra }
+  return {
+    name,
+    password: '',
+    notes: '',
+    group: '',
+    ...extra,
+  }
 }
 
 beforeAll(bridge)
@@ -270,7 +278,10 @@ describe('条目', () => {
   it('磁盘上那份里没有明文（标题、密码都在密文里）', async () => {
     const vault = await freshModule()
     await vault.createKey(false)
-    await vault.save({ id: 'e1', entry: entry('内网 OA', { password: 'hunter2', group: '公司' }) })
+    await vault.save({
+      id: 'e1',
+      entry: entry('内网 OA', { password: 'hunter2', group: '公司' }),
+    })
 
     const text = JSON.stringify(local['dev-a'])
     for (const secret of ['内网 OA', 'hunter2', '公司']) expect(text).not.toContain(secret)
@@ -280,11 +291,20 @@ describe('条目', () => {
     const vault = await freshModule()
     await vault.createKey(false)
 
-    await vault.save({ id: 'a', entry: entry('A') })
-    await vault.save({ id: 'b', entry: entry('B') })
+    await vault.save({
+      id: 'a',
+      entry: entry('A'),
+    })
+    await vault.save({
+      id: 'b',
+      entry: entry('B'),
+    })
 
     const before = parseVaultFile(local['dev-a'])!.file.items.find(item => item.id === 'b')!
-    await vault.save({ id: 'a', entry: entry('A 改过') })
+    await vault.save({
+      id: 'a',
+      entry: entry('A 改过'),
+    })
     const after = parseVaultFile(local['dev-a'])!.file.items.find(item => item.id === 'b')!
 
     expect(after.ct).toBe(before.ct)
@@ -294,7 +314,10 @@ describe('条目', () => {
   it('删一条留墓碑：清单里没有了，文件里那个空壳还在（别的机器靠它别复活）', async () => {
     const vault = await freshModule()
     await vault.createKey(false)
-    await vault.save({ id: 'e1', entry: entry('X') })
+    await vault.save({
+      id: 'e1',
+      entry: entry('X'),
+    })
 
     await vault.remove('e1')
     expect((await vault.load()).data!.records).toHaveLength(0)
@@ -310,7 +333,10 @@ describe('条目', () => {
 async function machineWithOneEntry(id: string, name: string): Promise<typeof import('./vault')> {
   const vault = await freshModule()
   await vault.createKey(false)
-  await vault.save({ id, entry: entry(name) })
+  await vault.save({
+    id,
+    entry: entry(name),
+  })
   return vault
 }
 
@@ -351,7 +377,10 @@ describe('同步', () => {
     expect(first.data!.records.map(record => record.name)).toEqual(['A 的条目'])
 
     // B 再加一条推上去
-    await b.save({ id: 'e2', entry: entry('B 的条目') })
+    await b.save({
+      id: 'e2',
+      entry: entry('B 的条目'),
+    })
     expect((await b.sync(repo)).ok).toBe(true)
 
     // A 再同步一次：两条都在（谁先推都一样，合并规则里没有「以我为准」）
@@ -373,7 +402,15 @@ describe('同步', () => {
       const sealed = await seal(first.key, entry(name))
       remote = {
         ...first,
-        items: [...parseVaultFile(remote)!.file.items, { id, updatedAt: Date.now() + offset, by: 'dev-z', ...sealed }],
+        items: [
+          ...parseVaultFile(remote)!.file.items,
+          {
+            id,
+            updatedAt: Date.now() + offset,
+            by: 'dev-z',
+            ...sealed,
+          },
+        ],
       }
     }
 
@@ -412,7 +449,14 @@ describe('同步', () => {
     remote = {
       version: 1,
       key: publicKeyOf(otherKey),
-      items: [{ id: 'x1', updatedAt: 1, by: 'dev-z', ...sealed }],
+      items: [
+        {
+          id: 'x1',
+          updatedAt: 1,
+          by: 'dev-z',
+          ...sealed,
+        },
+      ],
     }
 
     const result = await a.sync(repo)
@@ -439,7 +483,10 @@ describe('换密钥', () => {
   it('换密钥不丢条目：旧密钥能读出来的解开后用新密钥封回去', async () => {
     const vault = await freshModule()
     await vault.createKey(false)
-    await vault.save({ id: 'e1', entry: entry('留下来的', { password: 'p', notes: 'n', group: 'g' }) })
+    await vault.save({
+      id: 'e1',
+      entry: entry('留下来的', { password: 'p', notes: 'n', group: 'g' }),
+    })
 
     const before = keys['dev-a']
     expect((await vault.createKey(true)).ok).toBe(true)
@@ -448,7 +495,12 @@ describe('换密钥', () => {
     const loaded = await vault.load()
     expect(loaded.ok).toBe(true)
     expect(loaded.data!.records).toHaveLength(1)
-    expect(loaded.data!.records[0]).toMatchObject({ name: '留下来的', password: 'p', notes: 'n', group: 'g' })
+    expect(loaded.data!.records[0]).toMatchObject({
+      name: '留下来的',
+      password: 'p',
+      notes: 'n',
+      group: 'g',
+    })
     expect(loaded.data!.unreadable).toBe(0)
   })
 
@@ -467,7 +519,14 @@ describe('换密钥', () => {
     local['dev-a'] = {
       version: 1,
       key: publicKeyOf(otherKey),
-      items: [{ id: 'orphan', updatedAt: 1, by: 'dev-z', ...sealed }],
+      items: [
+        {
+          id: 'orphan',
+          updatedAt: 1,
+          by: 'dev-z',
+          ...sealed,
+        },
+      ],
     }
 
     await vault.createKey(true)
@@ -489,7 +548,10 @@ describe('换密钥', () => {
     machine = 'dev-b'
     const b = await freshModule()
     await b.createKey(false)
-    await b.save({ id: 'own', entry: entry('B 自己的') })
+    await b.save({
+      id: 'own',
+      entry: entry('B 自己的'),
+    })
 
     expect((await b.importKey(keyText)).ok).toBe(true)
     const items = parseVaultFile(local['dev-b'])!.file.items
@@ -515,12 +577,17 @@ describe('换密钥', () => {
     machine = 'dev-b'
     const b = await freshModule()
     await b.createKey(false)
-    await b.save({ id: 'own', entry: entry('B 自己的') })
+    await b.save({
+      id: 'own',
+      entry: entry('B 自己的'),
+    })
     b.lock()
 
     expect((await b.importKey(keyText)).ok).toBe(true)
     const items = parseVaultFile(local['dev-b'])!.file.items
-    expect(items.map(item => [item.id, item.deleted === true])).toEqual([['own', true]])
+    expect(items.map(item => [item.id, item.deleted === true])).toEqual([
+      ['own', true],
+    ])
 
     const synced = await b.sync('git@example.com:me/sync.git')
     expect(synced.ok).toBe(true)
@@ -540,9 +607,24 @@ describe('换密钥', () => {
       version: 1,
       key: publicKeyOf(key),
       items: [
-        { id: 'e1', updatedAt: 1, by: 'dev-a', ...(await seal(publicKeyOf(key), entry('拉下来的'))) },
-        { id: 'old', updatedAt: 5, by: 'dev-z', deleted: true },
-        { id: 'orphan', updatedAt: 2, by: 'dev-z', ...(await seal(publicKeyOf(otherKey), entry('解不开的'))) },
+        {
+          id: 'e1',
+          updatedAt: 1,
+          by: 'dev-a',
+          ...(await seal(publicKeyOf(key), entry('拉下来的'))),
+        },
+        {
+          id: 'old',
+          updatedAt: 5,
+          by: 'dev-z',
+          deleted: true,
+        },
+        {
+          id: 'orphan',
+          updatedAt: 2,
+          by: 'dev-z',
+          ...(await seal(publicKeyOf(otherKey), entry('解不开的'))),
+        },
       ],
     }
 
@@ -568,7 +650,10 @@ describe('换密钥', () => {
   it('换密钥不动已有墓碑的时间戳：别的机器「删除之后又改过」的判定不被搅乱', async () => {
     const vault = await freshModule()
     await vault.createKey(false)
-    await vault.save({ id: 'gone', entry: entry('早就删掉的') })
+    await vault.save({
+      id: 'gone',
+      entry: entry('早就删掉的'),
+    })
     await vault.remove('gone')
     const before = parseVaultFile(local['dev-a'])!.file.items.find(item => item.id === 'gone')!
 

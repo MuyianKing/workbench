@@ -65,8 +65,12 @@ export async function claimDevice(repo: string, newId: string, old: SyncDeviceIn
   let configRaw: unknown[] = []
   try {
     const files = await invoke<{ usage?: unknown[], config?: unknown[] }>('token_sync_shards', { repo })
-    usageRaw = Array.isArray(files?.usage) ? files.usage : []
-    configRaw = Array.isArray(files?.config) ? files.config : []
+    usageRaw = Array.isArray(files?.usage)
+      ? files.usage
+      : []
+    configRaw = Array.isArray(files?.config)
+      ? files.config
+      : []
   }
   catch (error) {
     errors.push(`读取用量 / 配置分片失败：${errorText(error, '')}`)
@@ -103,7 +107,9 @@ export async function claimDevice(repo: string, newId: string, old: SyncDeviceIn
   // ---- 工作日志：把旧设备的分片合并进本机 ----
   try {
     const raw = await invoke<unknown[]>('work_log_sync_pull', { repo, device: newId })
-    const shards = (Array.isArray(raw) ? raw : [])
+    const shards = (Array.isArray(raw)
+      ? raw
+      : [])
       .map(item => sanitizeWorkLogShard(item))
       .filter((item): item is NonNullable<typeof item> => item !== null && item.device === old.id)
     if (shards.length) {
@@ -120,7 +126,9 @@ export async function claimDevice(repo: string, newId: string, old: SyncDeviceIn
   // ---- ETF 缓存：files 是裸缓存（Rust 已跳过 own），全并进本机；公网行情，无害 ----
   try {
     const pulled = await invoke<{ files?: unknown[] }>('etf_sync_pull', { repo, device: newId })
-    const files = Array.isArray(pulled?.files) ? pulled.files : []
+    const files = Array.isArray(pulled?.files)
+      ? pulled.files
+      : []
     if (files.length) {
       const local = sanitizeEtfCache(await invoke<unknown>('etf_load'))
       let changed = false
@@ -140,13 +148,17 @@ export async function claimDevice(repo: string, newId: string, old: SyncDeviceIn
   // ---- 活跃度：并进本机 workbench-data.json 的 activity 字段 ----
   try {
     const raw = await invoke<unknown[]>('activity_sync_shards', { repo, device: newId })
-    const shard = (Array.isArray(raw) ? raw : [])
+    const shard = (Array.isArray(raw)
+      ? raw
+      : [])
       .map(item => sanitizeActivityShard(item))
       .find((item): item is ActivityShard => item !== null && item.device === old.id)
     if (shard) {
       const data = await invoke<Record<string, unknown>>('data_load')
       const merged = mergeActivityBreakdowns([(data?.activity as Record<string, Record<string, number>>) ?? {}, shard.activity])
-      await invoke('data_save', { value: { ...data, activity: merged } })
+      await invoke('data_save', {
+        value: { ...data, activity: merged },
+      })
       restored.push('活跃度')
     }
   }
@@ -193,10 +205,16 @@ export async function claimDevice(repo: string, newId: string, old: SyncDeviceIn
 
 /** 本机 work-log.json 的原始 JSON → 合并用的本机文件形状（节点已由域包收敛，这里只取数组） */
 function sanitizeLocalWorkLog(raw: unknown): { version: number, entries: WorkLogFile['entries'], tombstones: WorkLogFile['tombstones'] } {
-  const input = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {}
+  const input = raw && typeof raw === 'object'
+    ? raw as Record<string, unknown>
+    : {}
   return {
     version: 1,
-    entries: Array.isArray(input.entries) ? input.entries as WorkLogFile['entries'] : [],
-    tombstones: Array.isArray(input.tombstones) ? input.tombstones as WorkLogFile['tombstones'] : [],
+    entries: Array.isArray(input.entries)
+      ? input.entries as WorkLogFile['entries']
+      : [],
+    tombstones: Array.isArray(input.tombstones)
+      ? input.tombstones as WorkLogFile['tombstones']
+      : [],
   }
 }

@@ -77,7 +77,9 @@ const visibleColumns = computed<HomeColumn[]>(() =>
 /** 每栏占多宽：有像素宽度的按像素，自适应的与其余自适应栏平分剩下的宽度 */
 const columnsStyle = computed(() => ({
   gridTemplateColumns: visibleColumns.value
-    .map(column => (column.width === null ? 'minmax(0, 1fr)' : `${column.width}px`))
+    .map(column => (column.width === null
+      ? 'minmax(0, 1fr)'
+      : `${column.width}px`))
     .join(' '),
 }))
 
@@ -230,29 +232,59 @@ function targetAt(x: number, y: number): RowTarget | null {
 
   const dragged = drag.value?.id
   // 按 data-row 认行（行的类名是 .board-row，那是它自己的样式；这里要的是「哪一行」这个身份）
-  const rows = [...columnEl.querySelectorAll<HTMLElement>('[data-row]')]
+  const rows = [
+    ...columnEl.querySelectorAll<HTMLElement>('[data-row]'),
+  ]
 
   // 这一栏一行都没画（卡片被关光了）：落点就是往这一栏末尾加一行
-  if (!rows.length)
-    return { column: columnId, rowIndex: column.rows.length, newRow: true, index: 0 }
+  if (!rows.length) {
+    return {
+      column: columnId,
+      rowIndex: column.rows.length,
+      newRow: true,
+      index: 0,
+    }
+  }
 
   for (const rowEl of rows) {
     const rect = rowEl.getBoundingClientRect()
     const rowIndex = Number(rowEl.dataset.rowIndex)
 
     // 落在这一行上面（含行与行之间那条缝）：在它前面另起一行
-    if (y < rect.top)
-      return { column: columnId, rowIndex, newRow: true, index: 0 }
+    if (y < rect.top) {
+      return {
+        column: columnId,
+        rowIndex,
+        newRow: true,
+        index: 0,
+      }
+    }
     if (y > rect.bottom)
       continue
 
     const edge = Math.min(rect.height * EDGE_RATIO, EDGE_MAX_PX)
-    if (y < rect.top + edge)
-      return { column: columnId, rowIndex, newRow: true, index: 0 }
-    if (y > rect.bottom - edge) {
-      return { column: columnId, rowIndex: rowIndex + 1, newRow: true, index: 0 }
+    if (y < rect.top + edge) {
+      return {
+        column: columnId,
+        rowIndex,
+        newRow: true,
+        index: 0,
+      }
     }
-    return { column: columnId, rowIndex, newRow: false, index: indexInRow(rowEl, x, dragged) }
+    if (y > rect.bottom - edge) {
+      return {
+        column: columnId,
+        rowIndex: rowIndex + 1,
+        newRow: true,
+        index: 0,
+      }
+    }
+    return {
+      column: columnId,
+      rowIndex,
+      newRow: false,
+      index: indexInRow(rowEl, x, dragged),
+    }
   }
 
   // 落在所有行下面（这一栏还没占满高度）：并到最后一行的末尾，与老版拖到栏底一样
@@ -271,18 +303,26 @@ function targetAt(x: number, y: number): RowTarget | null {
  * 否则指针停在分界线上时会出现「空隙推走卡片 → 落点回退」的抖动。
  */
 function indexInRow(container: HTMLElement, x: number, dragged: HomeCardId | undefined): number {
-  const rowCards = [...container.querySelectorAll<HTMLElement>('[data-card-id]')].filter(
+  const rowCards = [
+    ...container.querySelectorAll<HTMLElement>('[data-card-id]'),
+  ].filter(
     el => el.dataset.cardId !== dragged,
   )
 
   const gap = container.querySelector<HTMLElement>('.row__gap')
-  const gapIndex = gap ? Number(gap.dataset.gapIndex) : -1
+  const gapIndex = gap
+    ? Number(gap.dataset.gapIndex)
+    : -1
   // 空隙宽度 + 它与相邻卡片之间的间距，都要从卡片位置上减掉（间距与 .row 的 gap 同源）
-  const shift = gap ? gap.getBoundingClientRect().width + settings.cardGap : 0
+  const shift = gap
+    ? gap.getBoundingClientRect().width + settings.cardGap
+    : 0
 
   for (let i = 0; i < rowCards.length; i += 1) {
     const rect = rowCards[i].getBoundingClientRect()
-    const left = shift && i >= gapIndex ? rect.left - shift : rect.left
+    const left = shift && i >= gapIndex
+      ? rect.left - shift
+      : rect.left
     if (x < left + rect.width / 2)
       return i
   }
@@ -377,8 +417,12 @@ function gapRenderIndex(index: number, ids: HomeCardId[]): number | null {
     return null
 
   // 落点序号是按「不含被拖卡片」的列表算的，映射回渲染序时要把它自己那一格让开
-  const own = dragged ? ids.indexOf(dragged) : -1
-  return target.index + (own !== -1 && target.index >= own ? 1 : 0)
+  const own = dragged
+    ? ids.indexOf(dragged)
+    : -1
+  return target.index + (own !== -1 && target.index >= own
+    ? 1
+    : 0)
 }
 
 // ---------- 栏宽拖动 ----------

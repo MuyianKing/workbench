@@ -39,7 +39,11 @@ describe('codeBuddy 日志用量解析', () => {
     const state = createCodeBuddyParseState()
     const days: TokenDays = {}
     collectCodeBuddyLogText(
-      [modelLine('cafebabe1234', 'hy4-preview'), requestLine('cafebabe1234', 'feedface1234'), usageLine('feedface1234', FULL_USAGE)].join('\n'),
+      [
+        modelLine('cafebabe1234', 'hy4-preview'),
+        requestLine('cafebabe1234', 'feedface1234'),
+        usageLine('feedface1234', FULL_USAGE),
+      ].join('\n'),
       state,
       days,
     )
@@ -113,7 +117,10 @@ describe('codeBuddy 日志用量解析', () => {
   it('状态跨文件复用:映射在前一个文件、usage 在轮转后的文件里也能关联', () => {
     const state = createCodeBuddyParseState()
     const days: TokenDays = {}
-    collectCodeBuddyLogText([modelLine('cafebabe1234', 'hy4-preview'), requestLine('cafebabe1234', 'feedface1234')].join('\n'), state, days)
+    collectCodeBuddyLogText([
+      modelLine('cafebabe1234', 'hy4-preview'),
+      requestLine('cafebabe1234', 'feedface1234'),
+    ].join('\n'), state, days)
     expect(Object.keys(days)).toHaveLength(0)
     collectCodeBuddyLogText(usageLine('feedface1234', FULL_USAGE), state, days)
     expect(days['2026-09-10']['hy4-preview'].requests).toBe(1)
@@ -143,7 +150,11 @@ describe('codeBuddy 日志用量解析', () => {
     const state = createCodeBuddyParseState()
     const days: TokenDays = {}
     collectCodeBuddyLogText(
-      [modelLine('cafebabe1234', 'hy4-preview'), requestLine('cafebabe1234', 'feedface1234'), usageLine('feedface1234', { inputTokens: 0, outputTokens: 0 })].join(
+      [
+        modelLine('cafebabe1234', 'hy4-preview'),
+        requestLine('cafebabe1234', 'feedface1234'),
+        usageLine('feedface1234', { inputTokens: 0, outputTokens: 0 }),
+      ].join(
         '\n',
       ),
       state,

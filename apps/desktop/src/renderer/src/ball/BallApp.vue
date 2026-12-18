@@ -130,14 +130,18 @@ let openedAt = 0
  */
 let requested: BallPresent | null = null
 
-const mode = computed<BallPresent>(() => card.value ? 'card' : open.value ? 'open' : 'tucked')
+const mode = computed<BallPresent>(() => card.value
+  ? 'card'
+  : open.value ? 'open' : 'tucked')
 /** 当前页签的排行（只列该方向真跑了的程序） */
 const rankRows = computed(() => topByDirection(rankRates.value, rankTab.value))
 /** 空列表怎么说：还在攒基准是「采样中」，有采集但是这一页没人动是「暂无流量」 */
 const emptyText = computed(() => {
   if (usageState.value === 'starting' && !rankRates.value.length)
     return '采样中…'
-  return rankTab.value === 'down' ? '暂无下行流量' : '暂无上行流量'
+  return rankTab.value === 'down'
+    ? '暂无下行流量'
+    : '暂无上行流量'
 })
 const downParts = computed(() => formatSpeed(rate.value.down))
 const upParts = computed(() => formatSpeed(rate.value.up))
@@ -232,7 +236,9 @@ async function applyPresent(next: BallPresent): Promise<void> {
   anchor.value = result.data.anchor
   // 推完以**实际状态**为准：Rust 可能没照办（浮着的球不收，见 onLeave）、也可能自己改过
   // （松手落到边上会自动收起，见 ball.rs 的 settle_drop）—— 记错了下一次进出就被判重吞掉
-  requested = result.data.card ? 'card' : result.data.open ? 'open' : 'tucked'
+  requested = result.data.card
+    ? 'card'
+    : result.data.open ? 'open' : 'tucked'
   if (result.data.open)
     openedAt = Date.now()
   // 缩窗回包落定：卡片真的关了，面板复位，下次 hover 重新淡入
@@ -323,7 +329,9 @@ async function onPointerDown(event: PointerEvent): Promise<void> {
     card.value = result.data.card
     side.value = result.data.side
     anchor.value = result.data.anchor
-    requested = result.data.card ? 'card' : result.data.open ? 'open' : 'tucked'
+    requested = result.data.card
+      ? 'card'
+      : result.data.open ? 'open' : 'tucked'
     if (result.data.open)
       openedAt = Date.now()
   }
@@ -351,7 +359,9 @@ async function syncContext(): Promise<void> {
     open.value = result.data.open
     card.value = result.data.card
     anchor.value = result.data.anchor
-    requested = result.data.card ? 'card' : result.data.open ? 'open' : 'tucked'
+    requested = result.data.card
+      ? 'card'
+      : result.data.open ? 'open' : 'tucked'
   }
   // 取不到也放行：宁可先画成收起态，也别让窗口一直空着（取不到就已经有别的问题了）
   ready.value = true

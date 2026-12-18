@@ -40,5 +40,11 @@ export function usePlotHover(count: () => number) {
     hoverIndex.value = null
   }
 
-  return { hoverIndex, pointerX, containerWidth, onPlotMove, onPlotLeave }
+  return {
+    hoverIndex,
+    pointerX,
+    containerWidth,
+    onPlotMove,
+    onPlotLeave,
+  }
 }

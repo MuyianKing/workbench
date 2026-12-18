@@ -79,7 +79,9 @@ function maxOutputOf(model: GatewayModelInfo): string {
 function effortsOf(model: GatewayModelInfo): string {
   if (model.efforts.length) {
     const list = model.efforts.join(' / ')
-    return model.defaultEffort ? `${list} · 默认 ${model.defaultEffort}` : list
+    return model.defaultEffort
+      ? `${list} · 默认 ${model.defaultEffort}`
+      : list
   }
   if (model.defaultEffort)
     return `默认 ${model.defaultEffort}`
@@ -88,12 +90,16 @@ function effortsOf(model: GatewayModelInfo): string {
   // 拉过目录（有名字）却什么都不说 = 不支持；没拉过的窄条目才去推断
   if (model.name)
     return '不支持'
-  return inferModelMeta(model.id).reasoning ? '支持' : '未知'
+  return inferModelMeta(model.id).reasoning
+    ? '支持'
+    : '未知'
 }
 
 /** 价目统一一位小数：4 与 0.8 摆在一列时，位数一致才像一张价目表 */
 function money(value: number | null): string {
-  return value === null ? '—' : `¥${value.toFixed(1)}`
+  return value === null
+    ? '—'
+    : `¥${value.toFixed(1)}`
 }
 
 function priceOf(model: GatewayModelInfo): string {

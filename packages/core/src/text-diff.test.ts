@@ -3,7 +3,9 @@ import { buildDiffRows } from './text-diff'
 
 /** 一侧的纯文本：把段拼回去（不变式 —— 无论如何拼接都得还原这一行） */
 function sideText(side: { segments: { text: string }[] } | null): string {
-  return side ? side.segments.map(segment => segment.text).join('') : ''
+  return side
+    ? side.segments.map(segment => segment.text).join('')
+    : ''
 }
 
 describe('buildDiffRows', () => {
@@ -64,7 +66,18 @@ describe('buildDiffRows', () => {
 
   it('空文本与全新增', () => {
     expect(buildDiffRows('', 'a\nb\n').map(row => row.type)).toEqual(['add', 'add'])
-    expect(buildDiffRows('a\n', '')).toEqual([{ type: 'del', left: { no: 1, segments: [{ text: 'a', changed: false }] }, right: null }])
+    expect(buildDiffRows('a\n', '')).toEqual([
+      {
+        type: 'del',
+        left: {
+          no: 1,
+          segments: [
+            { text: 'a', changed: false },
+          ],
+        },
+        right: null,
+      },
+    ])
     expect(buildDiffRows('', '')).toEqual([])
   })
 

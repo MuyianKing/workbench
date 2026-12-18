@@ -12,7 +12,9 @@ import { useProjectsStore } from '@/stores/projects'
 const store = useProjectsStore()
 
 const project = computed(() => store.drawerProject)
-const pathValid = computed(() => (project.value ? store.isPathValid(project.value.id) : true))
+const pathValid = computed(() => (project.value
+  ? store.isPathValid(project.value.id)
+  : true))
 
 /** 输出目录的完整路径，只用于显示与悬停提示（配置里存的可能是相对写法） */
 const resolvedOutputDir = computed(() => {

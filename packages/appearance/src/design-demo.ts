@@ -323,7 +323,12 @@ const CATEGORY_COPY: Record<string, Partial<DemoCopy>> = {
 /** 这套设计该讲什么故事：分类命中就用它的，否则通用那套 */
 export function demoCopy(style: DesignStyle): DemoCopy {
   const patch = CATEGORY_COPY[style.category]
-  return patch ? { ...DEFAULT_COPY, ...patch } : { ...DEFAULT_COPY }
+  return patch
+    ? {
+        ...DEFAULT_COPY,
+        ...patch,
+      }
+    : { ...DEFAULT_COPY }
 }
 
 // ---------------------------------------------------------------- 颜色角色
@@ -354,7 +359,12 @@ const ROLE_RULES: Record<keyof Omit<DemoPalette, 'canvas' | 'accent'>, RoleRule>
     labels: [/弱化/, /次级|次要|正文|说明字/],
   },
   hairline: {
-    keys: [/hairline/i, /divider/i, /(^|-)border(-|$)/i, /(^|-)rule(-|$)/i],
+    keys: [
+      /hairline/i,
+      /divider/i,
+      /(^|-)border(-|$)/i,
+      /(^|-)rule(-|$)/i,
+    ],
     labels: [/描边|边框/, /分隔线|分割线/],
   },
   surface: {
@@ -413,7 +423,9 @@ function colorCandidates(style: DesignStyle, rule: RoleRule): string[] {
       }
     }
   }
-  return [...new Set(out)]
+  return [
+    ...new Set(out),
+  ]
 }
 
 /**
@@ -440,7 +452,9 @@ function pickReadable(
 
 /** 页面底色直接用数据里那个字段；画布色认不出时退回主色 */
 function canvasOf(style: DesignStyle): string {
-  return isColorValue(style.canvas) ? style.canvas : style.accent
+  return isColorValue(style.canvas)
+    ? style.canvas
+    : style.accent
 }
 
 /**
@@ -450,7 +464,9 @@ function canvasOf(style: DesignStyle): string {
  */
 export function demoPalette(style: DesignStyle): DemoPalette {
   const canvas = canvasOf(style)
-  const accent = isColorValue(style.accent) ? style.accent : canvas
+  const accent = isColorValue(style.accent)
+    ? style.accent
+    : canvas
   const ink = pickReadable(style, ROLE_RULES.ink, canvas, 0.2, inkOn(canvas))
   const dark = style.theme === 'dark'
   // 次文字本来就比主文字淡，能认出来的门槛放低一档
@@ -458,7 +474,15 @@ export function demoPalette(style: DesignStyle): DemoPalette {
   const hairline = pickColor(style, ROLE_RULES.hairline) ?? mixHex(ink, canvas, 0.85)
   const surface = pickColor(style, ROLE_RULES.surface) ?? mixHex(canvas, ink, dark ? 0.1 : 0.05)
   const onAccent = pickReadable(style, ROLE_RULES.onAccent, accent, 0.2, inkOn(accent))
-  return { canvas, surface, hairline, ink, muted, accent, onAccent }
+  return {
+    canvas,
+    surface,
+    hairline,
+    ink,
+    muted,
+    accent,
+    onAccent,
+  }
 }
 
 // ---------------------------------------------------------------- 字阶与组件
@@ -466,7 +490,9 @@ export function demoPalette(style: DesignStyle): DemoPalette {
 /** 字号认不出来的那条按 -1 排到后面 */
 function fontSizeOf(token: DesignTypeToken | undefined): number {
   const matched = /([\d.]+)/.exec(token?.fontSize ?? '')
-  return matched ? Number(matched[1]) : -1
+  return matched
+    ? Number(matched[1])
+    : -1
 }
 
 /**
@@ -526,7 +552,9 @@ function resolveVisible(style: DesignStyle, key: string | undefined): ComponentS
   if (!token)
     return null
   const resolved = componentStyle(token, style)
-  return resolved.background || resolved.border ? resolved : null
+  return resolved.background || resolved.border
+    ? resolved
+    : null
 }
 
 /** 组件键名 → 中文标签，标签命中用它兜（散文格式品牌的键名正则认不出来） */
@@ -570,7 +598,9 @@ export function clampFontSize(raw: string | undefined, max: number): string | un
   if (!matched)
     return value
   const size = Number(matched[1])
-  return size > max ? `${max}px` : `${Math.round(size)}px`
+  return size > max
+    ? `${max}px`
+    : `${Math.round(size)}px`
 }
 
 // ---------------------------------------------------------------- 尺寸
@@ -661,19 +691,31 @@ export function buildDesignDemo(style: DesignStyle): DesignDemo {
   const primary: DemoButton = primaryResolved
     ? {
         label: copy.primary,
-        style: { ...primaryResolved, padding: clampPadding(primaryResolved.padding), font: buttonFont(primaryResolved, small) },
+        style: {
+          ...primaryResolved,
+          padding: clampPadding(primaryResolved.padding),
+          font: buttonFont(primaryResolved, small),
+        },
       }
     : fallbackPrimary(copy, palette, metrics, small)
 
   const secondary: DemoButton = secondaryResolved
     ? {
         label: copy.secondary,
-        style: { ...secondaryResolved, padding: clampPadding(secondaryResolved.padding), font: buttonFont(secondaryResolved, small) },
+        style: {
+          ...secondaryResolved,
+          padding: clampPadding(secondaryResolved.padding),
+          font: buttonFont(secondaryResolved, small),
+        },
       }
     : fallbackSecondary(copy, palette, metrics, small)
 
   const input: ComponentStyle = inputResolved
-    ? { ...inputResolved, padding: clampPadding(inputResolved.padding), font: buttonFont(inputResolved, body) }
+    ? {
+        ...inputResolved,
+        padding: clampPadding(inputResolved.padding),
+        font: buttonFont(inputResolved, body),
+      }
     : {
         background: palette.surface,
         color: palette.muted,
@@ -683,7 +725,17 @@ export function buildDesignDemo(style: DesignStyle): DesignDemo {
         font: body,
       }
 
-  return { palette, copy, hero, body, small, primary, secondary, input, metrics }
+  return {
+    palette,
+    copy,
+    hero,
+    body,
+    small,
+    primary,
+    secondary,
+    input,
+    metrics,
+  }
 }
 
 // ---------------------------------------------------------------- 内联样式
@@ -738,11 +790,21 @@ export function buttonCss(
   if (spec.padding)
     out.padding = spec.padding
   out.borderRadius = spec.borderRadius ?? fallbackRadius
-  const height = spec.height ? /^([\d.]+)px$/.exec(spec.height) : null
-  out.height = `${height ? Math.min(heightMax, Number(height[1])) : heightMax}px`
+  const height = spec.height
+    ? /^([\d.]+)px$/.exec(spec.height)
+    : null
+  out.height = `${height
+    ? Math.min(heightMax, Number(height[1]))
+    : heightMax}px`
   Object.assign(out, typeCss(spec.font, fontMax))
   return out
 }
 
 /** 列表里那半张页面用的缩字号：卡片档的标题、副文案、按钮各一档 */
-export const CARD_TYPE = { brand: 12, title: 19, text: 12, button: 11, buttonHeight: 26 } as const
+export const CARD_TYPE = {
+  brand: 12,
+  title: 19,
+  text: 12,
+  button: 11,
+  buttonHeight: 26,
+} as const

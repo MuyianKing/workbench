@@ -71,7 +71,9 @@ export function weatherTextOf(code: number): string {
 /** 气温按整数控一位小数（18.7 → 19）：实况的第三位小数没有意义 */
 export function formatWeatherView(view: WeatherView): string {
   const temperature = `${Math.round(view.temperature)}°`
-  return view.text ? `${view.text} ${temperature}` : temperature
+  return view.text
+    ? `${view.text} ${temperature}`
+    : temperature
 }
 
 /**
@@ -103,7 +105,9 @@ function numericOf(value: unknown): number | null {
     return value
   if (typeof value === 'string' && value.trim() !== '') {
     const parsed = Number(value)
-    return Number.isFinite(parsed) ? parsed : null
+    return Number.isFinite(parsed)
+      ? parsed
+      : null
   }
   return null
 }
@@ -133,9 +137,13 @@ export function parseWeatherGeocoding(body: string): WeatherGeo | null {
   if (latitude === null || longitude === null)
     return null
 
-  const displayName = typeof record.display_name === 'string' ? record.display_name : ''
+  const displayName = typeof record.display_name === 'string'
+    ? record.display_name
+    : ''
   return {
-    name: typeof record.name === 'string' && record.name ? record.name : displayName.split(',')[0]?.trim() ?? '',
+    name: typeof record.name === 'string' && record.name
+      ? record.name
+      : displayName.split(',')[0]?.trim() ?? '',
     latitude,
     longitude,
   }
@@ -159,7 +167,9 @@ export function parseWeatherForecast(body: string): WeatherView | null {
 
   const code = numericOf(record.weather_code)
   return {
-    text: code === null ? '' : weatherTextOf(code),
+    text: code === null
+      ? ''
+      : weatherTextOf(code),
     temperature,
   }
 }

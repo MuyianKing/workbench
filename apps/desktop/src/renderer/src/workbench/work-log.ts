@@ -207,9 +207,14 @@ export async function importGitDrafts(
           const next: WorkLogEntry = {
             ...entry,
             content: appendGitContent(entry.content, content),
-            source: { kind: 'git', commits: mergeGitCommits(entry.source?.commits, commits) },
+            source: {
+              kind: 'git',
+              commits: mergeGitCommits(entry.source?.commits, commits),
+            },
             updatedAt: now,
-            ...(projectName ? { projectName } : {}),
+            ...(projectName
+              ? { projectName }
+              : {}),
           }
           file.entries[index] = next
           changed.push(copy(next))
@@ -262,13 +267,24 @@ export async function syncWorkLog(
 ): Promise<Result<WorkLogSyncOutcome>> {
   try {
     await ensureLoaded()
-    if (!repo.trim())
-      return ok({ enabled: false, changed: false, device: device.id, entries: copy(file.entries), devices: [{ id: device.id, name: device.name }] })
+    if (!repo.trim()) {
+      return ok({
+        enabled: false,
+        changed: false,
+        device: device.id,
+        entries: copy(file.entries),
+        devices: [
+          { id: device.id, name: device.name },
+        ],
+      })
+    }
 
     // 先拉最新：命令里先刷新克隆再读（本机那份由 Rust 跳过，避免把自己再合一遍）
     const raw = await invoke<unknown>('work_log_sync_pull', { repo, device: device.id })
     const shards: WorkLogShard[] = []
-    for (const item of Array.isArray(raw) ? raw : []) {
+    for (const item of Array.isArray(raw)
+      ? raw
+      : []) {
       const shard = sanitizeWorkLogShard(item)
       if (shard)
         shards.push(shard)
@@ -296,7 +312,13 @@ export async function syncWorkLog(
       })
     }
 
-    return ok({ enabled: true, changed, device: device.id, entries: copy(file.entries), devices })
+    return ok({
+      enabled: true,
+      changed,
+      device: device.id,
+      entries: copy(file.entries),
+      devices,
+    })
   }
   catch (error) {
     return fail(errorText(error, '同步工作日志失败'))

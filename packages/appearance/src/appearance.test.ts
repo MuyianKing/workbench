@@ -71,7 +71,14 @@ describe('theme.json 的整份收敛', () => {
         { id: 'col-1', width: 320 },
         { id: 'col-2', width: null },
       ],
-      cards: { quick: { column: 'col-2', order: 0, mode: 'fixed', height: 120 } },
+      cards: {
+        quick: {
+          column: 'col-2',
+          order: 0,
+          mode: 'fixed',
+          height: 120,
+        },
+      },
     }
     const theme = sanitizeTheme(legacy)
 

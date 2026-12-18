@@ -26,13 +26,17 @@ export async function useRegistry(name: string): Promise<Result<NrmStatus>> {
   }
   catch (error) {
     // Rust 的 Err(String) 是被 Tauri 直接 reject 的，所以失败值不一定是 Error
-    return fail(error instanceof Error ? error.message : '切换镜像源失败')
+    return fail(error instanceof Error
+      ? error.message
+      : '切换镜像源失败')
   }
   try {
     return ok(await status())
   }
   catch (error) {
-    return fail(error instanceof Error ? error.message : '切换后重新探测失败')
+    return fail(error instanceof Error
+      ? error.message
+      : '切换后重新探测失败')
   }
 }
 
@@ -50,7 +54,9 @@ export async function install(): Promise<Result<NrmStatus>> {
     next = await status()
   }
   catch (error) {
-    return fail(error instanceof Error ? error.message : '安装后探测失败')
+    return fail(error instanceof Error
+      ? error.message
+      : '安装后探测失败')
   }
   if (next.available)
     return ok(next)

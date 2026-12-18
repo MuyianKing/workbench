@@ -36,10 +36,30 @@ describe('parseModelRate', () => {
 
 describe('sortModels', () => {
   const models = [
-    entry('c', { rate: 'x0.52', context: 200_000, maxOutput: 16_000, name: '丙' }),
-    entry('a', { rate: '0.11x', context: 1_000_000, maxOutput: 64_000, name: '甲' }),
-    entry('unknown', { rate: '', context: 0, maxOutput: 0, name: '未知' }),
-    entry('b', { rate: 'x0.00', context: 300_000, maxOutput: 48_000, name: '乙' }),
+    entry('c', {
+      rate: 'x0.52',
+      context: 200_000,
+      maxOutput: 16_000,
+      name: '丙',
+    }),
+    entry('a', {
+      rate: '0.11x',
+      context: 1_000_000,
+      maxOutput: 64_000,
+      name: '甲',
+    }),
+    entry('unknown', {
+      rate: '',
+      context: 0,
+      maxOutput: 0,
+      name: '未知',
+    }),
+    entry('b', {
+      rate: 'x0.00',
+      context: 300_000,
+      maxOutput: 48_000,
+      name: '乙',
+    }),
   ]
 
   it('默认按倍率从低到高，未知沉底；不改原数组', () => {
@@ -67,20 +87,30 @@ describe('sortModels', () => {
   })
 
   it('同值退回 id 字典序，顺序稳定', () => {
-    const same = [entry('z', { rate: 'x0.29' }), entry('m', { rate: '0.29x' }), entry('a', { rate: 'x0.29' })]
+    const same = [
+      entry('z', { rate: 'x0.29' }),
+      entry('m', { rate: '0.29x' }),
+      entry('a', { rate: 'x0.29' }),
+    ]
     expect(sortModels(same, 'rate').map(item => item.id)).toEqual(['a', 'm', 'z'])
     expect(sortModels(same, 'rateDesc').map(item => item.id)).toEqual(['a', 'm', 'z'])
   })
 
   it('未知项之间也按 id 排，换升降序都不乱', () => {
-    const unknown = [entry('z'), entry('a'), entry('m')]
+    const unknown = [
+      entry('z'),
+      entry('a'),
+      entry('m'),
+    ]
     expect(sortModels(unknown, 'rate').map(item => item.id)).toEqual(['a', 'm', 'z'])
     expect(sortModels(unknown, 'rateDesc').map(item => item.id)).toEqual(['a', 'm', 'z'])
   })
 
   it('空目录与单条不报错', () => {
     expect(sortModels([], 'rate')).toEqual([])
-    expect(sortModels([entry('only')], 'rate').map(item => item.id)).toEqual(['only'])
+    expect(sortModels([
+      entry('only'),
+    ], 'rate').map(item => item.id)).toEqual(['only'])
   })
 
   it('选项表里默认档排第一，且没有重复值', () => {

@@ -47,7 +47,9 @@ const hasOptions = computed(() => usesColor.value || usesStroke.value || usesBlo
 
 /** 再点一次同一个工具 = 取消它（回到「不是画，是挪选区」的那个状态） */
 function pick(next: AnnotationTool): void {
-  tool.value = tool.value === next ? null : next
+  tool.value = tool.value === next
+    ? null
+    : next
 }
 </script>
 

@@ -23,7 +23,9 @@ let offError: (() => void) | null = null
 
 onMounted(async () => {
   const result = await window.workbench.asrConfigState()
-  config.value = result.ok && result.data ? result.data : { ready: false, error: result.error ?? null }
+  config.value = result.ok && result.data
+    ? result.data
+    : { ready: false, error: result.error ?? null }
 
   offText = window.workbench.onAsrText(({ text }) => {
     liveText.value = text

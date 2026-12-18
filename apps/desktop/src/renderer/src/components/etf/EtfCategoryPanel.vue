@@ -52,7 +52,11 @@ const rows = computed<CategoryRow[]>(() => {
 })
 
 function flowClass(value: number): string {
-  return value > 0 ? 'is-in' : value < 0 ? 'is-out' : 'is-flat'
+  return value > 0
+    ? 'is-in'
+    : value < 0
+      ? 'is-out'
+      : 'is-flat'
 }
 
 /** 合计行加重一点（与明细矩阵的「全部」行同一处理） */

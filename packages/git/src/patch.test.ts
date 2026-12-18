@@ -24,7 +24,12 @@ describe('parsePatch', () => {
     expect(hunk?.text).toBe('@@ -1,3 +1,4 @@')
 
     const changed = rows.filter(row => row.type === 'add' || row.type === 'del')
-    expect(changed.map(row => [row.type, row.text, row.oldNo, row.newNo])).toEqual([
+    expect(changed.map(row => [
+      row.type,
+      row.text,
+      row.oldNo,
+      row.newNo,
+    ])).toEqual([
       ['del', 'two', 2, null],
       ['add', 'two changed', null, 2],
       ['add', 'three', null, 3],
@@ -45,7 +50,12 @@ describe('parsePatch', () => {
     ].join('\n'))
 
     expect(rows.filter(row => row.type === 'add')).toEqual([
-      { type: 'add', text: '++b', oldNo: null, newNo: 2 },
+      {
+        type: 'add',
+        text: '++b',
+        oldNo: null,
+        newNo: 2,
+      },
     ])
   })
 
@@ -127,7 +137,12 @@ describe('buildSplitRows', () => {
     ].join('\n'))
 
     const split = buildSplitRows(rows).filter(row => row.type !== 'hunk')
-    expect(split.map(row => [row.type, row.left, row.right?.no, row.right?.text])).toEqual([
+    expect(split.map(row => [
+      row.type,
+      row.left,
+      row.right?.no,
+      row.right?.text,
+    ])).toEqual([
       ['add', null, 1, 'first'],
       ['add', null, 2, 'second'],
     ])

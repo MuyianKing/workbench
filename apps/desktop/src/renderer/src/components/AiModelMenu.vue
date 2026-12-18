@@ -42,13 +42,17 @@ useFloatingDismiss({
 const triggerLabel = computed(() => {
   if (!ai.activeChoice)
     return '还没配模型'
-  const level = ai.thinkingLevels.length > 1 ? ` ${aiThinkingLabel(ai.thinking)}` : ''
+  const level = ai.thinkingLevels.length > 1
+    ? ` ${aiThinkingLabel(ai.thinking)}`
+    : ''
   return `${ai.activeChoice.name}${level}`
 })
 
 /** chip 的悬停：说全「服务 · 模型」，光看名字认不出挂哪个服务 */
 const triggerTitle = computed(() =>
-  ai.activeChoice ? `${ai.providerLabel} · ${ai.activeChoice.name}` : '还没配模型',
+  ai.activeChoice
+    ? `${ai.providerLabel} · ${ai.activeChoice.name}`
+    : '还没配模型',
 )
 
 /** 服务卡开着没（顶行那颗：点它展开 / 收起左边那张服务清单） */
@@ -56,7 +60,9 @@ const providersOpen = ref(false)
 
 /** 当前服务：面板里的模型清单只列它（一个都没配上时给一句空话） */
 const serviceLabel = computed(() => (ai.providerName ? ai.providerLabel : '还没有服务'))
-const serviceInitial = computed(() => (ai.providerName ? serviceLabel.value.slice(0, 1).toUpperCase() : '?'))
+const serviceInitial = computed(() => (ai.providerName
+  ? serviceLabel.value.slice(0, 1).toUpperCase()
+  : '?'))
 
 /** 服务清单：启用的服务 × 它们能挑的模型（与 choices 同一份口径，一个能挑的都没有的不列） */
 const services = computed(() =>
@@ -106,7 +112,9 @@ watch(
   () => [ai.thinking, ai.thinkingLevels] as const,
   () => {
     const index = ai.thinkingLevels.indexOf(ai.thinking)
-    slider.value = index >= 0 ? index : 0
+    slider.value = index >= 0
+      ? index
+      : 0
   },
   { immediate: true },
 )

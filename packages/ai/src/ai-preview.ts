@@ -63,7 +63,18 @@ const WIN_UNC = /^\\\\|^\/\//
 const SCHEME = /^[a-z][a-z0-9+.-]*:/i
 
 const MARKDOWN_EXT = new Set(['md', 'markdown'])
-const IMAGE_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'ico', 'avif', 'tif', 'tiff'])
+const IMAGE_EXT = new Set([
+  'png',
+  'jpg',
+  'jpeg',
+  'gif',
+  'webp',
+  'bmp',
+  'ico',
+  'avif',
+  'tif',
+  'tiff',
+])
 const HTML_EXT = new Set(['html', 'htm'])
 const DOCX_EXT = new Set(['docx'])
 const PPTX_EXT = new Set(['pptx'])
@@ -122,7 +133,9 @@ function joinPath(dir: string, href: string): string {
     }
     out.push(part)
   }
-  return (head ? `${head}\\` : '') + out.join('\\')
+  return (head
+    ? `${head}\\`
+    : '') + out.join('\\')
 }
 
 /**
@@ -160,7 +173,11 @@ function settle(path: string): AiPreviewResolution {
     return { ok: false, reason: '旧版 .doc 暂不支持预览，另存为 .docx 再看' }
   if (LEGACY_SLIDES_EXT.has(ext))
     return { ok: false, reason: '旧版 .ppt 暂不支持预览，另存为 .pptx 再看' }
-  return { ok: true, path, kind: kindOf(path) }
+  return {
+    ok: true,
+    path,
+    kind: kindOf(path),
+  }
 }
 
 /**
@@ -203,6 +220,8 @@ export function rewriteHtmlImages(html: string, replacements: Record<string, str
     return html
   return html.replace(IMG_SRC_RE, (whole, quote: string, src: string) => {
     const replacement = replacements[src]
-    return replacement ? `<img src=${quote}${replacement}${quote}` : whole
+    return replacement
+      ? `<img src=${quote}${replacement}${quote}`
+      : whole
   })
 }

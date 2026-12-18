@@ -41,7 +41,10 @@ export async function kbScan(
       root: rootArg(root),
       // 本机关联随扫描带走（源头文件夹指纹在 Rust 侧顺路算）：空名字 / 空路径的丢掉
       links: links
-        .map(link => ({ name: link.name.trim(), dir: link.dir.trim() }))
+        .map(link => ({
+          name: link.name.trim(),
+          dir: link.dir.trim(),
+        }))
         .filter(link => link.name !== '' && link.dir !== ''),
     }),
     '读取知识库失败',
@@ -50,36 +53,60 @@ export async function kbScan(
     return fail(result.error ?? '读取知识库失败')
 
   const entries: KbScanEntry[] = []
-  for (const item of Array.isArray(result.data.entries) ? result.data.entries : []) {
-    const rel = typeof item?.rel === 'string' ? item.rel.trim() : ''
+  for (const item of Array.isArray(result.data.entries)
+    ? result.data.entries
+    : []) {
+    const rel = typeof item?.rel === 'string'
+      ? item.rel.trim()
+      : ''
     if (!rel)
       continue
     entries.push({
       rel,
-      name: typeof item?.name === 'string' ? item.name : rel,
+      name: typeof item?.name === 'string'
+        ? item.name
+        : rel,
       isDir: item?.isDir === true,
       mtimeMs:
-        typeof item?.mtimeMs === 'number' && Number.isFinite(item.mtimeMs) ? item.mtimeMs : 0,
-      abs: typeof item?.abs === 'string' ? item.abs : '',
+        typeof item?.mtimeMs === 'number' && Number.isFinite(item.mtimeMs)
+          ? item.mtimeMs
+          : 0,
+      abs: typeof item?.abs === 'string'
+        ? item.abs
+        : '',
     })
   }
   entries.sort(compareKbRel)
 
-  const manifest = typeof result.data.manifest === 'string' ? result.data.manifest : ''
+  const manifest = typeof result.data.manifest === 'string'
+    ? result.data.manifest
+    : ''
 
   const local: KbLocalFile[] = []
-  for (const item of Array.isArray(result.data.local) ? result.data.local : []) {
-    const name = typeof item?.name === 'string' ? item.name.trim() : ''
-    const rel = typeof item?.rel === 'string' ? item.rel.trim() : ''
+  for (const item of Array.isArray(result.data.local)
+    ? result.data.local
+    : []) {
+    const name = typeof item?.name === 'string'
+      ? item.name.trim()
+      : ''
+    const rel = typeof item?.rel === 'string'
+      ? item.rel.trim()
+      : ''
     if (!name || !rel)
       continue
     local.push({
       name,
       rel,
       mtimeMs:
-        typeof item?.mtimeMs === 'number' && Number.isFinite(item.mtimeMs) ? item.mtimeMs : 0,
-      hash: typeof item?.hash === 'string' ? item.hash.toLowerCase() : '',
-      abs: typeof item?.abs === 'string' ? item.abs : '',
+        typeof item?.mtimeMs === 'number' && Number.isFinite(item.mtimeMs)
+          ? item.mtimeMs
+          : 0,
+      hash: typeof item?.hash === 'string'
+        ? item.hash.toLowerCase()
+        : '',
+      abs: typeof item?.abs === 'string'
+        ? item.abs
+        : '',
     })
   }
   return ok({ entries, manifest, local })
@@ -100,7 +127,10 @@ export function kbRead(
       root: rootArg(root),
       rel,
       links: links
-        .map(link => ({ name: link.name.trim(), dir: link.dir.trim() }))
+        .map(link => ({
+          name: link.name.trim(),
+          dir: link.dir.trim(),
+        }))
         .filter(link => link.name !== '' && link.dir !== ''),
     }),
     '读取文件失败',
@@ -124,13 +154,17 @@ export async function kbSync(dir: string): Promise<Result<KbSyncSummary>> {
     return fail(result.error ?? '同步知识库失败')
 
   return ok({
-    branch: typeof result.data.branch === 'string' ? result.data.branch : '',
+    branch: typeof result.data.branch === 'string'
+      ? result.data.branch
+      : '',
     files:
       typeof result.data.files === 'number' && Number.isFinite(result.data.files)
         ? result.data.files
         : 0,
     received: result.data.received === true,
-    log: typeof result.data.log === 'string' ? result.data.log : '',
+    log: typeof result.data.log === 'string'
+      ? result.data.log
+      : '',
   })
 }
 
@@ -152,7 +186,9 @@ export async function kbPull(dir: string): Promise<Result<{ branch: string, rece
     return fail(result.error ?? '拉取知识库失败')
 
   return ok({
-    branch: typeof result.data.branch === 'string' ? result.data.branch : '',
+    branch: typeof result.data.branch === 'string'
+      ? result.data.branch
+      : '',
     received: result.data.received === true,
   })
 }
@@ -176,8 +212,12 @@ export async function kbRepoState(dir: string): Promise<Result<KbRepoState>> {
 
   return ok({
     isRepo: result.data.isRepo === true,
-    origin: typeof result.data.origin === 'string' ? result.data.origin : '',
-    branch: typeof result.data.branch === 'string' ? result.data.branch : '',
+    origin: typeof result.data.origin === 'string'
+      ? result.data.origin
+      : '',
+    branch: typeof result.data.branch === 'string'
+      ? result.data.branch
+      : '',
   })
 }
 
@@ -192,7 +232,10 @@ export async function kbIndexBuild(
   generatedAt: string,
 ): Promise<Result<{ count: number }>> {
   const result = await guard(
-    invoke<{ count?: unknown }>('kb_index_build', { root: rootArg(root), generatedAt }),
+    invoke<{ count?: unknown }>('kb_index_build', {
+      root: rootArg(root),
+      generatedAt,
+    }),
     '重建索引失败',
   )
   if (!result.ok || !result.data)
@@ -250,7 +293,10 @@ export async function kbEntryDelete(
   if (!rels.length)
     return ok({ deleted: 0 })
   const result = await guard(
-    invoke<{ deleted?: unknown }>('kb_entry_delete', { root: rootArg(root), rels }),
+    invoke<{ deleted?: unknown }>('kb_entry_delete', {
+      root: rootArg(root),
+      rels,
+    }),
     '删除条目失败',
   )
   if (!result.ok || !result.data)
@@ -283,8 +329,12 @@ export async function kbSourceSync(
   if (!result.ok || !result.data)
     return fail(result.error ?? '同步源头文件夹失败')
   return ok({
-    copied: typeof result.data.copied === 'number' ? result.data.copied : 0,
-    scanned: typeof result.data.scanned === 'number' ? result.data.scanned : 0,
+    copied: typeof result.data.copied === 'number'
+      ? result.data.copied
+      : 0,
+    scanned: typeof result.data.scanned === 'number'
+      ? result.data.scanned
+      : 0,
   })
 }
 
@@ -294,7 +344,10 @@ export async function kbDeleteTree(
   name: string,
 ): Promise<Result<{ raw: boolean, data: boolean }>> {
   const result = await guard(
-    invoke<{ raw?: unknown, data?: unknown }>('kb_delete_tree', { root: rootArg(root), name }),
+    invoke<{ raw?: unknown, data?: unknown }>('kb_delete_tree', {
+      root: rootArg(root),
+      name,
+    }),
     '删除知识库失败',
   )
   if (!result.ok || !result.data)
@@ -339,7 +392,9 @@ export async function kbFileDelete(
  */
 export async function kbAgentsDoc(root: string): Promise<Result<{ written: boolean }>> {
   const result = await guard(
-    invoke<{ written?: unknown }>('kb_agents_doc', { root: rootArg(root) }),
+    invoke<{ written?: unknown }>('kb_agents_doc', {
+      root: rootArg(root),
+    }),
     '生成 AGENTS.md 失败',
   )
   if (!result.ok || !result.data)
@@ -353,12 +408,19 @@ export async function kbAgentsDoc(root: string): Promise<Result<{ written: boole
  */
 export async function kbConfigWrite(root: string, content: string): Promise<Result<{ bytes: number }>> {
   const result = await guard(
-    invoke<{ bytes?: unknown }>('kb_config_write', { root: rootArg(root), content }),
+    invoke<{ bytes?: unknown }>('kb_config_write', {
+      root: rootArg(root),
+      content,
+    }),
     '保存知识库清单失败',
   )
   if (!result.ok || !result.data)
     return fail(result.error ?? '保存知识库清单失败')
-  return ok({ bytes: typeof result.data.bytes === 'number' ? result.data.bytes : 0 })
+  return ok({
+    bytes: typeof result.data.bytes === 'number'
+      ? result.data.bytes
+      : 0,
+  })
 }
 
 /**
@@ -381,7 +443,11 @@ export async function kbMigrate(
   if (!result.ok || !result.data)
     return fail(result.error ?? '迁移失败')
   return ok({
-    copied: typeof result.data.copied === 'number' ? result.data.copied : 0,
-    rewritten: typeof result.data.rewritten === 'number' ? result.data.rewritten : 0,
+    copied: typeof result.data.copied === 'number'
+      ? result.data.copied
+      : 0,
+    rewritten: typeof result.data.rewritten === 'number'
+      ? result.data.rewritten
+      : 0,
   })
 }

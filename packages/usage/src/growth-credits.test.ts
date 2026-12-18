@@ -52,7 +52,13 @@ describe('dailyGrowthCredits', () => {
 
   it('凌晨的包按 UTC+8 落到当天，不按本机时区', () => {
     // 2026-10-29 00:30 UTC+8 就是 10-28 16:30 UTC
-    const days = dailyGrowthCredits([{ grants: [grant({ credit: 7 })] }], 30, NOW)
+    const days = dailyGrowthCredits([
+      {
+        grants: [
+          grant({ credit: 7 }),
+        ],
+      },
+    ], 30, NOW)
     expect(days.at(-1)).toEqual({ date: '2026-10-29', credit: 7, active: true })
   })
 
@@ -73,7 +79,11 @@ describe('dailyGrowthCredits', () => {
 
   it('没有 grantSource 的裂变包也算福利', () => {
     const days = dailyGrowthCredits([
-      { grants: [grant({ credit: 500, source: '', name: 'CodeBuddy个人版国内运营裂变包' })] },
+      {
+        grants: [
+          grant({ credit: 500, source: '', name: 'CodeBuddy个人版国内运营裂变包' }),
+        ],
+      },
     ], 30, NOW)
     expect(days.at(-1)?.credit).toBe(500)
   })

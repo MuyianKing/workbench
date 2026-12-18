@@ -130,7 +130,9 @@ export const useVaultStore = defineStore('vault', () => {
   function hideGroup(key: string): void {
     if (!key || hiddenGroups.value.includes(key))
       return
-    void settings.updateSettings({ vaultHiddenGroups: [...hiddenGroups.value, key] })
+    void settings.updateSettings({
+      vaultHiddenGroups: [...hiddenGroups.value, key],
+    })
   }
 
   /** 放出一组（开关打开）：它回到墙上原来的位次（顺序名单里一直留着它） */
@@ -409,7 +411,9 @@ export const useVaultStore = defineStore('vault', () => {
     else records.value.push(saved)
     updatedAt.value = Math.max(updatedAt.value, saved.updatedAt)
 
-    notifySuccess(index >= 0 ? '已保存' : '已添加')
+    notifySuccess(index >= 0
+      ? '已保存'
+      : '已添加')
     // 改完就推出去（自动同步，见 `sync`）—— 不必等用户再想起「同步」这件事
     sync()
     return true
@@ -458,7 +462,9 @@ export const useVaultStore = defineStore('vault', () => {
         // 适配层不该抛（通道一律回 Result），真抛了也得在工具带上留一句，
         // 不能让这一页静默地停在「看着同步过了」的样子上
         syncFailed.value = true
-        syncNote.value = `同步失败：${err instanceof Error ? err.message : String(err)}`
+        syncNote.value = `同步失败：${err instanceof Error
+          ? err.message
+          : String(err)}`
       }
       finally {
         inFlight = null

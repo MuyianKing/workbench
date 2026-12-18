@@ -87,7 +87,9 @@ export async function startEnvironmentService(service: EnvService): Promise<Resu
     })
   }
   catch (error) {
-    return fail(error instanceof Error ? error.message : String(error))
+    return fail(error instanceof Error
+      ? error.message
+      : String(error))
   }
 
   const started = await waitForPort(service.port, true, START_TIMEOUT_MS)
@@ -112,7 +114,10 @@ export async function stopEnvironmentService(service: EnvService): Promise<Resul
       setTimeout(() => reject(new Error('停止超时')), STOP_GRACE_MS)
     })
     try {
-      await Promise.race([runDetached(sessionId, command), timeout])
+      await Promise.race([
+        runDetached(sessionId, command),
+        timeout,
+      ])
     }
     catch {
       void abortDetached(sessionId)
@@ -129,7 +134,9 @@ export async function stopEnvironmentService(service: EnvService): Promise<Resul
     // 端口可能刚好自己空了：先看端口，再看这条错误
     if (await waitForPort(service.port, false, 1_000))
       return scanEnvironment()
-    return fail(error instanceof Error ? error.message : String(error))
+    return fail(error instanceof Error
+      ? error.message
+      : String(error))
   }
 
   if (!(await waitForPort(service.port, false, PORT_FREE_TIMEOUT_MS)))

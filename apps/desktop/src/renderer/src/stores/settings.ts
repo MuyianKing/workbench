@@ -36,7 +36,9 @@ export const useSettingsStore = defineStore('settings', () => {
    * 拿不到快照（预览桩）时为 null，退回默认值 + 异步加载的老路。
    */
   const bootstrap = bootstrapSnapshot()
-  const settings = ref<AppSettings>(bootstrap ? bootstrap.settings : { ...DEFAULT_SETTINGS })
+  const settings = ref<AppSettings>(bootstrap
+    ? bootstrap.settings
+    : { ...DEFAULT_SETTINGS })
 
   /**
    * 设置弹窗的开关与「打开时直接带到哪一项」。

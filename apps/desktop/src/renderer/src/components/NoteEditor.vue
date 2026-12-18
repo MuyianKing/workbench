@@ -619,10 +619,19 @@ function openMenu(event: MouseEvent): void {
     ? target.closest<HTMLElement>('span[data-type="img"]')
     : null
   if (target instanceof HTMLImageElement && imageNode) {
-    imageMenu.value = { x: event.clientX, y: event.clientY, img: target, node: imageNode }
+    imageMenu.value = {
+      x: event.clientX,
+      y: event.clientY,
+      img: target,
+      node: imageNode,
+    }
     return
   }
-  menu.value = { x: event.clientX, y: event.clientY, inTable: focusInTable() }
+  menu.value = {
+    x: event.clientX,
+    y: event.clientY,
+    inTable: focusInTable(),
+  }
 }
 
 /**
@@ -658,8 +667,12 @@ function exportHtmlDocument(): string {
     body: html,
     title: props.note.name,
     baseCss: vditorBaseCss,
-    contentThemeCss: isDark() ? contentThemeDarkCss : contentThemeLightCss,
-    highlightCss: isDark() ? highlightDarkCss : highlightLightCss,
+    contentThemeCss: isDark()
+      ? contentThemeDarkCss
+      : contentThemeLightCss,
+    highlightCss: isDark()
+      ? highlightDarkCss
+      : highlightLightCss,
     dark: isDark(),
     pageSize: props.pageSize ?? NOTE_PAGE_SIZE_DEFAULT,
   })
@@ -679,7 +692,12 @@ async function exportNote(): Promise<void> {
   const path = await window.workbench.pickSavePath({
     title: '导出为 HTML',
     defaultPath: `${base}.html`,
-    filters: [{ name: 'HTML', extensions: ['html', 'htm'] }],
+    filters: [
+      {
+        name: 'HTML',
+        extensions: ['html', 'htm'],
+      },
+    ],
   })
   if (!path)
     return // 用户取消，不是失败
@@ -715,7 +733,9 @@ function runAction(name: string): void {
      * 同一级只会「再设置一遍」，Ctrl+1 就取消不掉 H1。不同级照旧是切换。
      */
     const current = getSelection()?.anchorNode
-    const anchor = current instanceof Element ? current : current?.parentElement ?? null
+    const anchor = current instanceof Element
+      ? current
+      : current?.parentElement ?? null
     const heading = anchor?.closest('h1, h2, h3, h4, h5, h6')
     if (heading && heading.tagName === `H${level}`) {
       const toggle = elements.headings?.firstElementChild
@@ -754,7 +774,9 @@ function focusInTable(): boolean {
   const node = getSelection()?.anchorNode
   if (!node)
     return false
-  const element = node instanceof Element ? node : node.parentElement
+  const element = node instanceof Element
+    ? node
+    : node.parentElement
   return !!element?.closest('.vditor-ir pre.vditor-reset td, .vditor-ir pre.vditor-reset th')
 }
 
@@ -1015,7 +1037,9 @@ let imageObserver: MutationObserver | null = null
 /** alt 标记：`[` 那枚 marker 的下一个兄弟（IR 节点里 alt 是普通文本 marker） */
 function imageAltMarker(node: HTMLElement): HTMLElement | null {
   const open = node.querySelector(':scope > .vditor-ir__marker--bracket')
-  return open?.nextElementSibling instanceof HTMLElement ? open.nextElementSibling : null
+  return open?.nextElementSibling instanceof HTMLElement
+    ? open.nextElementSibling
+    : null
 }
 
 /** 把 alt 尾巴里的尺寸落到 img 的 style 上；没有尾巴就清掉（Vditor 重排会剥掉行内样式） */
@@ -1026,7 +1050,9 @@ function applyImageSizes(): void {
 
   element.querySelectorAll<HTMLImageElement>('span[data-type="img"] > img').forEach((img) => {
     // 地址以原生 tooltip 显示（悬停可见）：正文里的源码标记整段藏了，这是看地址的唯一入口
-    img.title = /^https?:/i.test(img.src) ? img.src : ''
+    img.title = /^https?:/i.test(img.src)
+      ? img.src
+      : ''
     const match = IMAGE_SIZE_PATTERN.exec(img.alt ?? '')
     if (!match || (!match[1] && !match[2])) {
       img.style.removeProperty('width')
@@ -1066,7 +1092,9 @@ function observeImageSizes(): void {
  */
 function imageContentWidth(): number {
   const content = host.value?.querySelector<HTMLElement>('.vditor-ir pre.vditor-reset')
-  const style = content ? getComputedStyle(content) : null
+  const style = content
+    ? getComputedStyle(content)
+    : null
   const width = content && style
     ? content.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight)
     : 0
@@ -1179,7 +1207,9 @@ function onImageResizeEnd(): void {
 
   // 尺寸写回 alt 标记（markdown 里唯一留得住的位置），随后立刻交一次保存
   const img = state.img
-  const width = img.style.width ? Math.round(Number.parseFloat(img.style.width)) : 0
+  const width = img.style.width
+    ? Math.round(Number.parseFloat(img.style.width))
+    : 0
   if (!width)
     return
   applyImageWidth(img, state.node, width)
@@ -1369,7 +1399,9 @@ onMounted(() => {
       multiple: true,
       handler: uploadHandler,
     },
-    theme: isDark() ? 'dark' : 'classic',
+    theme: isDark()
+      ? 'dark'
+      : 'classic',
     preview: {
       delay: 300,
       /**
@@ -1379,8 +1411,18 @@ onMounted(() => {
        */
       maxWidth: 100000,
       // 正文区（内容主题）与代码块高亮各有一套配色，明暗切换时一起换
-      theme: { current: isDark() ? 'dark' : 'light' },
-      hljs: { enable: true, lineNumber: false, style: isDark() ? 'github-dark' : 'github' },
+      theme: {
+        current: isDark()
+          ? 'dark'
+          : 'light',
+      },
+      hljs: {
+        enable: true,
+        lineNumber: false,
+        style: isDark()
+          ? 'github-dark'
+          : 'github',
+      },
     },
     /**
      * 链接**不交给 Vditor 打开**。

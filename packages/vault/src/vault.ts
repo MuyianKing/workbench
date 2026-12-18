@@ -165,7 +165,12 @@ export async function createVaultKey(): Promise<VaultPrivateKey> {
  * 收公钥的那几处一律先过这一道。
  */
 export function publicKeyOf(key: VaultPublicKey): VaultPublicKey {
-  return { kty: 'EC', crv: 'P-256', x: key.x, y: key.y }
+  return {
+    kty: 'EC',
+    crv: 'P-256',
+    x: key.x,
+    y: key.y,
+  }
 }
 
 /** 形状对不对。读凭据管理器 / 读用户导入的文件时先过这一关，别把半截 JWK 拿去 import */
@@ -216,7 +221,9 @@ export function parseKeyString(text: string): VaultPrivateKey | null {
     return null
   try {
     const parsed: unknown = JSON.parse(new TextDecoder().decode(fromBase64Url(trimmed.slice(KEY_PREFIX.length))))
-    return isVaultPrivateKey(parsed) ? parsed : null
+    return isVaultPrivateKey(parsed)
+      ? parsed
+      : null
   }
   catch {
     return null
@@ -288,7 +295,11 @@ export async function seal(key: VaultPublicKey, entry: VaultEntry): Promise<Seal
   const ct = await crypto.subtle.encrypt({ name: AES, iv }, aes, plaintext)
   const pub = new Uint8Array(await crypto.subtle.exportKey('raw', ephemeral.publicKey))
 
-  return { pub: toBase64Url(pub), iv: toBase64Url(iv), ct: toBase64Url(new Uint8Array(ct)) }
+  return {
+    pub: toBase64Url(pub),
+    iv: toBase64Url(iv),
+    ct: toBase64Url(new Uint8Array(ct)),
+  }
 }
 
 /**
@@ -309,7 +320,10 @@ export async function open(privateKey: VaultPrivateKey, item: VaultItem): Promis
   const aes = await sharedAesKey(key, ephemeral)
 
   const plaintext = await crypto.subtle.decrypt(
-    { name: AES, iv: fromBase64Url(item.iv) },
+    {
+      name: AES,
+      iv: fromBase64Url(item.iv),
+    },
     aes,
     fromBase64Url(item.ct),
   )
@@ -330,7 +344,12 @@ export async function openAll(
       continue
     try {
       const entry = await open(privateKey, item)
-      records.push({ ...entry, id: item.id, updatedAt: item.updatedAt, by: item.by })
+      records.push({
+        ...entry,
+        id: item.id,
+        updatedAt: item.updatedAt,
+        by: item.by,
+      })
     }
     catch {
       failed.push(item.id)
@@ -346,7 +365,9 @@ export function sanitizeVaultEntry(raw: unknown): VaultEntry {
   if (typeof raw !== 'object' || raw === null)
     return emptyVaultEntry()
   const value = raw as Record<string, unknown>
-  const text = (key: string): string => (typeof value[key] === 'string' ? (value[key] as string) : '')
+  const text = (key: string): string => (typeof value[key] === 'string'
+    ? (value[key] as string)
+    : '')
 
   return {
     // 名字这一栏原来叫 title：已经存下的记录读的时候认一下，别让它变成一张没有字的卡片
@@ -361,27 +382,45 @@ export function sanitizeVaultEntry(raw: unknown): VaultEntry {
 
 /** 新建一条空条目：名字空着，弹框里填 */
 export function emptyVaultEntry(): VaultEntry {
-  return { name: '', password: '', notes: '', group: '' }
+  return {
+    name: '',
+    password: '',
+    notes: '',
+    group: '',
+  }
 }
 
 /** 名字是唯一的必填项 —— 卡片上就靠它认人，没有名字的卡片是一块看不出是什么的东西 */
 export function vaultEntryProblem(entry: VaultEntry): string | null {
-  return entry.name.trim() ? null : '请填一个名字'
+  return entry.name.trim()
+    ? null
+    : '请填一个名字'
 }
 
 /** 删掉的条目留下的空壳：只记「什么时候、被哪台机器删的」，正文整段不要 */
 export function tombstoneOf(item: Pick<VaultItem, 'id'>, updatedAt: number, by: string): VaultItem {
-  return { id: item.id, updatedAt, by, deleted: true }
+  return {
+    id: item.id,
+    updatedAt,
+    by,
+    deleted: true,
+  }
 }
 
 // ---------- 合并 ----------
 
 /** 同一个 id 上取新的那一份：先比时间，再比设备 id（保证两台机器算出同一个赢家） */
 function pickNewer(a: VaultItem, b: VaultItem): VaultItem {
-  if (a.updatedAt !== b.updatedAt)
-    return a.updatedAt > b.updatedAt ? a : b
-  if (a.by !== b.by)
-    return a.by > b.by ? a : b
+  if (a.updatedAt !== b.updatedAt) {
+    return a.updatedAt > b.updatedAt
+      ? a
+      : b
+  }
+  if (a.by !== b.by) {
+    return a.by > b.by
+      ? a
+      : b
+  }
   // 时间与设备都撞上：只可能是同一台机器在同一毫秒写下来的同一份内容，留本地那份即可
   return a
 }
@@ -411,10 +450,18 @@ export function mergeVaultItems(
   for (const item of local) merged.set(item.id, item)
   for (const item of remote) {
     const existing = merged.get(item.id)
-    merged.set(item.id, existing ? pickNewer(existing, item) : item)
+    merged.set(item.id, existing
+      ? pickNewer(existing, item)
+      : item)
   }
 
-  return [...merged.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+  return [
+    ...merged.values(),
+  ].sort((a, b) => (a.id < b.id
+    ? -1
+    : a.id > b.id
+      ? 1
+      : 0))
 }
 
 // ---------- 文件 ----------
@@ -430,7 +477,11 @@ export function vaultFileOf(key: VaultPublicKey, items: readonly VaultItem[]): V
 
 /** 空文件：还没建过保险库、或仓库里那份还不存在时用它当合并的一侧 */
 export function emptyVaultFile(key: VaultPublicKey): VaultFile {
-  return { version: VAULT_VERSION, key: publicKeyOf(key), items: [] }
+  return {
+    version: VAULT_VERSION,
+    key: publicKeyOf(key),
+    items: [],
+  }
 }
 
 /** 一条信封能不能用：缺 id / 时间不是数 / 正文三件套不齐的一律不算 */
@@ -438,23 +489,46 @@ function normalizeItem(raw: unknown): VaultItem | null {
   if (typeof raw !== 'object' || raw === null)
     return null
   const value = raw as Record<string, unknown>
-  const id = typeof value.id === 'string' ? value.id.trim() : ''
+  const id = typeof value.id === 'string'
+    ? value.id.trim()
+    : ''
   if (!id)
     return null
   if (typeof value.updatedAt !== 'number' || !Number.isFinite(value.updatedAt))
     return null
 
-  const by = typeof value.by === 'string' ? value.by : ''
-  if (value.deleted === true)
-    return { id, updatedAt: value.updatedAt, by, deleted: true }
+  const by = typeof value.by === 'string'
+    ? value.by
+    : ''
+  if (value.deleted === true) {
+    return {
+      id,
+      updatedAt: value.updatedAt,
+      by,
+      deleted: true,
+    }
+  }
 
-  const pub = typeof value.pub === 'string' ? value.pub : ''
-  const iv = typeof value.iv === 'string' ? value.iv : ''
-  const ct = typeof value.ct === 'string' ? value.ct : ''
+  const pub = typeof value.pub === 'string'
+    ? value.pub
+    : ''
+  const iv = typeof value.iv === 'string'
+    ? value.iv
+    : ''
+  const ct = typeof value.ct === 'string'
+    ? value.ct
+    : ''
   if (!pub || !iv || !ct)
     return null
 
-  return { id, updatedAt: value.updatedAt, by, pub, iv, ct }
+  return {
+    id,
+    updatedAt: value.updatedAt,
+    by,
+    pub,
+    iv,
+    ct,
+  }
 }
 
 /**
@@ -576,15 +650,25 @@ export function withoutHiddenGroups(
  * 它是个兜底的口袋、不是一个组，而弹窗里也不列它。
  */
 function compareGroups(a: string, b: string, order: readonly string[]): number {
-  const ra = a ? order.indexOf(a) : -1
-  const rb = b ? order.indexOf(b) : -1
+  const ra = a
+    ? order.indexOf(a)
+    : -1
+  const rb = b
+    ? order.indexOf(b)
+    : -1
   if (ra >= 0 && rb >= 0)
     return ra - rb
-  if (ra !== rb)
-    return ra >= 0 ? -1 : 1
+  if (ra !== rb) {
+    return ra >= 0
+      ? -1
+      : 1
+  }
 
-  if (!a !== !b)
-    return a ? -1 : 1
+  if (!a !== !b) {
+    return a
+      ? -1
+      : 1
+  }
 
   return a.localeCompare(b, 'zh-Hans-CN', { numeric: true })
 }
@@ -602,7 +686,9 @@ export function sortVaultRecords(
   return [...records].sort((a, b) =>
     compareGroups(a.group, b.group, order)
     || byName(a, b)
-    || (a.id < b.id ? -1 : 1),
+    || (a.id < b.id
+      ? -1
+      : 1),
   )
 }
 
@@ -662,9 +748,16 @@ export function groupVaultRecords(records: readonly VaultRecord[]): VaultSection
 
   for (const record of records) {
     const last = sections[sections.length - 1]
-    if (last && last.key === record.group)
+    if (last && last.key === record.group) {
       last.records.push(record)
-    else sections.push({ key: record.group, label: record.group || UNGROUPED_LABEL, records: [record] })
+    }
+    else {
+      sections.push({
+        key: record.group,
+        label: record.group || UNGROUPED_LABEL,
+        records: [record],
+      })
+    }
   }
 
   return sections
@@ -672,5 +765,7 @@ export function groupVaultRecords(records: readonly VaultRecord[]): VaultSection
 
 /** 最近改动的那一条的时间（毫秒），一条都没有时 0 —— 界面上的「更新于」用它 */
 export function lastChangeAt(items: readonly VaultItem[]): number {
-  return items.reduce((latest, item) => (item.updatedAt > latest ? item.updatedAt : latest), 0)
+  return items.reduce((latest, item) => (item.updatedAt > latest
+    ? item.updatedAt
+    : latest), 0)
 }

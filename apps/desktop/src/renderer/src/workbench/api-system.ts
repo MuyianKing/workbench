@@ -15,7 +15,12 @@ import * as system from './system'
 /** 对话框选项里的 `defaultPath` 也要过一道（它同样交给 Shell 去定位起始目录） */
 function withShellPath(options: Record<string, unknown>): Record<string, unknown> {
   const value = options.defaultPath
-  return typeof value === 'string' ? { ...options, defaultPath: windowsPath(value) } : options
+  return typeof value === 'string'
+    ? {
+        ...options,
+        defaultPath: windowsPath(value),
+      }
+    : options
 }
 
 /**
@@ -55,7 +60,9 @@ export async function openDialogMultiple(options: Record<string, unknown>): Prom
   })
   if (Array.isArray(selected))
     return selected
-  return typeof selected === 'string' && selected.trim() ? [selected] : null
+  return typeof selected === 'string' && selected.trim()
+    ? [selected]
+    : null
 }
 
 /**
@@ -66,7 +73,9 @@ export async function saveDialog(options: Record<string, unknown>): Promise<stri
   const selected = await invoke<string | null>('plugin:dialog|save', {
     options: withShellPath(options),
   })
-  return typeof selected === 'string' && selected.trim() ? selected : null
+  return typeof selected === 'string' && selected.trim()
+    ? selected
+    : null
 }
 
 /**
@@ -75,7 +84,9 @@ export async function saveDialog(options: Record<string, unknown>): Promise<stri
 export function resolveTheme(theme: AppSettings['theme']): EffectiveTheme {
   if (theme === 'light' || theme === 'dark')
     return theme
-  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+  return window.matchMedia('(prefers-color-scheme: dark)').matches
+    ? 'dark'
+    : 'light'
 }
 
 /**
@@ -171,7 +182,9 @@ export const systemApi = {
       directory: true,
       multiple: false,
       title: title ?? '选择项目目录',
-      ...(defaultPath ? { defaultPath } : {}),
+      ...(defaultPath
+        ? { defaultPath }
+        : {}),
     }),
   // 挑一个文件（技能包那种要按后缀过滤的走这条；取消回 null，不是失败）
   pickFile: (title?: string, filters?: Array<{ name: string, extensions: string[] }>) =>
@@ -179,7 +192,9 @@ export const systemApi = {
       directory: false,
       multiple: false,
       title: title ?? '选择文件',
-      ...(filters && filters.length ? { filters } : {}),
+      ...(filters && filters.length
+        ? { filters }
+        : {}),
     }),
   // 挑多个文件（邮箱发信的附件用）；全取消回 null
   pickFiles: (title?: string, filters?: Array<{ name: string, extensions: string[] }>) =>
@@ -187,21 +202,29 @@ export const systemApi = {
       directory: false,
       multiple: true,
       title: title ?? '选择文件',
-      ...(filters && filters.length ? { filters } : {}),
+      ...(filters && filters.length
+        ? { filters }
+        : {}),
     }),
   // 「另存为」挑保存路径（邮箱附件下载用）；取消回 null，不是失败
   pickSavePath: (options: { title?: string, defaultPath?: string, filters?: Array<{ name: string, extensions: string[] }> }) =>
     saveDialog({
       title: options.title ?? '另存为',
-      ...(options.defaultPath ? { defaultPath: options.defaultPath } : {}),
-      ...(options.filters && options.filters.length ? { filters: options.filters } : {}),
+      ...(options.defaultPath
+        ? { defaultPath: options.defaultPath }
+        : {}),
+      ...(options.filters && options.filters.length
+        ? { filters: options.filters }
+        : {}),
     }),
   checkPort: (port: number) => guard(invoke<PortCheckResult>('check_port', { port }), '检测端口失败'),
   killPortProcess: (port: number) =>
     guard(invoke<null>('kill_port_process', { port }), '结束进程失败'),
   reveal: (targetPath: string) => {
     // 资源管理器只认反斜杠：给它的路径一律换过（见 windowsPath），否则会开到别处
-    void invoke('reveal', { path: windowsPath(targetPath) })
+    void invoke('reveal', {
+      path: windowsPath(targetPath),
+    })
     return Promise.resolve(ok(null))
   },
   // 这条**要**等结果：没装 VS Code 时 ShellExecute 会失败，得把原因说出来

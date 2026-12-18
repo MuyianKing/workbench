@@ -44,7 +44,9 @@ function makeProject(pkg: unknown, files: Record<string, string> = {}): string {
   tempDirs.push(dir)
 
   if (pkg !== undefined) {
-    writeFileSync(join(dir, 'package.json'), typeof pkg === 'string' ? pkg : JSON.stringify(pkg))
+    writeFileSync(join(dir, 'package.json'), typeof pkg === 'string'
+      ? pkg
+      : JSON.stringify(pkg))
   }
   for (const [name, content] of Object.entries(files)) {
     const target = join(dir, name)
@@ -103,7 +105,12 @@ describe('pickServe', () => {
 
 describe('pickBuild', () => {
   it('收集 build 及其变体', () => {
-    expect(pickBuild({ 'build': 'x', 'build:prod': 'x', 'docs:build': 'x', 'dev': 'x' })).toEqual([
+    expect(pickBuild({
+      'build': 'x',
+      'build:prod': 'x',
+      'docs:build': 'x',
+      'dev': 'x',
+    })).toEqual([
       'build',
       'build:prod',
       'docs:build',
@@ -190,7 +197,10 @@ describe('resolveOutputDir', () => {
     makeDirWithFile(dir, 'public/dist')
 
     const result = await resolveOutputDir(nodeFs, dir, 'public/dist')
-    expect(result).toEqual({ dir: join(dir, 'public', 'dist'), detected: true })
+    expect(result).toEqual({
+      dir: join(dir, 'public', 'dist'),
+      detected: true,
+    })
   })
 
   it('手动配置为空目录时退回探测', async () => {
@@ -200,21 +210,30 @@ describe('resolveOutputDir', () => {
 
     // 空目录不算命中：产物压根没生成，打开它没有意义
     const result = await resolveOutputDir(nodeFs, dir, 'public/dist')
-    expect(result).toEqual({ dir: join(dir, 'www'), detected: true })
+    expect(result).toEqual({
+      dir: join(dir, 'www'),
+      detected: true,
+    })
   })
 
   it('没有手动配置时用构建配置声明的 outDir', async () => {
     const dir = makeProject({}, { 'vite.config.ts': 'export default { build: { outDir: \'www\' } }' })
     makeDirWithFile(dir, 'www')
 
-    expect(await resolveOutputDir(nodeFs, dir)).toEqual({ dir: join(dir, 'www'), detected: true })
+    expect(await resolveOutputDir(nodeFs, dir)).toEqual({
+      dir: join(dir, 'www'),
+      detected: true,
+    })
   })
 
   it('回退到常见目录名', async () => {
     const dir = makeProject({})
     makeDirWithFile(dir, 'dist')
 
-    expect(await resolveOutputDir(nodeFs, dir)).toEqual({ dir: join(dir, 'dist'), detected: true })
+    expect(await resolveOutputDir(nodeFs, dir)).toEqual({
+      dir: join(dir, 'dist'),
+      detected: true,
+    })
   })
 
   it('都没有命中时回退项目根并标记未探测到', async () => {
@@ -229,7 +248,10 @@ describe('resolveOutputDir', () => {
     makeDirWithFile(outside, 'release')
 
     const result = await resolveOutputDir(nodeFs, dir, join(outside, 'release'))
-    expect(result).toEqual({ dir: join(outside, 'release'), detected: true })
+    expect(result).toEqual({
+      dir: join(outside, 'release'),
+      detected: true,
+    })
   })
 })
 
@@ -273,14 +295,18 @@ describe('scanProject', () => {
 
   // 这两个名字最终会拼成 `<包管理器> run <名>` 交给 cmd /C，所以不合规的一律不进候选
   it('名字带 shell 元字符的 build 不进候选', async () => {
-    const dir = makeProject({ scripts: { 'build': 'vite build', 'build:x&calc': 'calc' } })
+    const dir = makeProject({
+      scripts: { 'build': 'vite build', 'build:x&calc': 'calc' },
+    })
     const scan = await scanProject(nodeFs, dir)
 
     expect(scan.build).toEqual(['build'])
   })
 
   it('名字带 shell 元字符的启动脚本视为没有可用脚本', async () => {
-    const dir = makeProject({ scripts: { 'dev:web|calc': 'calc' } })
+    const dir = makeProject({
+      scripts: { 'dev:web|calc': 'calc' },
+    })
     const scan = await scanProject(nodeFs, dir)
 
     expect(scan.serve).toBeUndefined()

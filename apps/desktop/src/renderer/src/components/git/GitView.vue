@@ -74,7 +74,9 @@ const treeCacheKey = computed(() => `${store.openPath}-${store.viewBranch}-${tre
 
 /** 头部显示的是「用户打开的那个文件夹」：git 可能在外层，别让仓库根的名字盖住它 */
 const repoName = computed(() =>
-  store.openPath ? basenameOf(store.openPath) : (store.repo?.name || ''),
+  store.openPath
+    ? basenameOf(store.openPath)
+    : (store.repo?.name || ''),
 )
 
 /** 路径那一格指向选中的文件夹；选中子目录时 tooltip 补一句仓库根在哪 */
@@ -93,8 +95,11 @@ const branchText = computed(() => {
     return '空仓库'
   if (store.viewBranch)
     return store.viewBranch
-  if (repo.detached)
-    return repo.shortHead ? `detached @ ${repo.shortHead}` : 'detached HEAD'
+  if (repo.detached) {
+    return repo.shortHead
+      ? `detached @ ${repo.shortHead}`
+      : 'detached HEAD'
+  }
   return repo.branch || 'HEAD'
 })
 

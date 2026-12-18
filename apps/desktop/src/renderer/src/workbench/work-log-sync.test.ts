@@ -41,7 +41,14 @@ function shard(
   entries: WorkLogEntry[] = [],
   tombstones: WorkLogTombstone[] = [],
 ): WorkLogShard {
-  return { version: 1, device, name: device, updatedAt: 0, entries, tombstones }
+  return {
+    version: 1,
+    device,
+    name: device,
+    updatedAt: 0,
+    entries,
+    tombstones,
+  }
 }
 
 function file(entries: WorkLogEntry[] = [], tombstones: WorkLogTombstone[] = []): WorkLogFile {
@@ -85,8 +92,12 @@ async function boot(initial: WorkLogFile, remote: WorkLogShard[] = []): Promise<
 
 describe('工作日志的多机同步', () => {
   it('拉回别的设备的条目、写回本机，再把合并后的分片推上去', async () => {
-    await boot(file([entry('a', 100, 'dev-local')]), [
-      shard('dev-remote', [entry('b', 200, 'dev-remote')]),
+    await boot(file([
+      entry('a', 100, 'dev-local'),
+    ]), [
+      shard('dev-remote', [
+        entry('b', 200, 'dev-remote'),
+      ]),
     ])
     const workLog = await import('./work-log')
 
@@ -111,8 +122,12 @@ describe('工作日志的多机同步', () => {
   })
 
   it('墓碑比远端旧条目新时仍然按删除算，不会被读回来复活', async () => {
-    await boot(file([], [tombstone('x', 300, 'dev-local')]), [
-      shard('dev-remote', [entry('x', 100, 'dev-remote')]),
+    await boot(file([], [
+      tombstone('x', 300, 'dev-local'),
+    ]), [
+      shard('dev-remote', [
+        entry('x', 100, 'dev-remote'),
+      ]),
     ])
     const workLog = await import('./work-log')
 
@@ -127,14 +142,18 @@ describe('工作日志的多机同步', () => {
   })
 
   it('没配仓库时安静跳过：不拉、不推，本机条目照原样回来', async () => {
-    await boot(file([entry('a', 100, 'dev-local')]))
+    await boot(file([
+      entry('a', 100, 'dev-local'),
+    ]))
     const workLog = await import('./work-log')
 
     const result = await workLog.syncWorkLog('', DEVICE)
     expect(result.data).toMatchObject({
       enabled: false,
       changed: false,
-      devices: [{ id: 'dev-local', name: '本机' }],
+      devices: [
+        { id: 'dev-local', name: '本机' },
+      ],
     })
     expect(result.data?.entries.map(item => item.id)).toEqual(['a'])
     expect(pulls).toBe(0)
@@ -142,7 +161,9 @@ describe('工作日志的多机同步', () => {
   })
 
   it('删除本机条目：写进墓碑，下一轮同步带上', async () => {
-    await boot(file([entry('a', 100, 'dev-local', { content: '要删的' })]))
+    await boot(file([
+      entry('a', 100, 'dev-local', { content: '要删的' }),
+    ]))
     const workLog = await import('./work-log')
 
     const result = await workLog.removeWorkLog('a')
@@ -194,16 +215,26 @@ describe('从提交生成的设备归属', () => {
     await boot(file())
     const workLog = await import('./work-log')
 
-    const result = await workLog.importGitDrafts([draft()])
+    const result = await workLog.importGitDrafts([
+      draft(),
+    ])
     expect(result.ok).toBe(true)
-    expect(result.data?.[0]).toMatchObject({ by: 'dev-local', source: { kind: 'git', commits: ['aaa1111'] } })
+    expect(result.data?.[0]).toMatchObject({
+      by: 'dev-local',
+      source: {
+        kind: 'git',
+        commits: ['aaa1111'],
+      },
+    })
   })
 
   it('传了设备就写进那台设备（弹窗里选的机器）', async () => {
     await boot(file())
     const workLog = await import('./work-log')
 
-    const result = await workLog.importGitDrafts([draft()], 'dev-remote')
+    const result = await workLog.importGitDrafts([
+      draft(),
+    ], 'dev-remote')
     expect(result.ok).toBe(true)
     expect(result.data?.[0].by).toBe('dev-remote')
     expect(saved).toHaveLength(1)
@@ -213,17 +244,25 @@ describe('从提交生成的设备归属', () => {
   it('追加到已有记录时不改它的 by', async () => {
     const existing = entry('a', 100, 'dev-other', {
       projectId: 'p1',
-      source: { kind: 'git', commits: ['bbb2222'] },
+      source: {
+        kind: 'git',
+        commits: ['bbb2222'],
+      },
     })
     await boot(file([existing]))
     const workLog = await import('./work-log')
 
-    const result = await workLog.importGitDrafts([draft({ appendTo: 'a' })], 'dev-remote')
+    const result = await workLog.importGitDrafts([
+      draft({ appendTo: 'a' }),
+    ], 'dev-remote')
     expect(result.ok).toBe(true)
     expect(result.data?.[0]).toMatchObject({
       id: 'a',
       by: 'dev-other',
-      source: { kind: 'git', commits: ['bbb2222', 'aaa1111'] },
+      source: {
+        kind: 'git',
+        commits: ['bbb2222', 'aaa1111'],
+      },
     })
     expect(result.data?.[0].content).toContain('- 一笔提交')
   })

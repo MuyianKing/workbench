@@ -71,7 +71,10 @@ beforeEach(() => {
   }
   ;(globalThis as { window?: unknown }).window = {
     matchMedia: () => ({ matches: false }),
-    __TAURI__: { core: { invoke }, event },
+    __TAURI__: {
+      core: { invoke },
+      event,
+    },
     workbench: new Proxy({} as Record<string, unknown>, {
       get: (_target, key) => {
         if (key === 'getBootstrap')
@@ -86,7 +89,10 @@ beforeEach(() => {
           return () => () => {}
         if (key === 'updateSettings') {
           return (patch: Record<string, unknown>) => {
-            stubSettings = { ...stubSettings, ...patch }
+            stubSettings = {
+              ...stubSettings,
+              ...patch,
+            }
             return Promise.resolve({ ok: true, data: stubSettings })
           }
         }
@@ -97,8 +103,13 @@ beforeEach(() => {
   ;(globalThis as { document?: unknown }).document = {
     documentElement: {
       dataset: {},
-      classList: { toggle: () => {} },
-      style: { setProperty: () => {}, removeProperty: () => {} },
+      classList: {
+        toggle: () => {},
+      },
+      style: {
+        setProperty: () => {},
+        removeProperty: () => {},
+      },
     },
   }
   setActivePinia(createPinia())
@@ -132,14 +143,16 @@ describe('邮箱角标', () => {
     sendUnread({
       // 比任何本地改动都新的一轮
       checkedAt: Math.floor(Date.now() / 1000) + 5,
-      accounts: [{
-        address: ACCOUNT.address,
-        mails: [
-          { uid: 1, subject: '项目排期', from: '张三 <zhang@corp.com>' },
-          { uid: 2, subject: '促销 双11 狂欢', from: 'shop@jd.com' },
-          { uid: 3, subject: '账单确认', from: 'boss@corp.com' },
-        ],
-      }],
+      accounts: [
+        {
+          address: ACCOUNT.address,
+          mails: [
+            { uid: 1, subject: '项目排期', from: '张三 <zhang@corp.com>' },
+            { uid: 2, subject: '促销 双11 狂欢', from: 'shop@jd.com' },
+            { uid: 3, subject: '账单确认', from: 'boss@corp.com' },
+          ],
+        },
+      ],
     })
     expect(store.unread).toBe(2)
 
@@ -176,20 +189,24 @@ describe('邮箱角标', () => {
     settings.settings.mailAccounts = [ACCOUNT]
     const store = useMailStore()
     store.startWatch()
-    listRows = [summary(1, '项目排期', 'zhang@corp.com', false)]
+    listRows = [
+      summary(1, '项目排期', 'zhang@corp.com', false),
+    ]
     await store.refreshList()
     expect(store.unread).toBe(1)
 
     // 这一轮在清单同步之前就开始了：它看不到刚才的读信动作，整批作废
     sendUnread({
       checkedAt: Math.floor((Date.now() - 60_000) / 1000),
-      accounts: [{
-        address: ACCOUNT.address,
-        mails: [
-          { uid: 1, subject: '项目排期', from: 'zhang@corp.com' },
-          { uid: 2, subject: '旧快照里的新信', from: 'li@corp.com' },
-        ],
-      }],
+      accounts: [
+        {
+          address: ACCOUNT.address,
+          mails: [
+            { uid: 1, subject: '项目排期', from: 'zhang@corp.com' },
+            { uid: 2, subject: '旧快照里的新信', from: 'li@corp.com' },
+          ],
+        },
+      ],
     })
     await settle()
     expect(store.unread).toBe(1)
@@ -197,13 +214,15 @@ describe('邮箱角标', () => {
     // 比本地改动新的一轮：照常采用
     sendUnread({
       checkedAt: Math.floor(Date.now() / 1000) + 60,
-      accounts: [{
-        address: ACCOUNT.address,
-        mails: [
-          { uid: 1, subject: '项目排期', from: 'zhang@corp.com' },
-          { uid: 2, subject: '新到的信', from: 'li@corp.com' },
-        ],
-      }],
+      accounts: [
+        {
+          address: ACCOUNT.address,
+          mails: [
+            { uid: 1, subject: '项目排期', from: 'zhang@corp.com' },
+            { uid: 2, subject: '新到的信', from: 'li@corp.com' },
+          ],
+        },
+      ],
     })
     await settle()
     expect(store.unread).toBe(2)

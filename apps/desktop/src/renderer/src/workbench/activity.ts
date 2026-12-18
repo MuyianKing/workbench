@@ -66,7 +66,10 @@ export async function activityView(repo: string): Promise<ActivityView> {
   scheduleSync(repo)
 
   const days = mergeActivityBreakdowns([local.days, remoteDays])
-  return { total: totalOf(days), days }
+  return {
+    total: totalOf(days),
+    days,
+  }
 }
 
 /**
@@ -86,7 +89,9 @@ async function readRemote(repo: string): Promise<void> {
     const files = await invoke<unknown[]>('activity_sync_shards', { repo, device: id })
     const now = Date.now()
     remoteDays = mergeActivityBreakdowns(
-      (Array.isArray(files) ? files : [])
+      (Array.isArray(files)
+        ? files
+        : [])
         .map(item => sanitizeActivityShard(item))
         .filter((shard): shard is ActivityShard => shard !== null)
         .map(shard => pruneDays(shard.activity, now)),

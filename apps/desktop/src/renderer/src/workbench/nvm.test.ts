@@ -20,7 +20,9 @@ beforeEach(() => {
     __TAURI_INTERNALS__: {
       invoke: (command: string): Promise<unknown> => {
         const handler = handlers[command]
-        return handler ? handler() : Promise.resolve(null)
+        return handler
+          ? handler()
+          : Promise.resolve(null)
       },
     },
   }
@@ -87,7 +89,11 @@ describe('nvm 全局切换', () => {
   })
 
   it('切换成功后带回重新探测的状态', async () => {
-    const next = { available: true, versions: ['20.11.1', '18.20.4'], current: '20.11.1' }
+    const next = {
+      available: true,
+      versions: ['20.11.1', '18.20.4'],
+      current: '20.11.1',
+    }
     handlers.nvm_use = () => Promise.resolve(null)
     handlers.nvm_status = () => Promise.resolve(next)
 

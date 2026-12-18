@@ -8,7 +8,9 @@ function row(pid: number, name: string, inOctets: number, outOctets: number): Pr
 
 describe('processRates', () => {
   it('第一帧只立基准，不报速率', () => {
-    expect(processRates(null, [row(1, 'chrome.exe', 100, 50)], 1000)).toBeNull()
+    expect(processRates(null, [
+      row(1, 'chrome.exe', 100, 50),
+    ], 1000)).toBeNull()
   })
 
   it('按映像名合并多个 PID，大小写不敏感', () => {
@@ -27,34 +29,65 @@ describe('processRates', () => {
   })
 
   it('新出现的进程没有基准，这一帧先跳过', () => {
-    const before = [row(1, 'a.exe', 0, 0)]
-    const now = [row(1, 'a.exe', 1000, 0), row(2, 'b.exe', 9000, 9000)]
-    expect(processRates(before, now, 1000)).toEqual([{ name: 'a.exe', down: 1000, up: 0 }])
+    const before = [
+      row(1, 'a.exe', 0, 0),
+    ]
+    const now = [
+      row(1, 'a.exe', 1000, 0),
+      row(2, 'b.exe', 9000, 9000),
+    ]
+    expect(processRates(before, now, 1000)).toEqual([
+      { name: 'a.exe', down: 1000, up: 0 },
+    ])
   })
 
   it('计数器倒着走按 0 算，不报负速率', () => {
-    const before = [row(1, 'a.exe', 5000, 5000)]
-    const now = [row(1, 'a.exe', 10, 10)]
+    const before = [
+      row(1, 'a.exe', 5000, 5000),
+    ]
+    const now = [
+      row(1, 'a.exe', 10, 10),
+    ]
     expect(processRates(before, now, 1000)).toEqual([])
   })
 
   it('没动的程序不进排行', () => {
-    const before = [row(1, 'a.exe', 1000, 1000), row(2, 'b.exe', 1000, 1000)]
-    const now = [row(1, 'a.exe', 2000, 2000), row(2, 'b.exe', 1000, 1000)]
-    expect(processRates(before, now, 1000)).toEqual([{ name: 'a.exe', down: 1000, up: 1000 }])
+    const before = [
+      row(1, 'a.exe', 1000, 1000),
+      row(2, 'b.exe', 1000, 1000),
+    ]
+    const now = [
+      row(1, 'a.exe', 2000, 2000),
+      row(2, 'b.exe', 1000, 1000),
+    ]
+    expect(processRates(before, now, 1000)).toEqual([
+      { name: 'a.exe', down: 1000, up: 1000 },
+    ])
   })
 
   it('间隔不合理（重复触发 / 被节流）时这一帧不更新', () => {
-    const before = [row(1, 'a.exe', 0, 0)]
-    const now = [row(1, 'a.exe', 1000, 0)]
+    const before = [
+      row(1, 'a.exe', 0, 0),
+    ]
+    const now = [
+      row(1, 'a.exe', 1000, 0),
+    ]
     expect(processRates(before, now, 50)).toBeNull()
     expect(processRates(before, now, 60_000)).toBeNull()
   })
 
   it('取不到名字的进程合并成一行（名字为空串）', () => {
-    const before = [row(1, '', 0, 0), row(2, '', 0, 0)]
-    const now = [row(1, '', 100, 0), row(2, '', 300, 0)]
-    expect(processRates(before, now, 1000)).toEqual([{ name: '', down: 400, up: 0 }])
+    const before = [
+      row(1, '', 0, 0),
+      row(2, '', 0, 0),
+    ]
+    const now = [
+      row(1, '', 100, 0),
+      row(2, '', 300, 0),
+    ]
+    expect(processRates(before, now, 1000)).toEqual([
+      { name: '', down: 400, up: 0 },
+    ])
   })
 })
 

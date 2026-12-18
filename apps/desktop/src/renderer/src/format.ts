@@ -21,7 +21,9 @@ export function formatDurationMs(ms: number): string {
 
 /** 耗时，没有值时给破折号（历史记录里的空值） */
 export function formatDurationOrDash(ms?: number): string {
-  return ms ? formatDurationMs(ms) : '—'
+  return ms
+    ? formatDurationMs(ms)
+    : '—'
 }
 
 /** 运行时长：不足一小时是 m:ss，否则 h:mm:ss */
@@ -31,7 +33,9 @@ export function formatClock(ms: number): string {
   const m = Math.floor((total % 3600) / 60)
   const s = total % 60
   const pad = (n: number): string => String(n).padStart(2, '0')
-  return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`
+  return h > 0
+    ? `${h}:${pad(m)}:${pad(s)}`
+    : `${m}:${pad(s)}`
 }
 
 /** 历史记录时间戳：MM-DD HH:mm；流水这类跨天要分清时刻的给 `withSeconds` */
@@ -111,5 +115,7 @@ export function formatListTime(timestamp: number, now: number): string {
     return ''
 
   const date = dayjs(timestamp)
-  return date.isSame(dayjs(now), 'day') ? date.format('HH:mm') : date.format('MM-DD')
+  return date.isSame(dayjs(now), 'day')
+    ? date.format('HH:mm')
+    : date.format('MM-DD')
 }

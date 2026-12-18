@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { HANDLE_IDS, handleCursor, handlePoint, hitHandle, resizeByHandle } from './handles'
 
-const rect = { x: 100, y: 100, width: 200, height: 100 }
+const rect = {
+  x: 100,
+  y: 100,
+  width: 200,
+  height: 100,
+}
 
 describe('handlePoint', () => {
   it('四角取角', () => {
@@ -40,18 +45,43 @@ describe('hitHandle', () => {
 
 describe('resizeByHandle', () => {
   it('拖角同时改两条边', () => {
-    expect(resizeByHandle(rect, 'nw', { x: 10, y: 20 })).toEqual({ x: 110, y: 120, width: 190, height: 80 })
-    expect(resizeByHandle(rect, 'se', { x: 10, y: 20 })).toEqual({ x: 100, y: 100, width: 210, height: 120 })
+    expect(resizeByHandle(rect, 'nw', { x: 10, y: 20 })).toEqual({
+      x: 110,
+      y: 120,
+      width: 190,
+      height: 80,
+    })
+    expect(resizeByHandle(rect, 'se', { x: 10, y: 20 })).toEqual({
+      x: 100,
+      y: 100,
+      width: 210,
+      height: 120,
+    })
   })
 
   it('拖边只改一条边', () => {
-    expect(resizeByHandle(rect, 'e', { x: 30, y: 999 })).toEqual({ x: 100, y: 100, width: 230, height: 100 })
-    expect(resizeByHandle(rect, 'n', { x: 999, y: -30 })).toEqual({ x: 100, y: 70, width: 200, height: 130 })
+    expect(resizeByHandle(rect, 'e', { x: 30, y: 999 })).toEqual({
+      x: 100,
+      y: 100,
+      width: 230,
+      height: 100,
+    })
+    expect(resizeByHandle(rect, 'n', { x: 999, y: -30 })).toEqual({
+      x: 100,
+      y: 70,
+      width: 200,
+      height: 130,
+    })
   })
 
   it('拖过对边会翻转，不产生负矩形', () => {
     const flipped = resizeByHandle(rect, 'w', { x: 250, y: 0 })
-    expect(flipped).toEqual({ x: 300, y: 100, width: 50, height: 100 })
+    expect(flipped).toEqual({
+      x: 300,
+      y: 100,
+      width: 50,
+      height: 100,
+    })
     expect(flipped.width).toBeGreaterThan(0)
   })
 })

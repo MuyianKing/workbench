@@ -38,7 +38,9 @@ export function relativeLuminance(hex: string): number {
     return 0
   const channel = (value: number): number => {
     const v = value / 255
-    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4
+    return v <= 0.03928
+      ? v / 12.92
+      : ((v + 0.055) / 1.055) ** 2.4
   }
   return 0.2126 * channel(rgb.r) + 0.7152 * channel(rgb.g) + 0.0722 * channel(rgb.b)
 }
@@ -48,7 +50,9 @@ export function relativeLuminance(hex: string): number {
  * 深色系品牌里大量 `#181715` 这类近黑底，0.5 会让中灰底判成白字而糊掉。
  */
 export function inkOn(background: string): string {
-  return relativeLuminance(background) > 0.45 ? '#11151b' : '#ffffff'
+  return relativeLuminance(background) > 0.45
+    ? '#11151b'
+    : '#ffffff'
 }
 
 /**
@@ -71,6 +75,9 @@ export function mixHex(a: string, b: string, t: number): string {
 
 /** WCAG 对比度（1 ~ 21）；读不出的颜色按最暗处理 */
 export function contrastRatio(a: string, b: string): number {
-  const [high, low] = [relativeLuminance(a), relativeLuminance(b)].sort((x, y) => y - x)
+  const [high, low] = [
+    relativeLuminance(a),
+    relativeLuminance(b),
+  ].sort((x, y) => y - x)
   return (high + 0.05) / (low + 0.05)
 }

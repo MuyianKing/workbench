@@ -51,7 +51,12 @@ const TREE_PROPS = { label: 'name', children: 'children' } as const
 const menu = ref<{ x: number, y: number, node: VideoNode } | null>(null)
 
 function expand(ids: string[]): void {
-  emit('update:expanded', [...new Set([...props.expanded, ...ids])])
+  emit('update:expanded', [
+    ...new Set([
+      ...props.expanded,
+      ...ids,
+    ]),
+  ])
 }
 
 function collapse(id: string): void {
@@ -70,7 +75,9 @@ function durationOf(node: VideoNode): string {
   if (node.kind !== 'video')
     return ''
   const duration = node.duration ?? 0
-  return duration > 0 ? formatVideoTime(duration) : '--:--'
+  return duration > 0
+    ? formatVideoTime(duration)
+    : '--:--'
 }
 
 /**

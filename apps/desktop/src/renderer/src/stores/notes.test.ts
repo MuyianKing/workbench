@@ -32,7 +32,14 @@ let failWrite: string | null = null
 let nextMtime = 1000
 
 function node(rel: string, mtimeMs: number): NoteNode {
-  return { id: rel, rel, name: rel.split('/').pop() ?? rel, kind: 'note', children: [], mtimeMs }
+  return {
+    id: rel,
+    rel,
+    name: rel.split('/').pop() ?? rel,
+    kind: 'note',
+    children: [],
+    mtimeMs,
+  }
 }
 
 function fakeWorkbench(): Record<string, unknown> {
@@ -40,13 +47,22 @@ function fakeWorkbench(): Record<string, unknown> {
     get: (_target, key) => {
       if (key === 'getBootstrap')
         return () => null
-      if (key === 'listNotes')
-        return async () => ({ ok: true, data: [...files.keys()].map(rel => node(rel, files.get(rel)?.mtimeMs ?? 0)) })
+      if (key === 'listNotes') {
+        return async () => ({
+          ok: true,
+          data: [
+            ...files.keys(),
+          ].map(rel => node(rel, files.get(rel)?.mtimeMs ?? 0)),
+        })
+      }
       if (key === 'readNote') {
         return async (_root: string, rel: string) => {
           const file = files.get(rel)
           return file
-            ? { ok: true, data: { text: file.text, mtimeMs: file.mtimeMs } }
+            ? {
+                ok: true,
+                data: { text: file.text, mtimeMs: file.mtimeMs },
+              }
             : { ok: false, error: '读取失败' }
         }
       }
@@ -60,8 +76,12 @@ function fakeWorkbench(): Record<string, unknown> {
           return { ok: true, data: mtimeMs }
         }
       }
-      if (key === 'noteRepoState')
-        return async () => ({ ok: true, data: { isRepo: false, origin: '', branch: '' } })
+      if (key === 'noteRepoState') {
+        return async () => ({
+          ok: true,
+          data: { isRepo: false, origin: '', branch: '' },
+        })
+      }
       return () => Promise.resolve({ ok: true, data: {} })
     },
   })
@@ -79,8 +99,13 @@ beforeEach(() => {
   ;(globalThis as { document?: unknown }).document = {
     documentElement: {
       dataset: {},
-      classList: { toggle: () => {} },
-      style: { setProperty: () => {}, removeProperty: () => {} },
+      classList: {
+        toggle: () => {},
+      },
+      style: {
+        setProperty: () => {},
+        removeProperty: () => {},
+      },
     },
   }
   setActivePinia(createPinia())

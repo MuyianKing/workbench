@@ -70,7 +70,9 @@ function refresh(): void {
 }
 
 function actionOf(id: string): 'starting' | 'stopping' | null {
-  return environment.envAction?.id === id ? environment.envAction.kind : null
+  return environment.envAction?.id === id
+    ? environment.envAction.kind
+    : null
 }
 </script>
 

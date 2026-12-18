@@ -217,7 +217,9 @@ function dock(): void {
   }
   closing = true
   clearUpNext()
-  const time = Number.isFinite(video.currentTime) ? video.currentTime : 0
+  const time = Number.isFinite(video.currentTime)
+    ? video.currentTime
+    : 0
   const playing = !video.paused
   video.pause()
   void window.workbench.reportVideoWindow({
@@ -249,7 +251,13 @@ async function toggleTop(): Promise<void> {
 
 // ---------- 快捷键 ----------
 
-const HANDLED_KEYS = new Set(['Space', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'])
+const HANDLED_KEYS = new Set([
+  'Space',
+  'ArrowLeft',
+  'ArrowRight',
+  'ArrowUp',
+  'ArrowDown',
+])
 
 /** 焦点落在文本框里时一个键都不拦（这扇窗里目前没有输入框，留着同一道闸） */
 function typingOn(event: KeyboardEvent): boolean {

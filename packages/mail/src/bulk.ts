@@ -57,7 +57,9 @@ export function sanitizeMailBulkSenders(value: unknown): string[] {
     return []
   const seen = new Set<string>()
   for (const item of value) {
-    const address = typeof item === 'string' ? item.trim().toLowerCase() : ''
+    const address = typeof item === 'string'
+      ? item.trim().toLowerCase()
+      : ''
     if (!address.includes('@') || /\s/.test(address))
       continue
     seen.add(address)

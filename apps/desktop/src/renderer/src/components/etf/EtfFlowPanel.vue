@@ -26,8 +26,12 @@ const bars = computed(() => {
     date: day.date,
     value: day.total,
     // 半区归一：零线在 50%，正柱往上、负柱往下
-    height: day.total !== 0 ? Math.max(2, Math.round(Math.abs(day.total) / maxAbs * 50)) : 0,
-    label: index % every === 0 ? formatDayKey(day.date) : '',
+    height: day.total !== 0
+      ? Math.max(2, Math.round(Math.abs(day.total) / maxAbs * 50))
+      : 0,
+    label: index % every === 0
+      ? formatDayKey(day.date)
+      : '',
   }))
 })
 
@@ -67,13 +71,26 @@ const tipX = computed(() =>
 /** 浮卡内容：日期 + 净买卖（红买绿卖） */
 const tip = computed(() => {
   const index = hoverIndex.value
-  const bar = index !== null ? bars.value[index] : undefined
+  const bar = index !== null
+    ? bars.value[index]
+    : undefined
   if (!bar)
     return null
   const rows: Array<{ label: string, value: string, tone?: 'in' | 'out' }> = [
-    { label: '净买卖', value: `${formatYi(bar.value, true)} 亿`, tone: bar.value > 0 ? 'in' : bar.value < 0 ? 'out' : undefined },
+    {
+      label: '净买卖',
+      value: `${formatYi(bar.value, true)} 亿`,
+      tone: bar.value > 0
+        ? 'in'
+        : bar.value < 0
+          ? 'out'
+          : undefined,
+    },
   ]
-  return { caption: formatDayKey(bar.date, true), rows }
+  return {
+    caption: formatDayKey(bar.date, true),
+    rows,
+  }
 })
 </script>
 

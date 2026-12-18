@@ -62,7 +62,10 @@ function pick(name: string): void {
 }
 
 // 点别处 / 右键别处 / Esc / 滚轮 / 窗口变化都收起（骨架在 composables 里）
-useFloatingDismiss({ panel: () => panel.value, onDismiss: () => emit('close') })
+useFloatingDismiss({
+  panel: () => panel.value,
+  onDismiss: () => emit('close'),
+})
 
 onMounted(place)
 </script>

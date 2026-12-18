@@ -63,7 +63,9 @@ describe('sanitizeQuickApps', () => {
   })
 
   it('缺 id 时用注入的工厂补一个', () => {
-    const list = sanitizeQuickApps([{ target: 'D:\\a.exe' }], makeId)
+    const list = sanitizeQuickApps([
+      { target: 'D:\\a.exe' },
+    ], makeId)
     expect(list[0].id).toMatch(/^id-\d+$/)
   })
 
@@ -81,7 +83,14 @@ describe('sanitizeQuickApps', () => {
 
   it('旧数据里的启动参数与工作目录被丢掉（这两项已经不再支持）', () => {
     const list = sanitizeQuickApps(
-      [{ id: 'a', target: 'D:\\a.exe', args: '--new-window', cwd: 'D:\\work' }],
+      [
+        {
+          id: 'a',
+          target: 'D:\\a.exe',
+          args: '--new-window',
+          cwd: 'D:\\work',
+        },
+      ],
       makeId,
     )
     expect(list[0]).toEqual({

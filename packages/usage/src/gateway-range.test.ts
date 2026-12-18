@@ -26,18 +26,38 @@ describe('creditsSinceDayStart', () => {
 
   it('只加今日零点起的 credit，0 与缺字段都不算', () => {
     const rows = [
-      { ts: at(2026, 11, 25, 0), credit: 1.5 }, // 今日零点整
-      { ts: at(2026, 11, 25, 9), credit: 2.25 },
-      { ts: at(2026, 11, 25, 10), credit: 0 },
-      { ts: at(2026, 11, 25, 11), credit: null },
-      { ts: at(2026, 11, 24, 23), credit: 100 }, // 昨天
+      {
+        ts: at(2026, 11, 25, 0),
+        credit: 1.5,
+      }, // 今日零点整
+      {
+        ts: at(2026, 11, 25, 9),
+        credit: 2.25,
+      },
+      {
+        ts: at(2026, 11, 25, 10),
+        credit: 0,
+      },
+      {
+        ts: at(2026, 11, 25, 11),
+        credit: null,
+      },
+      {
+        ts: at(2026, 11, 24, 23),
+        credit: 100,
+      }, // 昨天
     ]
     expect(creditsSinceDayStart(rows, now)).toBeCloseTo(3.75)
   })
 
   it('按 UTC+8 自然日换档，不跟随本机时区', () => {
     // 北京时间 11-25 00:30 = UTC 11-24 16:30
-    expect(creditsSinceDayStart([{ ts: at(2026, 11, 25, 0.5), credit: 4 }], now)).toBe(4)
+    expect(creditsSinceDayStart([
+      {
+        ts: at(2026, 11, 25, 0.5),
+        credit: 4,
+      },
+    ], now)).toBe(4)
   })
 })
 

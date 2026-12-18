@@ -25,7 +25,9 @@ const managers = PACKAGE_MANAGERS
  * `null` 的意思是「还没问到」而不是「没装」—— 探测要起子进程，几百毫秒到几秒才回来。
  */
 const pmLabel = computed(() =>
-  environment.packageManagers ? '' : environment.probing ? '检测中…' : '未检测到',
+  environment.packageManagers
+    ? ''
+    : environment.probing ? '检测中…' : '未检测到',
 )
 
 function available(key: PackageManagerKey): boolean {
@@ -62,8 +64,12 @@ const nvmTip = computed(() => {
   if (!nvm.available)
     return nvm.error || '未检测到 nvm 安装'
   return [
-    nvm.current ? `当前 v${nvm.current}` : '当前版本未知',
-    nvm.versions.length ? `已装 ${nvm.versions.length} 个版本 · 点击全局切换` : '',
+    nvm.current
+      ? `当前 v${nvm.current}`
+      : '当前版本未知',
+    nvm.versions.length
+      ? `已装 ${nvm.versions.length} 个版本 · 点击全局切换`
+      : '',
     nvm.error ?? '',
   ]
     .filter(Boolean)
@@ -92,8 +98,11 @@ const nrmLabel = computed(() => {
     return environment.probing ? '检测中…' : '未检测到'
   if (!nrm.available)
     return '未安装'
-  if (!nrm.registries.length)
-    return nrm.version ? `已安装 v${nrm.version}` : '已安装'
+  if (!nrm.registries.length) {
+    return nrm.version
+      ? `已安装 v${nrm.version}`
+      : '已安装'
+  }
   return nrm.current ?? '未识别'
 })
 
@@ -106,8 +115,12 @@ const nrmTip = computed(() => {
     return '通过 npm 全局安装 nrm（npm 镜像源管理器）'
   const current = nrmRegistries.value.find(item => item.name === nrm.current)
   return [
-    nrm.version ? `nrm v${nrm.version}` : 'nrm',
-    current ? `${current.name} · ${current.url}` : '',
+    nrm.version
+      ? `nrm v${nrm.version}`
+      : 'nrm',
+    current
+      ? `${current.name} · ${current.url}`
+      : '',
     nrm.error ?? '',
     nrm.registries.length ? '点击切换镜像源' : '',
   ]
@@ -116,7 +129,9 @@ const nrmTip = computed(() => {
 })
 
 function registryTip(item: NrmRegistry): string {
-  return item.current ? `${item.url}（当前）` : item.url
+  return item.current
+    ? `${item.url}（当前）`
+    : item.url
 }
 
 async function switchRegistry(name: unknown): Promise<void> {

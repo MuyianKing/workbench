@@ -10,7 +10,9 @@ import { computed } from 'vue'
 
 const props = defineProps<{ count: number }>()
 
-const text = computed(() => (props.count > 99 ? '99+' : String(props.count)))
+const text = computed(() => (props.count > 99
+  ? '99+'
+  : String(props.count)))
 </script>
 
 <template>

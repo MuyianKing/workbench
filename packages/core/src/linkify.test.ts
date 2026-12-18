@@ -4,7 +4,9 @@ import { splitLinks } from './linkify'
 describe('splitLinks', () => {
   it('没有地址时原样返回一段文本', () => {
     const text = '  ➜  Local:   ready in 320 ms'
-    expect(splitLinks(text)).toEqual([{ text, url: null }])
+    expect(splitLinks(text)).toEqual([
+      { text, url: null },
+    ])
   })
 
   it('切出中间的一段地址', () => {
@@ -41,11 +43,15 @@ describe('splitLinks', () => {
 
   it('只认带协议的地址，裸域名原样保留', () => {
     const text = 'see README.md or localhost:5173'
-    expect(splitLinks(text)).toEqual([{ text, url: null }])
+    expect(splitLinks(text)).toEqual([
+      { text, url: null },
+    ])
   })
 
   it('只有协议头不算链接', () => {
-    expect(splitLinks('http://')).toEqual([{ text: 'http://', url: null }])
+    expect(splitLinks('http://')).toEqual([
+      { text: 'http://', url: null },
+    ])
   })
 
   it('空串返回空数组', () => {

@@ -11,12 +11,17 @@ function entry(mtime: number, dataUrl = PNG): IconCacheEntry {
 
 describe('sanitizeIconCache', () => {
   it('保留合法条目', () => {
-    const raw = { [TARGET]: entry(1700000000000) }
+    const raw = {
+      [TARGET]: entry(1700000000000),
+    }
     expect(sanitizeIconCache(raw, new Set([TARGET]))).toEqual(raw)
   })
 
   it('丢掉已经不在快捷启动列表里的程序', () => {
-    const raw = { [TARGET]: entry(1), 'C:\\gone.exe': entry(2) }
+    const raw = {
+      [TARGET]: entry(1),
+      'C:\\gone.exe': entry(2),
+    }
     expect(Object.keys(sanitizeIconCache(raw, new Set([TARGET])))).toEqual([TARGET])
   })
 

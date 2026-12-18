@@ -30,7 +30,9 @@ export function defaultQuickAppName(target: string): string {
   const file = trimmed.split(/[\\/]/).pop() ?? ''
   const dot = file.lastIndexOf('.')
   // dot === 0 是 `.gitignore` 这类隐藏文件，去掉扩展名就什么都不剩了，保留原名
-  const name = dot > 0 ? file.slice(0, dot) : file
+  const name = dot > 0
+    ? file.slice(0, dot)
+    : file
   return name.trim() || file
 }
 
@@ -52,17 +54,25 @@ export function sanitizeQuickApps(raw: unknown, makeId: () => string): QuickApp[
       return
     const value = item as Partial<QuickApp>
 
-    const target = typeof value.target === 'string' ? value.target.trim() : ''
+    const target = typeof value.target === 'string'
+      ? value.target.trim()
+      : ''
     if (!target)
       return
 
-    const name = typeof value.name === 'string' ? value.name.trim() : ''
-    const order = typeof value.order === 'number' && Number.isFinite(value.order) ? value.order : index
+    const name = typeof value.name === 'string'
+      ? value.name.trim()
+      : ''
+    const order = typeof value.order === 'number' && Number.isFinite(value.order)
+      ? value.order
+      : index
 
     list.push({
       order,
       app: {
-        id: typeof value.id === 'string' && value.id ? value.id : makeId(),
+        id: typeof value.id === 'string' && value.id
+          ? value.id
+          : makeId(),
         name: name || defaultQuickAppName(target),
         target,
         order: 0,

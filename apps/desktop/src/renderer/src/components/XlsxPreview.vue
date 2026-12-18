@@ -69,8 +69,11 @@ async function load(): Promise<void> {
     })
   }
   catch (err) {
-    if (id === runId)
-      error.value = err instanceof Error ? err.message : '这个文件画不出来'
+    if (id === runId) {
+      error.value = err instanceof Error
+        ? err.message
+        : '这个文件画不出来'
+    }
   }
 }
 

@@ -47,14 +47,18 @@ const nodeVersionModel = computed({
 })
 
 const systemNodeLabel = computed(() =>
-  systemNode.value ? `跟随系统（v${systemNode.value}）` : '跟随系统',
+  systemNode.value
+    ? `跟随系统（v${systemNode.value}）`
+    : '跟随系统',
 )
 
 /** 项目要求与实际生效版本（选了 nvm 版本就是那个，否则是系统 node） */
 const nodeState = computed(() => {
   const required = project.value?.nodeRequirement?.trim()
   const selected = project.value?.nodeVersion?.trim()
-  const actual = selected ? environment.installedNodeVersion(selected) ?? selected : systemNode.value
+  const actual = selected
+    ? environment.installedNodeVersion(selected) ?? selected
+    : systemNode.value
   if (!required || !actual)
     return null
   return {
@@ -73,7 +77,9 @@ function nodeOptionLabel(version: string): string {
   // 项目没声明要求时，「匹配」说明不了什么，不打标签
   if (required && satisfiesNodeVersion(required, version))
     tags.push('匹配要求')
-  return tags.length ? `v${version}（${tags.join(' / ')}）` : `v${version}`
+  return tags.length
+    ? `v${version}（${tags.join(' / ')}）`
+    : `v${version}`
 }
 
 /** 当前版本不满足要求时，给出 nvm 里第一个能救场的版本 */

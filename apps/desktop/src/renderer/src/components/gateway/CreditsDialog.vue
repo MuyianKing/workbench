@@ -52,14 +52,18 @@ interface Row {
 }
 
 function number(value: number): string {
-  return Number.isInteger(value) ? String(value) : value.toFixed(2)
+  return Number.isInteger(value)
+    ? String(value)
+    : value.toFixed(2)
 }
 
 function rowOf(item: GatewayPackage, index: number, enterprise: boolean, now: number): Row {
   const verdict = creditExpiry(item, now, { enterprise })
   const at = item.expiresAt
   // 个人号的无期限包没有「哪天」可说；企业额度把周期结束日给出来
-  const date = at !== null && (!item.noExpiry || enterprise) ? creditExpiryDate(at) : ''
+  const date = at !== null && (!item.noExpiry || enterprise)
+    ? creditExpiryDate(at)
+    : ''
   return {
     key: `${item.code || item.name}-${at ?? 'none'}-${index}`,
     name: item.name,

@@ -19,8 +19,11 @@ export function prefersDark(): boolean {
 
 /** 主进程推主题之前，先按设置自算一次，避免首帧闪一下白底 */
 export function resolveTheme(value: AppSettings): EffectiveTheme {
-  if (value.theme === 'system')
-    return prefersDark() ? 'dark' : 'light'
+  if (value.theme === 'system') {
+    return prefersDark()
+      ? 'dark'
+      : 'light'
+  }
   return value.theme
 }
 
@@ -111,7 +114,10 @@ export function useSettingsTheme(options: {
    * 设置里一改就跟着落地：主题没变时 applyTheme 会直接返回，所以挑色后的落点是这条 watch。
    * 首次加载、别的窗口改设置推回来的整份设置也都经它。
    */
-  watch([() => settings.value.accentColor, () => settings.value.accentInk], applyAccentColor, {
+  watch([
+    () => settings.value.accentColor,
+    () => settings.value.accentInk,
+  ], applyAccentColor, {
     immediate: true,
   })
 
@@ -122,7 +128,9 @@ export function useSettingsTheme(options: {
    * 指定了相反的明或暗。origin 传点击位置，过渡动画从图标那一点扩散开。
    */
   function toggleTheme(origin?: ThemeOrigin | null): Promise<boolean> {
-    const next: ThemeSource = effectiveTheme.value === 'dark' ? 'light' : 'dark'
+    const next: ThemeSource = effectiveTheme.value === 'dark'
+      ? 'light'
+      : 'dark'
     return updateSettings({ theme: next }, origin)
   }
 

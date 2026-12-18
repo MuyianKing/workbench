@@ -59,15 +59,21 @@ export function sanitizeAccount(raw: unknown): AccountProfile | null {
 
   if (!isAuthProvider(input.provider))
     return null
-  const login = typeof input.login === 'string' ? input.login.trim() : ''
+  const login = typeof input.login === 'string'
+    ? input.login.trim()
+    : ''
   if (!login)
     return null
 
-  const name = typeof input.name === 'string' ? input.name.trim() : ''
+  const name = typeof input.name === 'string'
+    ? input.name.trim()
+    : ''
 
   return {
     provider: input.provider,
-    id: typeof input.id === 'string' ? input.id.trim() : '',
+    id: typeof input.id === 'string'
+      ? input.id.trim()
+      : '',
     login,
     name: name || null,
     // 头像只认 data URL：Rust 侧拉下来转好的才是这个形状。

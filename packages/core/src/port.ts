@@ -11,7 +11,9 @@ export const PORT_MAX = 65535
 
 export function parsePort(input: unknown): number | undefined {
   if (typeof input === 'number') {
-    return Number.isInteger(input) && input >= PORT_MIN && input <= PORT_MAX ? input : undefined
+    return Number.isInteger(input) && input >= PORT_MIN && input <= PORT_MAX
+      ? input
+      : undefined
   }
 
   if (typeof input !== 'string')
@@ -22,5 +24,7 @@ export function parsePort(input: unknown): number | undefined {
     return undefined
 
   const value = Number(text)
-  return Number.isInteger(value) && value >= PORT_MIN && value <= PORT_MAX ? value : undefined
+  return Number.isInteger(value) && value >= PORT_MIN && value <= PORT_MAX
+    ? value
+    : undefined
 }

@@ -388,7 +388,9 @@ function stageContext(): CanvasRenderingContext2D | null {
  */
 function settledAnnotations(): Annotation[] {
   const dragged = draft.value?.id
-  return dragged ? annotations.value.filter(item => item.id !== dragged) : annotations.value
+  return dragged
+    ? annotations.value.filter(item => item.id !== dragged)
+    : annotations.value
 }
 
 function redraw(): void {
@@ -443,8 +445,12 @@ function redraw(): void {
       // 选中那条的样子：拖把手改大小时画的是**正被你拖的那一份**（draft），
       // 不然把手会留在旧的位置上、看着像没跟上
       const index = pickedAnnotation.value
-      const picked = index === null ? null : annotations.value[index]
-      const chrome = draft.value && picked && draft.value.id === picked.id ? draft.value : picked
+      const picked = index === null
+        ? null
+        : annotations.value[index]
+      const chrome = draft.value && picked && draft.value.id === picked.id
+        ? draft.value
+        : picked
       if (chrome)
         drawPickedChrome(ctx, chrome)
     }
@@ -463,7 +469,16 @@ function drawSelectionChrome(ctx: CanvasRenderingContext2D, rect: Rect): void {
 
   const radius = Math.max(3, 4 * scale.value)
   ctx.fillStyle = '#ffffff'
-  for (const id of ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'] as const) {
+  for (const id of [
+    'nw',
+    'n',
+    'ne',
+    'e',
+    'se',
+    's',
+    'sw',
+    'w',
+  ] as const) {
     const point = handlePoint(rect, id)
     ctx.beginPath()
     ctx.rect(point.x - radius, point.y - radius, radius * 2, radius * 2)
@@ -484,7 +499,9 @@ function drawSizeLabel(ctx: CanvasRenderingContext2D, rect: Rect): void {
   const width = ctx.measureText(text).width + padding * 2
   const height = size + padding * 2
   // 上方摆不下就摆到选区里面，别跑出屏幕
-  const top = rect.y - height - 4 >= 0 ? rect.y - height - 4 : rect.y + 4
+  const top = rect.y - height - 4 >= 0
+    ? rect.y - height - 4
+    : rect.y + 4
   const left = Math.min(rect.x, ctx.canvas.width - width)
 
   ctx.fillStyle = 'rgba(28, 30, 34, 0.92)'
@@ -539,8 +556,18 @@ function drawCrosshair(ctx: CanvasRenderingContext2D): void {
 function viewportBox(): { left: number, top: number, width: number, height: number } {
   const box = stage.value?.getBoundingClientRect()
   return box
-    ? { left: box.left, top: box.top, width: box.width, height: box.height }
-    : { left: 0, top: 0, width: canvasSize.value.width, height: canvasSize.value.height }
+    ? {
+        left: box.left,
+        top: box.top,
+        width: box.width,
+        height: box.height,
+      }
+    : {
+        left: 0,
+        top: 0,
+        width: canvasSize.value.width,
+        height: canvasSize.value.height,
+      }
 }
 
 function toCanvas(event: PointerEvent | MouseEvent): Point {
@@ -548,7 +575,12 @@ function toCanvas(event: PointerEvent | MouseEvent): Point {
 }
 
 function fullRect(): Rect {
-  return { x: 0, y: 0, width: canvasSize.value.width, height: canvasSize.value.height }
+  return {
+    x: 0,
+    y: 0,
+    width: canvasSize.value.width,
+    height: canvasSize.value.height,
+  }
 }
 
 // ---------- 鼠标 ----------
@@ -568,9 +600,13 @@ function onPointerDown(event: PointerEvent): void {
   const live = rect !== null && !rectIsEmpty(rect, MIN_SELECTION)
 
   dragOrigin = point
-  dragSelection = rect ? { ...rect } : null
+  dragSelection = rect
+    ? { ...rect }
+    : null
   // 上一刻选中的那条先记下来：把手要在「清掉选中」之前判（压在把手上是改大小，不是重选）
-  const picked = pickedAnnotation.value === null ? null : annotations.value[pickedAnnotation.value]
+  const picked = pickedAnnotation.value === null
+    ? null
+    : annotations.value[pickedAnnotation.value]
   pickedAnnotation.value = null
 
   // **把手优先于别的动作**（选区的把手、选中标注的把手都一样）：按在一个把手上就是改尺寸，
@@ -655,7 +691,12 @@ function onPointerDown(event: PointerEvent): void {
   settleFresh()
   mode = 'create'
   creating.value = true
-  selection.value = { x: point.x, y: point.y, width: 0, height: 0 }
+  selection.value = {
+    x: point.x,
+    y: point.y,
+    width: 0,
+    height: 0,
+  }
 }
 
 function onPointerMove(event: PointerEvent): void {
@@ -774,15 +815,39 @@ function buildDraft(point: Point): Annotation {
 
   if (tool === 'pen' || tool === 'highlight') {
     draftPoints = [...draftPoints, point]
-    return { id, tool, points: draftPoints, color: color.value, width: strokeWidth.value }
+    return {
+      id,
+      tool,
+      points: draftPoints,
+      color: color.value,
+      width: strokeWidth.value,
+    }
   }
 
-  if (tool === 'mosaic')
-    return { id, tool, start: dragOrigin, end: point, block: block.value }
+  if (tool === 'mosaic') {
+    return {
+      id,
+      tool,
+      start: dragOrigin,
+      end: point,
+      block: block.value,
+    }
+  }
 
   // 文字不会走到这儿（它是点一下开输入框）；真走到了也按矩形收场
-  const shape: 'rect' | 'ellipse' | 'arrow' = tool === 'ellipse' ? 'ellipse' : tool === 'arrow' ? 'arrow' : 'rect'
-  return { id, tool: shape, start: dragOrigin, end: point, color: color.value, width: strokeWidth.value }
+  const shape: 'rect' | 'ellipse' | 'arrow' = tool === 'ellipse'
+    ? 'ellipse'
+    : tool === 'arrow'
+      ? 'arrow'
+      : 'rect'
+  return {
+    id,
+    tool: shape,
+    start: dragOrigin,
+    end: point,
+    color: color.value,
+    width: strokeWidth.value,
+  }
 }
 
 function updatePixelReadout(): void {
@@ -817,7 +882,9 @@ function updatePixelReadout(): void {
 function updateHoverCursor(point: Point): void {
   const rect = selection.value
   if (!rect || rectIsEmpty(rect, MIN_SELECTION)) {
-    pointerCursor.value = activeTool.value === 'text' ? 'text' : 'crosshair'
+    pointerCursor.value = activeTool.value === 'text'
+      ? 'text'
+      : 'crosshair'
     return
   }
 
@@ -829,7 +896,9 @@ function updateHoverCursor(point: Point): void {
 
   // 选中那条的把手（改大小）：形状与选区一致，也是「按在把手上就是缩放」
   const picked = pickedOf()
-  const pickedHandle = picked ? hitAnnotationHandle(picked, point, HANDLE_TOLERANCE * scale.value) : null
+  const pickedHandle = picked
+    ? hitAnnotationHandle(picked, point, HANDLE_TOLERANCE * scale.value)
+    : null
   if (pickedHandle) {
     pointerCursor.value = handleCursor(pickedHandle)
     return
@@ -844,7 +913,9 @@ function updateHoverCursor(point: Point): void {
 
   pointerCursor.value = activeTool.value
     ? 'crosshair'
-    : rectContains(rect, point) ? 'move' : 'crosshair'
+    : rectContains(rect, point)
+      ? 'move'
+      : 'crosshair'
 }
 
 // ---------- 撤销栈 ----------
@@ -871,7 +942,9 @@ function commitEdit(next: Annotation[], id: string): void {
 /** 当前那条（刚画完还没定稿的）；不在 / 已经被删掉时 null */
 function freshOf(): Annotation | null {
   const id = freshId.value
-  return id === null ? null : annotations.value.find(item => item.id === id) ?? null
+  return id === null
+    ? null
+    : annotations.value.find(item => item.id === id) ?? null
 }
 
 /**
@@ -937,7 +1010,9 @@ function deleteSelected(): void {
 /** 当前选中的那条标注（没选中 / 下标过期时 null） */
 function pickedOf(): Annotation | null {
   const index = pickedAnnotation.value
-  return index === null ? null : annotations.value[index] ?? null
+  return index === null
+    ? null
+    : annotations.value[index] ?? null
 }
 
 /**
@@ -988,8 +1063,12 @@ watch(block, (next) => {
 watch(textSize, (next) => {
   const picked = pickedOf()
   // 文字改字号要连那个量出来的框一起换（命中判定与选中框都靠它，见 restyleAnnotation）
-  if (picked?.tool === 'text' && picked.size !== next)
-    applyToPicked({ size: next, box: measureTextSize(picked.text, next) })
+  if (picked?.tool === 'text' && picked.size !== next) {
+    applyToPicked({
+      size: next,
+      box: measureTextSize(picked.text, next),
+    })
+  }
 })
 
 // ---------- 键盘 ----------
@@ -1116,8 +1195,16 @@ function nudge(event: KeyboardEvent): void {
     return
   const step = event.shiftKey ? 10 : 1
   const delta = {
-    x: event.key === 'ArrowLeft' ? -step : event.key === 'ArrowRight' ? step : 0,
-    y: event.key === 'ArrowUp' ? -step : event.key === 'ArrowDown' ? step : 0,
+    x: event.key === 'ArrowLeft'
+      ? -step
+      : event.key === 'ArrowRight'
+        ? step
+        : 0,
+    y: event.key === 'ArrowUp'
+      ? -step
+      : event.key === 'ArrowDown'
+        ? step
+        : 0,
   }
   selection.value = clampRect({ ...rect, x: rect.x + delta.x, y: rect.y + delta.y }, fullRect())
   redraw()
@@ -1199,7 +1286,9 @@ const textInputStyle = computed(() => {
   // 高也要兜底：空的时候这个框量出来是 0，直接用它框就是零高（光标都不见了）；
   // 留一行的高度，与画布上量出来的那一块（ceil(字号 × 1.3)）同一个值
   const lineHeight = Math.ceil(textSize.value * TEXT_LINE_HEIGHT) / pixels
-  const height = dom ? `${Math.max(dom.height, lineHeight)}px` : `${box.height / pixels}px`
+  const height = dom
+    ? `${Math.max(dom.height, lineHeight)}px`
+    : `${box.height / pixels}px`
   return {
     left: `${at.x}px`,
     top: `${at.y}px`,
@@ -1250,8 +1339,12 @@ const ocrSpans = computed(() => {
 
   const box = viewportBox()
   const canvas = canvasSize.value
-  const scaleX = box.width > 0 ? canvas.width / box.width : 1
-  const scaleY = box.height > 0 ? canvas.height / box.height : 1
+  const scaleX = box.width > 0
+    ? canvas.width / box.width
+    : 1
+  const scaleY = box.height > 0
+    ? canvas.height / box.height
+    : 1
   // 选区左上角（画布像素）→ 视口，词坐标再除同一套比例加过去（与 canvasToViewport 严格同源）
   const origin = canvasToViewport({ x: rect.x, y: rect.y }, box, canvas)
   return layoutOcrSpans(lines).map(line =>
@@ -1278,7 +1371,11 @@ function roundedSelection(): { x: number, y: number, width: number, height: numb
   const rect = selection.value
   if (!rect || !hasSelection.value)
     return null
-  const crop = clampRect({ ...rect, x: Math.round(rect.x), y: Math.round(rect.y) }, fullRect())
+  const crop = clampRect({
+    ...rect,
+    x: Math.round(rect.x),
+    y: Math.round(rect.y),
+  }, fullRect())
   return {
     x: Math.round(crop.x),
     y: Math.round(crop.y),
@@ -1298,7 +1395,9 @@ async function startOcr(): Promise<void> {
   if (token !== sessionSeq)
     return
   if (!result.ok || !result.data?.length) {
-    failTransient(result.ok ? '这一块里没认出文字' : result.error ?? '取字失败')
+    failTransient(result.ok
+      ? '这一块里没认出文字'
+      : result.error ?? '取字失败')
     return
   }
   ocrRect.value = region
@@ -1321,7 +1420,9 @@ async function ocrCopy(): Promise<void> {
   if (token !== sessionSeq)
     return
   if (!result.ok || !result.data?.length) {
-    failTransient(result.ok ? '这一块里没认出文字' : result.error ?? '取字失败')
+    failTransient(result.ok
+      ? '这一块里没认出文字'
+      : result.error ?? '取字失败')
     return
   }
 
@@ -1354,7 +1455,9 @@ function exitOcr(): void {
 async function copyOcr(): Promise<void> {
   const picked = window.getSelection()?.toString() ?? ''
   const all = ocrSpans.value?.map(line => line.map(span => span.text).join('')).join('\n') ?? ''
-  const text = picked.trim() ? picked : all
+  const text = picked.trim()
+    ? picked
+    : all
   if (!text.trim())
     return
   const result = await window.workbench.copyText(text)
@@ -1394,7 +1497,9 @@ async function compose(): Promise<Blob | null> {
 
 async function pngBase64(): Promise<string | null> {
   const blob = await compose()
-  return blob ? blobToBase64(blob) : null
+  return blob
+    ? blobToBase64(blob)
+    : null
 }
 
 async function copy(): Promise<void> {
@@ -1408,7 +1513,11 @@ async function copy(): Promise<void> {
   // （见 docs/modules/screenshot.md 的「复制这条路的快路径」）
   const token = sessionSeq
   if (annotations.value.length === 0 && !draft.value && !textEditing.value) {
-    const crop = clampRect({ ...rect, x: Math.round(rect.x), y: Math.round(rect.y) }, fullRect())
+    const crop = clampRect({
+      ...rect,
+      x: Math.round(rect.x),
+      y: Math.round(rect.y),
+    }, fullRect())
     const result = await window.workbench.copyFrame({
       x: Math.round(crop.x),
       y: Math.round(crop.y),
@@ -1456,7 +1565,12 @@ async function save(): Promise<void> {
   const picked = await window.workbench.pickSavePath({
     title: '截图另存为',
     defaultPath: name,
-    filters: [{ name: 'PNG 图片', extensions: ['png'] }],
+    filters: [
+      {
+        name: 'PNG 图片',
+        extensions: ['png'],
+      },
+    ],
   })
   if (!picked)
     return
@@ -1480,7 +1594,10 @@ async function pin(): Promise<void> {
   }
 
   const size = initialPinSize(
-    { width: Math.round(rect.width), height: Math.round(rect.height) },
+    {
+      width: Math.round(rect.width),
+      height: Math.round(rect.height),
+    },
     { width: frame.width, height: frame.height },
   )
   // 钉图窗口就摆在选区原处：虚拟桌面物理坐标 = 这块屏的原点 + 选区在本屏的位置
@@ -1618,7 +1735,13 @@ function measureToolbar(): void {
 
 // freshId 也在名单里：它一翻，参数那一排跟着换（见 optionTool），高度可能跟着变；
 // 取字那一层进出时工具条整个换了一副，也要重量一次
-watch([toolbarVisible, activeTool, freshId, ocrLines, () => annotations.value.length], () => {
+watch([
+  toolbarVisible,
+  activeTool,
+  freshId,
+  ocrLines,
+  () => annotations.value.length,
+], () => {
   void nextTick(measureToolbar)
 })
 
@@ -1657,8 +1780,12 @@ const magnifierStyle = computed(() => {
   const box = viewportBox()
   const at = canvasToViewport(cursor.value, box, canvasSize.value)
   const total = MAGNIFIER_SIDE + 72
-  const x = at.x + 24 + total > box.width ? at.x - 24 - total : at.x + 24
-  const y = at.y + 24 + MAGNIFIER_SIDE + 46 > box.height ? at.y - 24 - MAGNIFIER_SIDE - 46 : at.y + 24
+  const x = at.x + 24 + total > box.width
+    ? at.x - 24 - total
+    : at.x + 24
+  const y = at.y + 24 + MAGNIFIER_SIDE + 46 > box.height
+    ? at.y - 24 - MAGNIFIER_SIDE - 46
+    : at.y + 24
   return { left: `${Math.max(8, x)}px`, top: `${Math.max(8, y)}px` }
 })
 

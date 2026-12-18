@@ -16,11 +16,17 @@ defineProps<{
 
 /** 净买卖着色：红买绿卖（本页唯一的彩色例外，口径见 EtfSummaryCards） */
 function flowClass(value: number): string {
-  return value > 0 ? 'is-in' : value < 0 ? 'is-out' : 'is-flat'
+  return value > 0
+    ? 'is-in'
+    : value < 0
+      ? 'is-out'
+      : 'is-flat'
 }
 
 function navText(nav: number): string {
-  return nav > 0 ? nav.toFixed(3) : '—'
+  return nav > 0
+    ? nav.toFixed(3)
+    : '—'
 }
 </script>
 

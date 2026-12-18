@@ -6,7 +6,14 @@ import { appendGitContent, buildGitDrafts, mergeGitCommits, parseGitCommitLog, p
 describe('parseProjectGitBranchList', () => {
   it('收短名、去重、去空白，current 去空白', () => {
     expect(parseProjectGitBranchList({
-      branches: ['main', ' dev ', '', null, 'dev', 'feature/x'],
+      branches: [
+        'main',
+        ' dev ',
+        '',
+        null,
+        'dev',
+        'feature/x',
+      ],
       current: ' main ',
     })).toEqual({
       branches: ['main', 'dev', 'feature/x'],
@@ -51,21 +58,27 @@ function entry(
     status: 'done',
     createdAt,
     updatedAt: options.updatedAt ?? createdAt,
-    ...(projectId ? { projectId } : {}),
-    ...(options.source ? { source: options.source } : {}),
+    ...(projectId
+      ? { projectId }
+      : {}),
+    ...(options.source
+      ? { source: options.source }
+      : {}),
   }
 }
 
 describe('buildGitDrafts', () => {
   it('一个项目一天一条：组内按时间从早到晚，只列提交标题', () => {
     const drafts = buildGitDrafts(
-      [{
-        project: project('p1', '项目甲'),
-        log: log([
-          commit('bbb2222', new Date(2026, 8, 15, 14, 0).getTime(), '下午的改动'),
-          commit('aaa1111', new Date(2026, 8, 15, 9, 0).getTime(), '上午的改动'),
-        ]),
-      }],
+      [
+        {
+          project: project('p1', '项目甲'),
+          log: log([
+            commit('bbb2222', new Date(2026, 8, 15, 14, 0).getTime(), '下午的改动'),
+            commit('aaa1111', new Date(2026, 8, 15, 9, 0).getTime(), '上午的改动'),
+          ]),
+        },
+      ],
       '2026-09-15',
       '2026-09-15',
       [],
@@ -84,14 +97,16 @@ describe('buildGitDrafts', () => {
 
   it('只收选中范围内的提交：不同天各生成一条，范围外的不进草稿', () => {
     const drafts = buildGitDrafts(
-      [{
-        project: project('p1'),
-        log: log([
-          commit('aaa1111', new Date(2026, 8, 14, 20, 0).getTime(), '昨天'),
-          commit('bbb2222', new Date(2026, 8, 15, 9, 0).getTime(), '今天'),
-          commit('ccc3333', new Date(2026, 8, 10, 9, 0).getTime(), '上周'),
-        ]),
-      }],
+      [
+        {
+          project: project('p1'),
+          log: log([
+            commit('aaa1111', new Date(2026, 8, 14, 20, 0).getTime(), '昨天'),
+            commit('bbb2222', new Date(2026, 8, 15, 9, 0).getTime(), '今天'),
+            commit('ccc3333', new Date(2026, 8, 10, 9, 0).getTime(), '上周'),
+          ]),
+        },
+      ],
       '2026-09-14',
       '2026-09-15',
       [],
@@ -110,7 +125,12 @@ describe('buildGitDrafts', () => {
     ]
 
     const mine = buildGitDrafts(
-      [{ project: project('p1'), log: log(commits, 'ME@test') }],
+      [
+        {
+          project: project('p1'),
+          log: log(commits, 'ME@test'),
+        },
+      ],
       '2026-09-15',
       '2026-09-15',
       [],
@@ -118,7 +138,12 @@ describe('buildGitDrafts', () => {
     expect(mine[0].content).toBe('- 我的')
 
     const all = buildGitDrafts(
-      [{ project: project('p1'), log: log(commits, '') }],
+      [
+        {
+          project: project('p1'),
+          log: log(commits, ''),
+        },
+      ],
       '2026-09-15',
       '2026-09-15',
       [],
@@ -130,17 +155,22 @@ describe('buildGitDrafts', () => {
     const existing = entry('2026-09-15', 'e1', 'p1', {
       content: '- 上午的改动',
       updatedAt: 100,
-      source: { kind: 'git', commits: ['aaa1111'] },
+      source: {
+        kind: 'git',
+        commits: ['aaa1111'],
+      },
     })
 
     const drafts = buildGitDrafts(
-      [{
-        project: project('p1'),
-        log: log([
-          commit('aaa1111', new Date(2026, 8, 15, 9, 0).getTime(), '上午的改动'),
-          commit('bbb2222', new Date(2026, 8, 15, 14, 0).getTime(), '下午的改动'),
-        ]),
-      }],
+      [
+        {
+          project: project('p1'),
+          log: log([
+            commit('aaa1111', new Date(2026, 8, 15, 9, 0).getTime(), '上午的改动'),
+            commit('bbb2222', new Date(2026, 8, 15, 14, 0).getTime(), '下午的改动'),
+          ]),
+        },
+      ],
       '2026-09-15',
       '2026-09-15',
       [existing],
@@ -158,18 +188,28 @@ describe('buildGitDrafts', () => {
     const handwritten = entry('2026-09-15', 'hand', 'p1', { content: '手写' })
     const older = entry('2026-09-15', 'old', 'p1', {
       updatedAt: 100,
-      source: { kind: 'git', commits: ['aaa1111'] },
+      source: {
+        kind: 'git',
+        commits: ['aaa1111'],
+      },
     })
     const newer = entry('2026-09-15', 'new', 'p1', {
       updatedAt: 200,
-      source: { kind: 'git', commits: ['aaa1111'] },
+      source: {
+        kind: 'git',
+        commits: ['aaa1111'],
+      },
     })
 
     const drafts = buildGitDrafts(
-      [{
-        project: project('p1'),
-        log: log([commit('bbb2222', new Date(2026, 8, 15, 9, 0).getTime(), '新提交')]),
-      }],
+      [
+        {
+          project: project('p1'),
+          log: log([
+            commit('bbb2222', new Date(2026, 8, 15, 9, 0).getTime(), '新提交'),
+          ]),
+        },
+      ],
       '2026-09-15',
       '2026-09-15',
       [handwritten, older, newer],
@@ -182,8 +222,14 @@ describe('buildGitDrafts', () => {
     const shared = commit('aaa1111', new Date(2026, 8, 15, 9, 0).getTime(), '共用提交')
     const drafts = buildGitDrafts(
       [
-        { project: project('p1'), log: log([shared]) },
-        { project: project('p2'), log: log([shared]) },
+        {
+          project: project('p1'),
+          log: log([shared]),
+        },
+        {
+          project: project('p2'),
+          log: log([shared]),
+        },
       ],
       '2026-09-15',
       '2026-09-15',
@@ -196,8 +242,14 @@ describe('buildGitDrafts', () => {
   it('不是仓库 / 没有提交时不生成草稿', () => {
     const drafts = buildGitDrafts(
       [
-        { project: project('p1'), log: { isRepo: false, userEmail: '', commits: [] } },
-        { project: project('p2'), log: log([]) },
+        {
+          project: project('p1'),
+          log: { isRepo: false, userEmail: '', commits: [] },
+        },
+        {
+          project: project('p2'),
+          log: log([]),
+        },
       ],
       '2026-09-15',
       '2026-09-15',
@@ -213,7 +265,12 @@ describe('parseGitCommitLog', () => {
       isRepo: true,
       userEmail: ' me@test ',
       commits: [
-        { hash: 'AAA1111', time: 1_000, authorEmail: 'me@test', subject: '好' },
+        {
+          hash: 'AAA1111',
+          time: 1_000,
+          authorEmail: 'me@test',
+          subject: '好',
+        },
         { hash: '', time: 1_000, subject: '没哈希' },
         { hash: 'bbb2222', time: 0, subject: '没时间' },
         { hash: 'ccc3333', time: 1_000, subject: '   ' },
@@ -224,7 +281,14 @@ describe('parseGitCommitLog', () => {
     expect(parsed).toEqual({
       isRepo: true,
       userEmail: 'me@test',
-      commits: [{ hash: 'aaa1111', time: 1_000, authorEmail: 'me@test', subject: '好' }],
+      commits: [
+        {
+          hash: 'aaa1111',
+          time: 1_000,
+          authorEmail: 'me@test',
+          subject: '好',
+        },
+      ],
     })
   })
 

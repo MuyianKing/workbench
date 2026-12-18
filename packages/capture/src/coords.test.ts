@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { canvasToViewport, monitorAt, viewportToCanvas, virtualBounds } from './coords'
 
-const box = { left: 100, top: 50, width: 400, height: 300 }
+const box = {
+  left: 100,
+  top: 50,
+  width: 400,
+  height: 300,
+}
 const canvas = { width: 800, height: 600 }
 
 describe('viewportToCanvas / canvasToViewport', () => {
@@ -28,18 +33,60 @@ describe('viewportToCanvas / canvasToViewport', () => {
 describe('virtualBounds', () => {
   it('把并排的两块屏包成一个矩形', () => {
     const bounds = virtualBounds([
-      { index: 0, name: 'A', x: 0, y: 0, width: 1920, height: 1080, scale: 1 },
-      { index: 1, name: 'B', x: 1920, y: 0, width: 2560, height: 1440, scale: 1.5 },
+      {
+        index: 0,
+        name: 'A',
+        x: 0,
+        y: 0,
+        width: 1920,
+        height: 1080,
+        scale: 1,
+      },
+      {
+        index: 1,
+        name: 'B',
+        x: 1920,
+        y: 0,
+        width: 2560,
+        height: 1440,
+        scale: 1.5,
+      },
     ])
-    expect(bounds).toEqual({ x: 0, y: 0, width: 4480, height: 1440 })
+    expect(bounds).toEqual({
+      x: 0,
+      y: 0,
+      width: 4480,
+      height: 1440,
+    })
   })
 
   it('左边那块屏是负坐标（Windows 允许多屏往左上排）', () => {
     const bounds = virtualBounds([
-      { index: 0, name: 'A', x: 0, y: 0, width: 1920, height: 1080, scale: 1 },
-      { index: 1, name: 'B', x: -1280, y: -200, width: 1280, height: 1024, scale: 1 },
+      {
+        index: 0,
+        name: 'A',
+        x: 0,
+        y: 0,
+        width: 1920,
+        height: 1080,
+        scale: 1,
+      },
+      {
+        index: 1,
+        name: 'B',
+        x: -1280,
+        y: -200,
+        width: 1280,
+        height: 1024,
+        scale: 1,
+      },
     ])
-    expect(bounds).toEqual({ x: -1280, y: -200, width: 3200, height: 1280 })
+    expect(bounds).toEqual({
+      x: -1280,
+      y: -200,
+      width: 3200,
+      height: 1280,
+    })
   })
 
   it('一块屏都没有时是空矩形', () => {
@@ -49,8 +96,24 @@ describe('virtualBounds', () => {
 
 describe('monitorAt', () => {
   const monitors = [
-    { index: 0, name: 'A', x: 0, y: 0, width: 1920, height: 1080, scale: 1 },
-    { index: 1, name: 'B', x: 1920, y: 0, width: 1280, height: 1024, scale: 1.25 },
+    {
+      index: 0,
+      name: 'A',
+      x: 0,
+      y: 0,
+      width: 1920,
+      height: 1080,
+      scale: 1,
+    },
+    {
+      index: 1,
+      name: 'B',
+      x: 1920,
+      y: 0,
+      width: 1280,
+      height: 1024,
+      scale: 1.25,
+    },
   ]
 
   it('落在哪块屏上报哪块', () => {

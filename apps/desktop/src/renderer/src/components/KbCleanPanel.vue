@@ -62,7 +62,9 @@ const WRITE_LIMIT = 12
 const createdShown = computed(() => props.created.slice(0, WRITE_LIMIT))
 const updatedShown = computed(() => props.updated.slice(0, WRITE_LIMIT))
 function restText(list: string[]): string {
-  return list.length > WRITE_LIMIT ? `还有 ${list.length - WRITE_LIMIT} 条没有列出` : ''
+  return list.length > WRITE_LIMIT
+    ? `还有 ${list.length - WRITE_LIMIT} 条没有列出`
+    : ''
 }
 
 const scroller = ref<HTMLElement | null>(null)

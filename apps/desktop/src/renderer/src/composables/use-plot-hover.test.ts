@@ -27,7 +27,19 @@ describe('usePlotHover', () => {
   function moveEvent(clientX: number): MouseEvent {
     return {
       clientX,
-      currentTarget: { getBoundingClientRect: () => ({ left: 100, width: 300, top: 0, height: 10, right: 400, bottom: 10, x: 100, y: 0, toJSON: () => ({}) }) },
+      currentTarget: {
+        getBoundingClientRect: () => ({
+          left: 100,
+          width: 300,
+          top: 0,
+          height: 10,
+          right: 400,
+          bottom: 10,
+          x: 100,
+          y: 0,
+          toJSON: () => ({}),
+        }),
+      },
     } as unknown as MouseEvent
   }
 

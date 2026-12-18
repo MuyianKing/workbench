@@ -46,7 +46,10 @@ const brandStyle = computed(() => ({
   fontWeight: safeCssValue(demo.value.small?.fontWeight) ?? '600',
 }))
 
-const linkStyle = computed(() => ({ ...typeCss(demo.value.small, 11), color: 'var(--card-muted)' }))
+const linkStyle = computed(() => ({
+  ...typeCss(demo.value.small, 11),
+  color: 'var(--card-muted)',
+}))
 
 const eyebrowStyle = computed(() => ({
   ...typeCss(demo.value.small, 10),
@@ -54,7 +57,10 @@ const eyebrowStyle = computed(() => ({
   letterSpacing: safeCssValue(demo.value.small?.letterSpacing) ?? '0.08em',
 }))
 
-const titleStyle = computed(() => ({ ...typeCss(demo.value.hero, CARD_TYPE.title), color: 'var(--card-ink)' }))
+const titleStyle = computed(() => ({
+  ...typeCss(demo.value.hero, CARD_TYPE.title),
+  color: 'var(--card-ink)',
+}))
 
 const subtitleStyle = computed(() => ({
   ...typeCss(demo.value.body, CARD_TYPE.text),

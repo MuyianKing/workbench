@@ -17,7 +17,12 @@ describe('fromDrag', () => {
 
 describe('normalizeRect', () => {
   it('负宽高翻成正常矩形', () => {
-    expect(normalizeRect({ x: 40, y: 60, width: -30, height: -40 })).toEqual({ x: 10, y: 20, width: 30, height: 40 })
+    expect(normalizeRect({
+      x: 40,
+      y: 60,
+      width: -30,
+      height: -40,
+    })).toEqual({ x: 10, y: 20, width: 30, height: 40 })
   })
 
   it('正常的原样返回', () => {
@@ -30,11 +35,21 @@ describe('clampRect', () => {
   const bounds = { x: 0, y: 0, width: 100, height: 80 }
 
   it('越界的两条边收回来', () => {
-    expect(clampRect({ x: -10, y: -10, width: 200, height: 200 }, bounds)).toEqual(bounds)
+    expect(clampRect({
+      x: -10,
+      y: -10,
+      width: 200,
+      height: 200,
+    }, bounds)).toEqual(bounds)
   })
 
   it('整个在外面时收成零宽，不倒挂', () => {
-    const clamped = clampRect({ x: 500, y: 500, width: 10, height: 10 }, bounds)
+    const clamped = clampRect({
+      x: 500,
+      y: 500,
+      width: 10,
+      height: 10,
+    }, bounds)
     expect(clamped.width).toBe(0)
     expect(clamped.height).toBe(0)
     expect(clamped.x).toBe(100)
@@ -47,7 +62,12 @@ describe('clampRect', () => {
   })
 
   it('负宽度的中间态先归一化再夹', () => {
-    expect(clampRect({ x: 30, y: 30, width: -20, height: -10 }, bounds)).toEqual({ x: 10, y: 20, width: 20, height: 10 })
+    expect(clampRect({
+      x: 30,
+      y: 30,
+      width: -20,
+      height: -10,
+    }, bounds)).toEqual({ x: 10, y: 20, width: 20, height: 10 })
   })
 })
 
@@ -89,6 +109,11 @@ describe('unionRect / growRect / rectIsEmpty / rectsEqual', () => {
   })
 
   it('rectSizeText 是「宽 × 高」', () => {
-    expect(rectSizeText({ x: 0, y: 0, width: 1024.4, height: 768.6 })).toBe('1024 × 769')
+    expect(rectSizeText({
+      x: 0,
+      y: 0,
+      width: 1024.4,
+      height: 768.6,
+    })).toBe('1024 × 769')
   })
 })

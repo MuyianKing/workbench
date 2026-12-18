@@ -32,7 +32,10 @@ describe('textLines', () => {
 describe('measureTextBlock', () => {
   it('单行：宽按量出来的字宽、高按一个字号的 1.3 倍', () => {
     const box = measureTextBlock(stubContext(), '三个字', 24)
-    expect(box).toEqual({ width: 30, height: Math.ceil(24 * TEXT_LINE_HEIGHT) })
+    expect(box).toEqual({
+      width: 30,
+      height: Math.ceil(24 * TEXT_LINE_HEIGHT),
+    })
   })
 
   it('多行：宽取最长的那一行，高按行数累加', () => {

@@ -46,8 +46,12 @@ export type CanvasSize = Size
  * 不依赖 devicePixelRatio，也不怕窗口被挪到另一块缩放的屏上。
  */
 export function viewportToCanvas(client: Point, box: ViewportBox, canvas: CanvasSize): Point {
-  const scaleX = box.width > 0 ? canvas.width / box.width : 1
-  const scaleY = box.height > 0 ? canvas.height / box.height : 1
+  const scaleX = box.width > 0
+    ? canvas.width / box.width
+    : 1
+  const scaleY = box.height > 0
+    ? canvas.height / box.height
+    : 1
   return {
     x: (client.x - box.left) * scaleX,
     y: (client.y - box.top) * scaleY,
@@ -56,8 +60,12 @@ export function viewportToCanvas(client: Point, box: ViewportBox, canvas: Canvas
 
 /** 画布像素 → 视口坐标（工具条、尺寸标签摆位用）：用上面同一个比例做除法，两边严格互逆 */
 export function canvasToViewport(point: Point, box: ViewportBox, canvas: CanvasSize): Point {
-  const scaleX = box.width > 0 ? canvas.width / box.width : 1
-  const scaleY = box.height > 0 ? canvas.height / box.height : 1
+  const scaleX = box.width > 0
+    ? canvas.width / box.width
+    : 1
+  const scaleY = box.height > 0
+    ? canvas.height / box.height
+    : 1
   return {
     x: box.left + point.x / scaleX,
     y: box.top + point.y / scaleY,
@@ -73,7 +81,12 @@ export function virtualBounds(monitors: MonitorGeometry[]): Rect {
   const top = Math.min(...monitors.map(item => item.y))
   const right = Math.max(...monitors.map(item => item.x + item.width))
   const bottom = Math.max(...monitors.map(item => item.y + item.height))
-  return { x: left, y: top, width: right - left, height: bottom - top }
+  return {
+    x: left,
+    y: top,
+    width: right - left,
+    height: bottom - top,
+  }
 }
 
 /** 虚拟桌面物理坐标落在哪块屏上（都不在时回那块屏都没有的 null） */

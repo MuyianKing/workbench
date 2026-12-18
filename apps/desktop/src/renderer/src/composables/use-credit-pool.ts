@@ -66,5 +66,13 @@ export function useCreditPool<Credits>() {
     }
   }
 
-  return { credits, pending, pruneCredits, throttled, markQueried, resetThrottle, queryCredits }
+  return {
+    credits,
+    pending,
+    pruneCredits,
+    throttled,
+    markQueried,
+    resetThrottle,
+    queryCredits,
+  }
 }

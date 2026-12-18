@@ -36,7 +36,9 @@ export async function stampContact(contact: MailContact, deleted = false): Promi
     updatedAt: Date.now(),
     by: id,
   }
-  return deleted ? { ...stamped, deleted: true } : stamped
+  return deleted
+    ? { ...stamped, deleted: true }
+    : stamped
 }
 
 /** 拿本机通讯录：settings 里存的是含墓碑的完整记录，展示时由 store 过滤 */
@@ -66,7 +68,9 @@ export async function syncMailContacts(repo: string, device: { id: string, name:
     // 先拉别的机器的分片（命令里先刷新克隆、跳过本机那份）
     const raw = await invoke<unknown[]>('mail_contacts_sync_pull', { repo, device: device.id })
     const shards: MailContactShard[] = []
-    for (const item of Array.isArray(raw) ? raw : []) {
+    for (const item of Array.isArray(raw)
+      ? raw
+      : []) {
       const shard = sanitizeMailContactShard(item)
       if (shard)
         shards.push(shard)

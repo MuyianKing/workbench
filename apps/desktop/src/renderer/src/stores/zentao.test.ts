@@ -47,7 +47,15 @@ let stubSettings: Record<string, unknown>
 const SESSION = { id: 'session-1', baseUrl: 'https://zentao.example/zentao', account: 'alice' }
 
 function bug(id: number, title = `Bug ${id}`) {
-  return { id, title, status: 'active', severity: 2, pri: 1, openedDate: '2026-10-15 08:00:00', assignedTo: 'alice' }
+  return {
+    id,
+    title,
+    status: 'active',
+    severity: 2,
+    pri: 1,
+    openedDate: '2026-10-15 08:00:00',
+    assignedTo: 'alice',
+  }
 }
 
 function invoke(command: string, args?: Record<string, unknown>): Promise<unknown> {
@@ -61,14 +69,29 @@ function invoke(command: string, args?: Record<string, unknown>): Promise<unknow
       watchRegistrations.push(Number(args?.pollMinutes))
       return Promise.resolve(null)
     case 'zentao_notify':
-      notifyCalls.push([String(args?.sessionId), Number(args?.count), String(args?.title)])
-      return notifyFails ? Promise.reject('通知渠道不可用') : Promise.resolve(null)
+      notifyCalls.push([
+        String(args?.sessionId),
+        Number(args?.count),
+        String(args?.title),
+      ])
+      return notifyFails
+        ? Promise.reject('通知渠道不可用')
+        : Promise.resolve(null)
     // 禅道的 /v1/products 在本部署下是空的：产品清单由后端从账号资料取，且只给 id
     case 'zentao_products':
-      return Promise.resolve({ page: 1, total: 1, limit: 1, products: [{ id: 7 }] })
+      return Promise.resolve({
+        page: 1,
+        total: 1,
+        limit: 1,
+        products: [
+          { id: 7 },
+        ],
+      })
     case 'zentao_open_site':
       openSiteCalls += 1
-      return openSiteFails ? Promise.reject('禅道账号密码没配置') : Promise.resolve(null)
+      return openSiteFails
+        ? Promise.reject('禅道账号密码没配置')
+        : Promise.resolve(null)
     case 'zentao_page': {
       pageArgs.push({ ...args })
       const round = rounds[Math.min(roundIndex, rounds.length - 1)]
@@ -79,7 +102,12 @@ function invoke(command: string, args?: Record<string, unknown>): Promise<unknow
       }
       if (!round || !round.ok)
         return Promise.reject('连接禅道失败，请检查地址与网络')
-      return Promise.resolve({ bugs: round.bugs, page: 1, total: round.bugs.length, limit: 100 })
+      return Promise.resolve({
+        bugs: round.bugs,
+        page: 1,
+        total: round.bugs.length,
+        limit: 100,
+      })
     }
     default:
       return Promise.resolve(null)
@@ -114,7 +142,10 @@ beforeEach(() => {
   }
   ;(globalThis as { window?: unknown }).window = {
     matchMedia: () => ({ matches: false }),
-    __TAURI__: { core: { invoke }, event },
+    __TAURI__: {
+      core: { invoke },
+      event,
+    },
     // 其余通道兜底（settings store 建好就会推程序名、跟一次背景图之类）；
     // updateSettings 必须回一份**完整**设置 —— store 直接拿它当新状态，
     // 缺字段（如 hiddenViews）会让其它 store 的 watch 抛错
@@ -124,7 +155,10 @@ beforeEach(() => {
           return () => null
         if (key === 'updateSettings') {
           return (patch: Record<string, unknown>) => {
-            stubSettings = { ...stubSettings, ...patch }
+            stubSettings = {
+              ...stubSettings,
+              ...patch,
+            }
             return Promise.resolve({ ok: true, data: stubSettings })
           }
         }
@@ -135,8 +169,13 @@ beforeEach(() => {
   ;(globalThis as { document?: unknown }).document = {
     documentElement: {
       dataset: {},
-      classList: { toggle: () => {} },
-      style: { setProperty: () => {}, removeProperty: () => {} },
+      classList: {
+        toggle: () => {},
+      },
+      style: {
+        setProperty: () => {},
+        removeProperty: () => {},
+      },
     },
   }
   setActivePinia(createPinia())
@@ -171,7 +210,15 @@ describe('禅道后台检查', () => {
     expect(checkHandlers).toHaveLength(1)
     expect(watchRegistrations).toEqual([30])
 
-    rounds = [{ ok: true, bugs: [bug(1), bug(2)] }]
+    rounds = [
+      {
+        ok: true,
+        bugs: [
+          bug(1),
+          bug(2),
+        ],
+      },
+    ]
     checkHandlers[0]({ payload: null })
     await settle()
     // 首次建立基线，不弹通知
@@ -182,13 +229,29 @@ describe('禅道后台检查', () => {
 
   it('新增才通知：旧编号重新指派也算，且汇总条数与首条标题', async () => {
     await bootStore()
-    rounds = [{ ok: true, bugs: [bug(1)] }]
+    rounds = [
+      {
+        ok: true,
+        bugs: [
+          bug(1),
+        ],
+      },
+    ]
     checkHandlers[0]({ payload: null })
     await settle()
     expect(notifyCalls).toEqual([])
 
     // 老编号 1 还在，新增 2、5；列表按编号降序，通知正文取排最前的那条（编号最大的新增）
-    rounds = [{ ok: true, bugs: [bug(1), bug(2), bug(5)] }]
+    rounds = [
+      {
+        ok: true,
+        bugs: [
+          bug(1),
+          bug(2),
+          bug(5),
+        ],
+      },
+    ]
     checkHandlers[0]({ payload: null })
     await settle()
     expect(notifyCalls).toHaveLength(1)
@@ -199,17 +262,34 @@ describe('禅道后台检查', () => {
 
   it('取数失败不推进基线：下一轮仍能认出中间新增的', async () => {
     const store = await bootStore()
-    rounds = [{ ok: true, bugs: [bug(1)] }]
+    rounds = [
+      {
+        ok: true,
+        bugs: [
+          bug(1),
+        ],
+      },
+    ]
     checkHandlers[0]({ payload: null })
     await settle()
 
-    rounds = [{ ok: false, bugs: [] }]
+    rounds = [
+      { ok: false, bugs: [] },
+    ]
     checkHandlers[0]({ payload: null })
     await settle()
     expect(notifyCalls).toEqual([])
     expect(store.error).toContain('禅道')
 
-    rounds = [{ ok: true, bugs: [bug(1), bug(2)] }]
+    rounds = [
+      {
+        ok: true,
+        bugs: [
+          bug(1),
+          bug(2),
+        ],
+      },
+    ]
     checkHandlers[0]({ payload: null })
     await settle()
     expect(notifyCalls).toHaveLength(1)
@@ -218,12 +298,27 @@ describe('禅道后台检查', () => {
 
   it('通知发失败留着下轮重试，且成功时不会把同一批报两遍', async () => {
     const store = await bootStore()
-    rounds = [{ ok: true, bugs: [bug(1)] }]
+    rounds = [
+      {
+        ok: true,
+        bugs: [
+          bug(1),
+        ],
+      },
+    ]
     checkHandlers[0]({ payload: null })
     await settle()
 
     notifyFails = true
-    rounds = [{ ok: true, bugs: [bug(1), bug(2)] }]
+    rounds = [
+      {
+        ok: true,
+        bugs: [
+          bug(1),
+          bug(2),
+        ],
+      },
+    ]
     checkHandlers[0]({ payload: null })
     await settle()
     expect(notifyCalls).toHaveLength(1)
@@ -248,7 +343,14 @@ describe('禅道后台检查', () => {
     await bootStore()
     settings.settings.zentaoPollMinutes = 0
     await settle()
-    rounds = [{ ok: true, bugs: [bug(1)] }]
+    rounds = [
+      {
+        ok: true,
+        bugs: [
+          bug(1),
+        ],
+      },
+    ]
     checkHandlers[0]({ payload: null })
     await settle()
     expect(roundIndex).toBe(0)
@@ -257,7 +359,14 @@ describe('禅道后台检查', () => {
 
   it('取数在途时并发调用共用同一轮，不各开一条', async () => {
     await bootStore()
-    rounds = [{ ok: true, bugs: [bug(1)] }]
+    rounds = [
+      {
+        ok: true,
+        bugs: [
+          bug(1),
+        ],
+      },
+    ]
     checkHandlers[0]({ payload: null })
     checkHandlers[0]({ payload: null })
     await settle()
@@ -281,14 +390,28 @@ describe('禅道入口', () => {
 
   it('换账号重登后基线重立：那一轮不把新账号的存量报成新增', async () => {
     await bootStore()
-    rounds = [{ ok: true, bugs: [bug(5)] }]
+    rounds = [
+      {
+        ok: true,
+        bugs: [
+          bug(5),
+        ],
+      },
+    ]
     checkHandlers[0]({ payload: null })
     await settle()
 
     // 认证过期 → 重登，回来的却是另一个账号：基线作废，重新建立
     authExpiresOnce = true
     loginOverride = { id: 'session-2', baseUrl: SESSION.baseUrl, account: 'bob' }
-    rounds = [{ ok: true, bugs: [bug(9)] }]
+    rounds = [
+      {
+        ok: true,
+        bugs: [
+          bug(9),
+        ],
+      },
+    ]
     checkHandlers[0]({ payload: null })
     await settle()
     expect(logins).toBe(2)
@@ -299,20 +422,44 @@ describe('禅道入口', () => {
 describe('禅道未读角标', () => {
   it('后台发现的新增累加到角标，列表里消失的编号自动剔除并落盘', async () => {
     const store = await bootStore()
-    rounds = [{ ok: true, bugs: [bug(1)] }]
+    rounds = [
+      {
+        ok: true,
+        bugs: [
+          bug(1),
+        ],
+      },
+    ]
     checkHandlers[0]({ payload: null })
     await settle()
     // 首轮只立基线，不把存量报成未读
     expect(store.unread).toBe(0)
 
-    rounds = [{ ok: true, bugs: [bug(1), bug(2), bug(5)] }]
+    rounds = [
+      {
+        ok: true,
+        bugs: [
+          bug(1),
+          bug(2),
+          bug(5),
+        ],
+      },
+    ]
     checkHandlers[0]({ payload: null })
     await settle()
     expect(store.unread).toBe(2)
     expect(stubSettings.zentaoUnreadBugs).toEqual([5, 2])
 
     // 5 被解决 / 改派：它不再需要看，角标掉回 1，落盘同步
-    rounds = [{ ok: true, bugs: [bug(1), bug(2)] }]
+    rounds = [
+      {
+        ok: true,
+        bugs: [
+          bug(1),
+          bug(2),
+        ],
+      },
+    ]
     checkHandlers[0]({ payload: null })
     await settle()
     expect(store.unread).toBe(1)
@@ -325,12 +472,27 @@ describe('禅道未读角标', () => {
     const store = await bootStore()
     expect(store.unread).toBe(1)
 
-    rounds = [{ ok: true, bugs: [bug(1), bug(7)] }]
+    rounds = [
+      {
+        ok: true,
+        bugs: [
+          bug(1),
+          bug(7),
+        ],
+      },
+    ]
     checkHandlers[0]({ payload: null })
     await settle()
     expect(store.unread).toBe(1)
 
-    rounds = [{ ok: true, bugs: [bug(1)] }]
+    rounds = [
+      {
+        ok: true,
+        bugs: [
+          bug(1),
+        ],
+      },
+    ]
     checkHandlers[0]({ payload: null })
     await settle()
     expect(store.unread).toBe(0)
@@ -338,12 +500,27 @@ describe('禅道未读角标', () => {
 
   it('点开禅道（顶栏图标）清零角标，并把待发通知一起作废', async () => {
     const store = await bootStore()
-    rounds = [{ ok: true, bugs: [bug(1)] }]
+    rounds = [
+      {
+        ok: true,
+        bugs: [
+          bug(1),
+        ],
+      },
+    ]
     checkHandlers[0]({ payload: null })
     await settle()
 
     notifyFails = true
-    rounds = [{ ok: true, bugs: [bug(1), bug(2)] }]
+    rounds = [
+      {
+        ok: true,
+        bugs: [
+          bug(1),
+          bug(2),
+        ],
+      },
+    ]
     checkHandlers[0]({ payload: null })
     await settle()
     expect(store.unread).toBe(1)
@@ -361,11 +538,27 @@ describe('禅道未读角标', () => {
 
   it('系统通知被点（Rust 已在浏览器打开站点）同样算看过：角标清零', async () => {
     const store = await bootStore()
-    rounds = [{ ok: true, bugs: [bug(1)] }]
+    rounds = [
+      {
+        ok: true,
+        bugs: [
+          bug(1),
+        ],
+      },
+    ]
     checkHandlers[0]({ payload: null })
     await settle()
 
-    rounds = [{ ok: true, bugs: [bug(1), bug(2), bug(3)] }]
+    rounds = [
+      {
+        ok: true,
+        bugs: [
+          bug(1),
+          bug(2),
+          bug(3),
+        ],
+      },
+    ]
     checkHandlers[0]({ payload: null })
     await settle()
     expect(store.unread).toBe(2)

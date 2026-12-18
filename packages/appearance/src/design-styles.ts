@@ -119,7 +119,9 @@ export function hueOf(hex: string): number {
     hue = (b - r) / span + 2
   else hue = (r - g) / span + 4
   hue *= 60
-  return hue < 0 ? hue + 360 : hue
+  return hue < 0
+    ? hue + 360
+    : hue
 }
 
 /**
@@ -143,8 +145,11 @@ export function colorFamily(hex: string): ColorFamily {
   if (hue < 0)
     return '中性'
   // 粉与红用「红偏冷 + 偏亮」区分，纯靠色相分不开
-  if (hue < 12 || hue >= 345)
-    return b > r * 0.62 && max > 0.55 ? '粉' : '红'
+  if (hue < 12 || hue >= 345) {
+    return b > r * 0.62 && max > 0.55
+      ? '粉'
+      : '红'
+  }
   if (hue < 40)
     return '橙'
   if (hue < 68)
@@ -248,7 +253,9 @@ export function expandTokenRefs(
     }
     return resolved
   })
-  return failed ? undefined : expanded.trim() || undefined
+  return failed
+    ? undefined
+    : expanded.trim() || undefined
 }
 
 /** 只放行看起来像 CSS 值的短字符串，挡住 `url(...)`、分号、花括号这类会改变样式表结构的输入 */
@@ -278,7 +285,9 @@ export function lineHeightCss(raw: unknown, fontSize: unknown): string | undefin
   if (!value)
     return undefined
   const asRatio = (pixels: number): string | undefined => {
-    const size = Number(/([\d.]+)/.exec(typeof fontSize === 'string' ? fontSize : '')?.[1] ?? '')
+    const size = Number(/([\d.]+)/.exec(typeof fontSize === 'string'
+      ? fontSize
+      : '')?.[1] ?? '')
     if (!Number.isFinite(size) || size <= 0)
       return undefined
     return String(Math.min(2, Math.max(0.8, Math.round((pixels / size) * 100) / 100)))
@@ -315,14 +324,18 @@ export function componentStyle(token: DesignComponentToken, style: DesignStyle):
   // 硬猜会把白字放到浅底上。
   const color
     = safeCssValue(expandTokenRefs(token.textColor, style))
-      ?? (background && parseHex(background) ? inkOn(background) : undefined)
+      ?? (background && parseHex(background)
+        ? inkOn(background)
+        : undefined)
   const borderColor = safeCssValue(expandTokenRefs(token.borderColor, style))
   const borderWidth = safeCssValue(expandTokenRefs(token.borderWidth, style))
   const borderStyle = safeCssValue(expandTokenRefs(token.borderStyle, style)) ?? (borderWidth ? 'solid' : undefined)
   // 有的规格把描边整条写在 `border` 里（`2px solid {colors.ink-deep}`），能展开就用它
   const border
     = safeCssValue(expandTokenRefs(token.border, style))
-      ?? (borderColor ? `${borderWidth ?? '1px'} ${borderStyle ?? 'solid'} ${borderColor}` : undefined)
+      ?? (borderColor
+        ? `${borderWidth ?? '1px'} ${borderStyle ?? 'solid'} ${borderColor}`
+        : undefined)
   return {
     background,
     color,
@@ -1089,7 +1102,13 @@ export function spacingLabel(style: DesignStyle, key: string): string {
 // ---------------------------------------------------------------- 配色分组
 
 /** 详情页配色的分组标题，顺序即显示顺序 */
-export const COLOR_GROUPS = ['品牌与强调', '表面与画布', '文字与线条', '语义状态', '其它'] as const
+export const COLOR_GROUPS = [
+  '品牌与强调',
+  '表面与画布',
+  '文字与线条',
+  '语义状态',
+  '其它',
+] as const
 export type ColorGroup = (typeof COLOR_GROUPS)[number]
 
 const GROUP_RULES: Array<[ColorGroup, RegExp]> = [
@@ -1163,7 +1182,9 @@ export function familyCounts(
 export function categoryCounts(styles: DesignStyle[]): Array<{ category: string, count: number }> {
   const counts = new Map<string, number>()
   for (const style of styles) counts.set(style.category, (counts.get(style.category) ?? 0) + 1)
-  return [...counts.entries()]
+  return [
+    ...counts.entries(),
+  ]
     .map(([category, count]) => ({ category, count }))
     .sort((a, b) => b.count - a.count || a.category.localeCompare(b.category, 'zh'))
 }
@@ -1180,7 +1201,9 @@ export const GROUP_PREVIEW_LIMIT: Record<ComponentGroup, number> = {
 export function typographyScale(style: DesignStyle): Array<[string, DesignTypeToken]> {
   const size = (token: DesignTypeToken): number => {
     const matched = /([\d.]+)/.exec(token.fontSize ?? '')
-    return matched ? Number(matched[1]) : -1
+    return matched
+      ? Number(matched[1])
+      : -1
   }
   return Object.entries(style.typography).sort((a, b) => size(b[1]) - size(a[1]))
 }
@@ -1191,10 +1214,16 @@ export function numericScale(
 ): Array<[string, string, number]> {
   const value = (raw: string): number => {
     const matched = /([\d.]+)/.exec(raw)
-    return matched ? Number(matched[1]) : -1
+    return matched
+      ? Number(matched[1])
+      : -1
   }
   return Object.entries(block)
-    .map(([key, raw]) => [key, raw, value(raw)] as [string, string, number])
+    .map(([key, raw]) => [
+      key,
+      raw,
+      value(raw),
+    ] as [string, string, number])
     .sort((a, b) => a[2] - b[2])
 }
 
@@ -1211,7 +1240,11 @@ export function componentSamples(style: DesignStyle): Array<{
   return COMPONENT_GROUPS.map((group) => {
     const keys = grouped[group]
     const limit = GROUP_PREVIEW_LIMIT[group]
-    return { group, keys: keys.slice(0, limit), rest: Math.max(0, keys.length - limit) }
+    return {
+      group,
+      keys: keys.slice(0, limit),
+      rest: Math.max(0, keys.length - limit),
+    }
   }).filter(entry => entry.keys.length > 0)
 }
 
@@ -1294,8 +1327,11 @@ export function sortDesignStyles(
   if (sort === 'dark') {
     // 深色系排前面；同档按名称，避免每次渲染顺序抖动
     list.sort((a, b) => {
-      if (a.theme !== b.theme)
-        return a.theme === 'dark' ? -1 : 1
+      if (a.theme !== b.theme) {
+        return a.theme === 'dark'
+          ? -1
+          : 1
+      }
       return a.title.localeCompare(b.title, 'en')
     })
     return list
@@ -1340,7 +1376,13 @@ function typographyMap(value: unknown): Record<string, DesignTypeToken> {
     if (!isRecord(raw))
       continue
     const token: DesignTypeToken = {}
-    for (const field of ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing'] as const) {
+    for (const field of [
+      'fontFamily',
+      'fontSize',
+      'fontWeight',
+      'lineHeight',
+      'letterSpacing',
+    ] as const) {
       const text = raw[field]
       if (typeof text === 'string' && text.trim())
         token[field] = text
@@ -1387,27 +1429,49 @@ function labelsOf(value: unknown): DesignStyleLabels | undefined {
  * 读不动的一条直接丢掉，不能让整个页面白屏。
  */
 export function sanitizeDesignStyles(raw: unknown): DesignStyle[] {
-  const list = isRecord(raw) && Array.isArray(raw.styles) ? raw.styles : Array.isArray(raw) ? raw : []
+  const list = isRecord(raw) && Array.isArray(raw.styles)
+    ? raw.styles
+    : Array.isArray(raw)
+      ? raw
+      : []
   const out: DesignStyle[] = []
   for (const entry of list) {
     if (!isRecord(entry))
       continue
-    const brand = typeof entry.brand === 'string' ? entry.brand.trim() : ''
-    const title = typeof entry.title === 'string' ? entry.title.trim() : ''
-    const accent = typeof entry.accent === 'string' ? entry.accent.trim() : ''
+    const brand = typeof entry.brand === 'string'
+      ? entry.brand.trim()
+      : ''
+    const title = typeof entry.title === 'string'
+      ? entry.title.trim()
+      : ''
+    const accent = typeof entry.accent === 'string'
+      ? entry.accent.trim()
+      : ''
     if (!brand || !title || !isColorValue(accent))
       continue
-    const canvas = typeof entry.canvas === 'string' && isColorValue(entry.canvas) ? entry.canvas : accent
+    const canvas = typeof entry.canvas === 'string' && isColorValue(entry.canvas)
+      ? entry.canvas
+      : accent
     out.push({
       brand,
       title,
-      category: typeof entry.category === 'string' ? entry.category : '其它',
-      theme: entry.theme === 'dark' ? 'dark' : 'light',
+      category: typeof entry.category === 'string'
+        ? entry.category
+        : '其它',
+      theme: entry.theme === 'dark'
+        ? 'dark'
+        : 'light',
       accent,
       canvas,
-      font: typeof entry.font === 'string' ? entry.font : '',
-      strip: Array.isArray(entry.strip) ? entry.strip.filter(isColorValue) : [],
-      description: typeof entry.description === 'string' ? entry.description : '',
+      font: typeof entry.font === 'string'
+        ? entry.font
+        : '',
+      strip: Array.isArray(entry.strip)
+        ? entry.strip.filter(isColorValue)
+        : [],
+      description: typeof entry.description === 'string'
+        ? entry.description
+        : '',
       colors: stringMap(entry.colors),
       typography: typographyMap(entry.typography),
       rounded: stringMap(entry.rounded),

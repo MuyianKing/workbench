@@ -27,7 +27,9 @@ const nameTouched = ref(false)
 
 const visible = computed({
   get: () => store.addDialogVisible,
-  set: (v: boolean) => (v ? store.openAddDialog() : store.closeAddDialog()),
+  set: (v: boolean) => (v
+    ? store.openAddDialog()
+    : store.closeAddDialog()),
 })
 
 const allScripts = computed(() => scan.value?.allScripts ?? [])
@@ -109,7 +111,9 @@ async function runScan(dirPath: string): Promise<void> {
   if (!nameTouched.value)
     form.name = result.data.name
   form.serve = result.data.serve
-  form.build = result.data.build.length ? [...result.data.build] : []
+  form.build = result.data.build.length
+    ? [...result.data.build]
+    : []
 }
 
 async function pickDirectory(): Promise<void> {
@@ -129,7 +133,9 @@ async function newGroup(): Promise<void> {
       confirmButtonText: '创建',
       cancelButtonText: '取消',
       inputPlaceholder: '如：工作中 / 客户项目',
-      inputValidator: (value: string) => (value.trim() ? true : '分组名不能为空'),
+      inputValidator: (value: string) => (value.trim()
+        ? true
+        : '分组名不能为空'),
     })
     name = value.trim()
   }

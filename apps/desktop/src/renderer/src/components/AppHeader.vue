@@ -86,7 +86,9 @@ async function openZentao(): Promise<void> {
 
 /** 角标很小，悬停提示里说清它是什么（未读数是「后台发现、还没点开禅道」的那批） */
 const zentaoTitle = computed(() =>
-  zentao.unread > 0 ? `打开禅道 · ${zentao.unread} 个未读` : '打开禅道',
+  zentao.unread > 0
+    ? `打开禅道 · ${zentao.unread} 个未读`
+    : '打开禅道',
 )
 </script>
 

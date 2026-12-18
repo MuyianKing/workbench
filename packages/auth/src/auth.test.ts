@@ -64,10 +64,22 @@ describe('sanitizeAccount', () => {
 describe('accountLabel', () => {
   it('优先用昵称，没填就用登录名', () => {
     expect(
-      accountLabel({ provider: 'gitee', id: '1', login: 'muyian', name: '木言', avatar: null }),
+      accountLabel({
+        provider: 'gitee',
+        id: '1',
+        login: 'muyian',
+        name: '木言',
+        avatar: null,
+      }),
     ).toBe('木言')
     expect(
-      accountLabel({ provider: 'gitee', id: '1', login: 'muyian', name: null, avatar: null }),
+      accountLabel({
+        provider: 'gitee',
+        id: '1',
+        login: 'muyian',
+        name: null,
+        avatar: null,
+      }),
     ).toBe('muyian')
   })
 })

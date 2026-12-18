@@ -68,7 +68,9 @@ function targetLine(target: KbCleanTarget): string {
   const hash = target.hash.trim()
   if (hash)
     parts.push(`内容指纹：${hash}`)
-  return parts.length ? `- ${rel}（${parts.join('；')}）` : `- ${rel}`
+  return parts.length
+    ? `- ${rel}（${parts.join('；')}）`
+    : `- ${rel}`
 }
 
 /** 清洗指令的全文：一段话交给子进程的 stdin（RPC 协议），格式随内容定 */
@@ -78,12 +80,18 @@ export function kbCleanPrompt(input: KbCleanInput): string {
   const list: string[] = []
   list.push(
     pending.length
-      ? [`未入库（${pending.length} 个，还没有条目指向它们）：`, ...pending.map(targetLine)].join('\n')
+      ? [
+          `未入库（${pending.length} 个，还没有条目指向它们）：`,
+          ...pending.map(targetLine),
+        ].join('\n')
       : '未入库：没有',
   )
   list.push(
     stale.length
-      ? [`有更新（${stale.length} 个，内容指纹与指向它们的条目不一致）：`, ...stale.map(targetLine)].join('\n')
+      ? [
+          `有更新（${stale.length} 个，内容指纹与指向它们的条目不一致）：`,
+          ...stale.map(targetLine),
+        ].join('\n')
       : '有更新：没有',
   )
 

@@ -23,7 +23,9 @@ const ai = useAiStore()
 /** 这一栏说的是哪个目录：会话那个（定死的） */
 const dir = computed(() => ai.activeSession?.dir ?? '')
 /** 行上显示的永远是目录名，完整路径挂在 title 上 */
-const label = computed(() => (dir.value ? noteRootName(dir.value) : '挑一个工作目录'))
+const label = computed(() => (dir.value
+  ? noteRootName(dir.value)
+  : '挑一个工作目录'))
 
 /** 下拉里那几项：看这个目录（打开 / 复制），换目录去左栏 */
 function onCommand(command: string): void {

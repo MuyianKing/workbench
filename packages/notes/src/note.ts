@@ -131,7 +131,9 @@ export function joinRel(dir: string, name: string): string {
   const leaf = normalizeRel(name)
   if (!base)
     return leaf
-  return leaf ? `${base}/${leaf}` : base
+  return leaf
+    ? `${base}/${leaf}`
+    : base
 }
 
 /** 所在文件夹的相对路径；根下的条目是空串 */
@@ -160,14 +162,18 @@ export function sanitizeNoteRoot(raw: unknown): string {
   if (!trimmed)
     return ''
   const cut = trimmed.replace(/[\\/]+$/, '')
-  return /^[a-z]:$/i.test(cut) ? `${cut}\\` : cut
+  return /^[a-z]:$/i.test(cut)
+    ? `${cut}\\`
+    : cut
 }
 
 /** 笔记本在界面上显示的名字：路径的最后一段；问不出来就原样显示整条路径 */
 export function noteRootName(root: string): string {
   const clean = sanitizeNoteRoot(root)
   const parts = clean.split(/[\\/]/).filter(Boolean)
-  return parts.length ? parts[parts.length - 1] : clean
+  return parts.length
+    ? parts[parts.length - 1]
+    : clean
 }
 
 /**
@@ -349,11 +355,19 @@ const collator = new Intl.Collator('zh-Hans-CN', { numeric: true, sensitivity: '
 export function sortRelNodes<Self extends RelTreeNode<Self>>(nodes: readonly Self[]): Self[] {
   return [...nodes]
     .sort((left, right) => {
-      if (left.kind !== right.kind)
-        return left.kind === 'folder' ? -1 : 1
+      if (left.kind !== right.kind) {
+        return left.kind === 'folder'
+          ? -1
+          : 1
+      }
       return collator.compare(left.name, right.name) || collator.compare(left.rel, right.rel)
     })
-    .map(node => (node.children ? { ...node, children: sortRelNodes(node.children) } : node))
+    .map(node => (node.children
+      ? {
+          ...node,
+          children: sortRelNodes(node.children),
+        }
+      : node))
 }
 
 /** 逐层排序（返回新对象，不改入参） */
@@ -382,10 +396,18 @@ export function buildRelTree<
     if (!rel || table.has(rel))
       continue
 
-    const fileName = entry.name ? normalizeRel(entry.name) : relName(rel)
+    const fileName = entry.name
+      ? normalizeRel(entry.name)
+      : relName(rel)
     if (entry.isDir) {
       // 泛型 N 的字段它自己说了算，文件夹这块公共形状在这里只能断言收口
-      const folder: RelTreeNode<Self> = { id: rel, rel, name: fileName, kind: 'folder', children: [] }
+      const folder: RelTreeNode<Self> = {
+        id: rel,
+        rel,
+        name: fileName,
+        kind: 'folder',
+        children: [],
+      }
       table.set(rel, folder as Self)
       continue
     }
@@ -397,7 +419,9 @@ export function buildRelTree<
   const roots: Self[] = []
   for (const node of table.values()) {
     const parent = parentRel(node.rel)
-    const owner = parent ? table.get(parent) : undefined
+    const owner = parent
+      ? table.get(parent)
+      : undefined
     if (owner)
       owner.children?.push(node)
     else roots.push(node)
@@ -473,7 +497,10 @@ export function pushNoteHistory(history: unknown, dir: unknown): string[] {
   const target = sanitizeNoteRoot(dir)
   if (!target)
     return sanitizeNoteHistory(history)
-  return sanitizeNoteHistory([target, ...sanitizeNoteHistory(history)])
+  return sanitizeNoteHistory([
+    target,
+    ...sanitizeNoteHistory(history),
+  ])
 }
 
 /** 目录树展开清单的上限：足够摊开一整个笔记本的层级，再多只会让数据文件变胖 */
@@ -670,8 +697,12 @@ export function resolveNoteLink(href: unknown, fromRel: string): string {
   const path = decodeHref(raw.split('#')[0].split('?')[0]).replace(/\\/g, '/')
   // 从笔记本根写起的（`/别的.md`）：基准是笔记本本身，不是这一篇所在的文件夹 ——
   // 按当前文件夹解析会在「两边都有同名的一篇」时悄悄跳到不对的那一篇上去
-  const base = path.startsWith('/') ? '' : parentRel(fromRel)
-  const parts = base ? base.split('/') : []
+  const base = path.startsWith('/')
+    ? ''
+    : parentRel(fromRel)
+  const parts = base
+    ? base.split('/')
+    : []
 
   for (const part of normalizeRel(path).split('/')) {
     if (!part)
@@ -686,7 +717,9 @@ export function resolveNoteLink(href: unknown, fromRel: string): string {
   }
 
   const rel = parts.join('/')
-  return isNoteFile(rel) ? rel : ''
+  return isNoteFile(rel)
+    ? rel
+    : ''
 }
 
 /**

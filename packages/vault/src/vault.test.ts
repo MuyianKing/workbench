@@ -12,14 +12,27 @@ const ENTRY: VaultEntry = {
 
 /** 造一条信封：只填合并逻辑关心的那几个字段 */
 function item(id: string, updatedAt: number, by: string, extra: Partial<VaultItem> = {}): VaultItem {
-  return { id, updatedAt, by, pub: 'p', iv: 'i', ct: 'c', ...extra }
+  return {
+    id,
+    updatedAt,
+    by,
+    pub: 'p',
+    iv: 'i',
+    ct: 'c',
+    ...extra,
+  }
 }
 
 describe('加密与解密', () => {
   it('有公钥就能加密，只有私钥才解得开', async () => {
     const key = await createVaultKey()
     const sealed = await seal(publicKeyOf(key), ENTRY)
-    const opened = await open(key, { id: 'a', updatedAt: 1, by: 'me', ...sealed })
+    const opened = await open(key, {
+      id: 'a',
+      updatedAt: 1,
+      by: 'me',
+      ...sealed,
+    })
 
     expect(opened).toEqual(ENTRY)
   })
@@ -31,7 +44,14 @@ describe('加密与解密', () => {
 
     // 每次现场生成临时密钥对，于是连密文长度都不必相同
     expect(first.ct).not.toBe(second.ct)
-    for (const field of ['name', 'password', 'notes', 'group', 'GitHub', '开发']) {
+    for (const field of [
+      'name',
+      'password',
+      'notes',
+      'group',
+      'GitHub',
+      '开发',
+    ]) {
       expect(JSON.stringify(first)).not.toContain(field)
     }
   })
@@ -41,7 +61,12 @@ describe('加密与解密', () => {
     const other = await createVaultKey()
     const sealed = await seal(publicKeyOf(key), ENTRY)
 
-    await expect(open(other, { id: 'a', updatedAt: 1, by: 'me', ...sealed })).rejects.toThrow()
+    await expect(open(other, {
+      id: 'a',
+      updatedAt: 1,
+      by: 'me',
+      ...sealed,
+    })).rejects.toThrow()
   })
 
   it('密文被改过一个字节也解不开（GCM 的认证标签）', async () => {
@@ -51,7 +76,13 @@ describe('加密与解密', () => {
     const flipped = String.fromCharCode(bytes.charCodeAt(0) ^ 1) + bytes.slice(1)
     const ct = btoa(flipped).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 
-    await expect(open(key, { id: 'a', updatedAt: 1, by: 'me', ...sealed, ct })).rejects.toThrow()
+    await expect(open(key, {
+      id: 'a',
+      updatedAt: 1,
+      by: 'me',
+      ...sealed,
+      ct,
+    })).rejects.toThrow()
   })
 
   it('解不开的条目只算那一条失败，其余照常读出来', async () => {
@@ -61,9 +92,24 @@ describe('加密与解密', () => {
     const bad = await seal(other, ENTRY)
 
     const file = vaultFileOf(publicKeyOf(key), [
-      { id: 'good', updatedAt: 1, by: 'a', ...good },
-      { id: 'bad', updatedAt: 2, by: 'a', ...bad },
-      { id: 'gone', updatedAt: 3, by: 'a', deleted: true },
+      {
+        id: 'good',
+        updatedAt: 1,
+        by: 'a',
+        ...good,
+      },
+      {
+        id: 'bad',
+        updatedAt: 2,
+        by: 'a',
+        ...bad,
+      },
+      {
+        id: 'gone',
+        updatedAt: 3,
+        by: 'a',
+        deleted: true,
+      },
     ])
 
     const { records, failed } = await openAll(key, file)
@@ -74,7 +120,11 @@ describe('加密与解密', () => {
 
 describe('合并（两台机器各算一次必须得到同一份）', () => {
   it('只在一边出现过的直接留下', () => {
-    const merged = mergeVaultItems([item('a', 1, 'x')], [item('b', 2, 'y')])
+    const merged = mergeVaultItems([
+      item('a', 1, 'x'),
+    ], [
+      item('b', 2, 'y'),
+    ])
     expect(merged.map(entry => entry.id)).toEqual(['a', 'b'])
   })
 
@@ -111,8 +161,14 @@ describe('合并（两台机器各算一次必须得到同一份）', () => {
   })
 
   it('结果是并集且按 id 排序：两台机器合并完逐字节一样', () => {
-    const local = [item('c', 1, 'a'), item('a', 5, 'a')]
-    const remote = [item('b', 9, 'b'), item('a', 2, 'b')]
+    const local = [
+      item('c', 1, 'a'),
+      item('a', 5, 'a'),
+    ]
+    const remote = [
+      item('b', 9, 'b'),
+      item('a', 2, 'b'),
+    ]
 
     const one = mergeVaultItems(local, remote)
     const other = mergeVaultItems(remote, local)
@@ -122,20 +178,32 @@ describe('合并（两台机器各算一次必须得到同一份）', () => {
   })
 
   it('墓碑也参与排序，不因为它是墓碑就飘到别处', () => {
-    const merged = mergeVaultItems([item('b', 1, 'x'), tombstoneOf({ id: 'a' }, 2, 'x')], [])
+    const merged = mergeVaultItems([
+      item('b', 1, 'x'),
+      tombstoneOf({ id: 'a' }, 2, 'x'),
+    ], [])
     expect(merged.map(entry => entry.id)).toEqual(['a', 'b'])
   })
 })
 
 describe('文件解析', () => {
-  const key = { kty: 'EC' as const, crv: 'P-256' as const, x: 'xx', y: 'yy' }
+  const key = {
+    kty: 'EC' as const,
+    crv: 'P-256' as const,
+    x: 'xx',
+    y: 'yy',
+  }
 
   it('认不出来的返回 null —— 与「文件不存在」是两回事', () => {
     expect(parseVaultFile(null)).toBeNull()
     expect(parseVaultFile('nope')).toBeNull()
     expect(parseVaultFile({})).toBeNull()
     // 有 version / items，但 key 不是一把公钥
-    expect(parseVaultFile({ version: 1, items: [], key: { kty: 'RSA' } })).toBeNull()
+    expect(parseVaultFile({
+      version: 1,
+      items: [],
+      key: { kty: 'RSA' },
+    })).toBeNull()
     expect(parseVaultFile({ version: 1, key, items: 'nope' })).toBeNull()
   })
 
@@ -145,9 +213,23 @@ describe('文件解析', () => {
       key,
       items: [
         item('a', 1, 'x'),
-        { id: '', updatedAt: 1, by: 'x', pub: 'p', iv: 'i', ct: 'c' },
+        {
+          id: '',
+          updatedAt: 1,
+          by: 'x',
+          pub: 'p',
+          iv: 'i',
+          ct: 'c',
+        },
         { id: 'b', updatedAt: 'nope', by: 'x' },
-        { id: 'c', updatedAt: 1, by: 'x', pub: '', iv: 'i', ct: 'c' },
+        {
+          id: 'c',
+          updatedAt: 1,
+          by: 'x',
+          pub: '',
+          iv: 'i',
+          ct: 'c',
+        },
         item('d', 2, 'x'),
       ],
     })
@@ -157,7 +239,13 @@ describe('文件解析', () => {
   })
 
   it('墓碑不需要正文三件套', () => {
-    const parsed = parseVaultFile({ version: 1, key, items: [tombstoneOf({ id: 'a' }, 1, 'x')] })
+    const parsed = parseVaultFile({
+      version: 1,
+      key,
+      items: [
+        tombstoneOf({ id: 'a' }, 1, 'x'),
+      ],
+    })
     expect(parsed?.dropped).toBe(0)
     expect(parsed?.file.items).toHaveLength(1)
   })
@@ -166,7 +254,11 @@ describe('文件解析', () => {
     const parsed = parseVaultFile({
       version: 1,
       key,
-      items: [item('c', 1, 'x'), item('a', 1, 'x'), item('b', 1, 'x')],
+      items: [
+        item('c', 1, 'x'),
+        item('a', 1, 'x'),
+        item('b', 1, 'x'),
+      ],
     })
     expect(parsed?.file.items.map(entry => entry.id)).toEqual(['a', 'b', 'c'])
   })
@@ -220,15 +312,29 @@ describe('密钥串与指纹', () => {
 describe('条目收敛', () => {
   it('名字是唯一的必填项（密码、备注、分组都可以空着）', () => {
     expect(vaultEntryProblem(emptyVaultEntry())).toBe('请填一个名字')
-    expect(vaultEntryProblem({ ...emptyVaultEntry(), name: '   ' })).toBe('请填一个名字')
-    expect(vaultEntryProblem({ ...emptyVaultEntry(), name: '知乎' })).toBeNull()
+    expect(vaultEntryProblem({
+      ...emptyVaultEntry(),
+      name: '   ',
+    })).toBe('请填一个名字')
+    expect(vaultEntryProblem({
+      ...emptyVaultEntry(),
+      name: '知乎',
+    })).toBeNull()
     // 只记一个名字也算一条（备忘嘛）
-    expect(vaultEntryProblem({ name: '宽带账号', password: '', notes: '', group: '' })).toBeNull()
+    expect(vaultEntryProblem({
+      name: '宽带账号',
+      password: '',
+      notes: '',
+      group: '',
+    })).toBeNull()
   })
 
   it('缺字段补空串，非字符串当没填', () => {
     expect(sanitizeVaultEntry(null)).toEqual(emptyVaultEntry())
-    expect(sanitizeVaultEntry({ name: 'a', password: 42 })).toEqual({ ...emptyVaultEntry(), name: 'a' })
+    expect(sanitizeVaultEntry({ name: 'a', password: 42 })).toEqual({
+      ...emptyVaultEntry(),
+      name: 'a',
+    })
   })
 
   it('名字这一栏认一下旧字段名 title：已经存下的记录不该变成一张没有字的卡片', () => {
@@ -242,7 +348,11 @@ describe('条目收敛', () => {
   })
 
   it('超长的字段截断，不因为手改出来的离谱内容把界面撑爆', () => {
-    const long = sanitizeVaultEntry({ name: 'x'.repeat(500), notes: 'y'.repeat(9000), group: 'z'.repeat(500) })
+    const long = sanitizeVaultEntry({
+      name: 'x'.repeat(500),
+      notes: 'y'.repeat(9000),
+      group: 'z'.repeat(500),
+    })
     expect(long.name).toHaveLength(200)
     expect(long.notes).toHaveLength(5000)
     expect(long.group).toHaveLength(100)
@@ -289,7 +399,10 @@ describe('查找、分组与排序', () => {
     expect(sanitizeVaultEntry({ name: 'x', group: '   ' }).group).toBe('')
 
     // 收敛之后它们就是同一组（夹具这里直接给收敛过的值，与生产路径一致）
-    const same = [record('1', { group: '开发' }), record('2', { group: '开发' })]
+    const same = [
+      record('1', { group: '开发' }),
+      record('2', { group: '开发' }),
+    ]
     expect(vaultGroups(same)).toEqual(['开发'])
     expect(groupVaultRecords(sortVaultRecords(same))).toHaveLength(1)
   })
@@ -340,7 +453,10 @@ describe('查找、分组与排序', () => {
   })
 
   it('未分组永远垫底：名单里写了它也不认（它不是一个组，弹窗里也不列它）', () => {
-    const list = [record('1', { name: 'a', group: '开发' }), record('2', { name: 'b' })]
+    const list = [
+      record('1', { name: 'a', group: '开发' }),
+      record('2', { name: 'b' }),
+    ]
     expect(sectionsOf(list, ['开发'])).toEqual(['开发', '未分组'])
     expect(sectionsOf(list, [''])).toEqual(['开发', '未分组'])
     expect(sectionsOf(list, ['', '开发'])).toEqual(['开发', '未分组'])
@@ -397,7 +513,15 @@ describe('查找、分组与排序', () => {
   it('分组名名单的收敛：去空白、去重、非字符串与空串丢掉、超长截断', () => {
     expect(sanitizeVaultGroupNames(null)).toEqual([])
     expect(sanitizeVaultGroupNames('开发')).toEqual([])
-    expect(sanitizeVaultGroupNames(['  开发  ', '开发', '', '  ', 42, null, '日常'])).toEqual([
+    expect(sanitizeVaultGroupNames([
+      '  开发  ',
+      '开发',
+      '',
+      '  ',
+      42,
+      null,
+      '日常',
+    ])).toEqual([
       '开发',
       '日常',
     ])
@@ -407,17 +531,27 @@ describe('查找、分组与排序', () => {
   })
 
   it('名字里的数字按大小排，不逐字比', () => {
-    const sorted = sortVaultRecords([record('1', { name: '服务器 10' }), record('2', { name: '服务器 9' })])
+    const sorted = sortVaultRecords([
+      record('1', { name: '服务器 10' }),
+      record('2', { name: '服务器 9' }),
+    ])
     expect(sorted.map(entry => entry.name)).toEqual(['服务器 9', '服务器 10'])
   })
 
   it('顺序是稳的：分组与名字都一样时按 id 兜底', () => {
-    const same = [record('b', { name: '同名' }), record('a', { name: '同名' })]
+    const same = [
+      record('b', { name: '同名' }),
+      record('a', { name: '同名' }),
+    ]
     expect(sortVaultRecords(same).map(entry => entry.id)).toEqual(['a', 'b'])
   })
 
   it('最近改动时间取最大的那条，一条都没有时是 0', () => {
-    expect(lastChangeAt([item('a', 5, 'x'), item('b', 9, 'x'), item('c', 1, 'x')])).toBe(9)
+    expect(lastChangeAt([
+      item('a', 5, 'x'),
+      item('b', 9, 'x'),
+      item('c', 1, 'x'),
+    ])).toBe(9)
     expect(lastChangeAt([])).toBe(0)
   })
 })

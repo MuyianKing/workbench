@@ -41,7 +41,12 @@ const props = defineProps<{
 }>()
 
 // ECharts 按需注册：只登记这张图用到的能力，不引整包
-use([BarChart, GridComponent, TooltipComponent, CanvasRenderer])
+use([
+  BarChart,
+  GridComponent,
+  TooltipComponent,
+  CanvasRenderer,
+])
 
 const settings = useSettingsStore()
 
@@ -64,9 +69,13 @@ function token(name: string, fallback: string): string {
 
 /** 悬停浮卡：axis 触发时参数是数组，取第一项的下标回查原始数据 */
 function tipText(raw: unknown): string {
-  const list = Array.isArray(raw) ? raw : [raw]
+  const list = Array.isArray(raw)
+    ? raw
+    : [raw]
   const index = (list[0] as { dataIndex?: number } | undefined)?.dataIndex
-  const day = typeof index === 'number' ? props.days[index] : undefined
+  const day = typeof index === 'number'
+    ? props.days[index]
+    : undefined
   if (!day)
     return ''
   return day.credit > 0
@@ -78,7 +87,9 @@ function buildOption(): EChartsCoreOption {
   const days = props.days
   const max = maxCredit.value
   // 纵轴刻度：半程与顶格（量级太小时只留顶格，否则两条刻度会重复）
-  const interval = max >= 4 ? max / 2 : max
+  const interval = max >= 4
+    ? max / 2
+    : max
   // 横轴标签抽稀到七来个；最后一天（今天）始终标出来
   const every = Math.max(1, Math.ceil(days.length / 6))
   const ink = token('--ink', '#1b212a')
@@ -90,7 +101,12 @@ function buildOption(): EChartsCoreOption {
   return {
     animationDuration: 240,
     animationDurationUpdate: 200,
-    grid: { left: 40, right: 0, top: 10, bottom: 18 },
+    grid: {
+      left: 40,
+      right: 0,
+      top: 10,
+      bottom: 18,
+    },
     tooltip: {
       trigger: 'axis',
       confine: true,
@@ -108,7 +124,9 @@ function buildOption(): EChartsCoreOption {
     xAxis: {
       type: 'category',
       data: days.map(day => day.date.slice(5)),
-      axisLine: { lineStyle: { color: border } },
+      axisLine: {
+        lineStyle: { color: border },
+      },
       axisTick: { show: false },
       axisLabel: {
         color: ink3,
@@ -130,17 +148,26 @@ function buildOption(): EChartsCoreOption {
         fontFamily: mono,
         fontSize: 10.5,
         // 0 不标：底线本身就是轴，标出来只会多一行灰字
-        formatter: (value: number) => (value === 0 ? '' : String(Math.round(value))),
+        formatter: (value: number) => (value === 0
+          ? ''
+          : String(Math.round(value))),
       },
-      splitLine: { lineStyle: { color: border, type: 'dashed' } },
+      splitLine: {
+        lineStyle: { color: border, type: 'dashed' },
+      },
     },
     series: [
       {
         type: 'bar',
         data: days.map(day => day.credit),
         barCategoryGap: '3px',
-        itemStyle: { color: BAR_COLOR, borderRadius: [6, 6, 0, 0] },
-        emphasis: { itemStyle: { color: BAR_HOVER } },
+        itemStyle: {
+          color: BAR_COLOR,
+          borderRadius: [6, 6, 0, 0],
+        },
+        emphasis: {
+          itemStyle: { color: BAR_HOVER },
+        },
       },
     ],
   }

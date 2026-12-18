@@ -43,13 +43,21 @@ export interface MailContactSyncOutcome {
  * 同地址两个记录谁更新。updatedAt 大的赢； ties 用 by 破平；再相等按序列化结果定死顺序。
  */
 function pickNewer(left: MailContact, right: MailContact): MailContact {
-  if ((left.updatedAt ?? 0) !== (right.updatedAt ?? 0))
-    return (left.updatedAt ?? 0) > (right.updatedAt ?? 0) ? left : right
+  if ((left.updatedAt ?? 0) !== (right.updatedAt ?? 0)) {
+    return (left.updatedAt ?? 0) > (right.updatedAt ?? 0)
+      ? left
+      : right
+  }
   const byLeft = left.by ?? ''
   const byRight = right.by ?? ''
-  if (byLeft !== byRight)
-    return byLeft > byRight ? left : right
-  return JSON.stringify(left) >= JSON.stringify(right) ? left : right
+  if (byLeft !== byRight) {
+    return byLeft > byRight
+      ? left
+      : right
+  }
+  return JSON.stringify(left) >= JSON.stringify(right)
+    ? left
+    : right
 }
 
 /** 记录数组 → 按地址收敛成 Map（同地址只留较新的那份） */
@@ -59,13 +67,17 @@ function byAddress(contacts: readonly MailContact[]): Map<string, MailContact> {
     if (!contact.address)
       continue
     const current = map.get(contact.address)
-    map.set(contact.address, current ? pickNewer(current, contact) : contact)
+    map.set(contact.address, current
+      ? pickNewer(current, contact)
+      : contact)
   }
   return map
 }
 
 function sorted(map: Map<string, MailContact>): MailContact[] {
-  return [...map.values()].sort((a, b) => a.address.localeCompare(b.address))
+  return [
+    ...map.values(),
+  ].sort((a, b) => a.address.localeCompare(b.address))
 }
 
 /**
@@ -77,15 +89,21 @@ export function sanitizeMailContactShard(raw: unknown): MailContactShard | null 
     return null
 
   const input = raw as Partial<MailContactShard>
-  const device = typeof input.device === 'string' ? input.device.trim() : ''
+  const device = typeof input.device === 'string'
+    ? input.device.trim()
+    : ''
   if (!device)
     return null
 
-  const map = byAddress((Array.isArray(input.contacts) ? input.contacts : []).map(sanitizeMailContact))
+  const map = byAddress((Array.isArray(input.contacts)
+    ? input.contacts
+    : []).map(sanitizeMailContact))
   return {
     version: MAIL_CONTACTS_SHARD_VERSION,
     device,
-    name: typeof input.name === 'string' ? input.name.trim() : '',
+    name: typeof input.name === 'string'
+      ? input.name.trim()
+      : '',
     contacts: sorted(map),
   }
 }
@@ -103,7 +121,9 @@ export function mergeMailContactShards(
   for (const shard of shards) {
     for (const contact of shard.contacts) {
       const current = map.get(contact.address)
-      map.set(contact.address, current ? pickNewer(current, contact) : contact)
+      map.set(contact.address, current
+        ? pickNewer(current, contact)
+        : contact)
     }
   }
   return sorted(map)
@@ -143,5 +163,11 @@ export function stampMissingContacts(
 ): MailContact[] {
   return contacts.map(contact => (contact.updatedAt && contact.updatedAt > 0 && contact.by
     ? contact
-    : { ...contact, updatedAt: contact.updatedAt && contact.updatedAt > 0 ? contact.updatedAt : now, by: contact.by || device }))
+    : {
+        ...contact,
+        updatedAt: contact.updatedAt && contact.updatedAt > 0
+          ? contact.updatedAt
+          : now,
+        by: contact.by || device,
+      }))
 }

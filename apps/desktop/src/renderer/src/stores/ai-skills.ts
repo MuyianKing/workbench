@@ -61,7 +61,10 @@ export const useAiSkillsStore = defineStore('aiSkills', () => {
   const loadedFor = ref('')
 
   /** 两栏的行（全局在前） */
-  const rows = computed(() => [...globalRows.value, ...projectRows.value])
+  const rows = computed(() => [
+    ...globalRows.value,
+    ...projectRows.value,
+  ])
   /** 全局那一栏能不能用（拿不到用户目录就是不能） */
   const globalReady = computed(() => globalRoot.value !== '')
   /** 项目那一栏能不能用（还没挑目录就是不能） */
@@ -86,7 +89,9 @@ export const useAiSkillsStore = defineStore('aiSkills', () => {
   }
 
   function rootOf(level: AiSkillLevel): string {
-    return level === 'global' ? globalRoot.value : projectRoot.value
+    return level === 'global'
+      ? globalRoot.value
+      : projectRoot.value
   }
 
   /**
@@ -102,8 +107,12 @@ export const useAiSkillsStore = defineStore('aiSkills', () => {
     loadError.value = ''
     try {
       const [globalRaw, projectRaw] = await Promise.all([
-        globalKey ? piSkillList(globalKey) : Promise.resolve(ok<unknown>([])),
-        projectKey ? piSkillList(projectKey) : Promise.resolve(ok<unknown>([])),
+        globalKey
+          ? piSkillList(globalKey)
+          : Promise.resolve(ok<unknown>([])),
+        projectKey
+          ? piSkillList(projectKey)
+          : Promise.resolve(ok<unknown>([])),
       ])
 
       if (globalRaw.ok) {
@@ -145,7 +154,9 @@ export const useAiSkillsStore = defineStore('aiSkills', () => {
 
     // 就地更新两栏（不必重扫：只有开关变了）
     const apply = (list: AiSkillRow[]): AiSkillRow[] =>
-      list.map(item => (item.key === row.key ? { ...item, enabled: !row.enabled } : item))
+      list.map(item => (item.key === row.key
+        ? { ...item, enabled: !row.enabled }
+        : item))
     globalRows.value = apply(globalRows.value)
     projectRows.value = apply(projectRows.value)
   }
@@ -159,7 +170,9 @@ export const useAiSkillsStore = defineStore('aiSkills', () => {
   async function install(level: AiSkillLevel, source: PiSkillSource): Promise<string> {
     const root = rootOf(level)
     if (!root) {
-      notifyError(level === 'global' ? '拿不到用户目录，全局技能用不了' : '这个会话还没有工作目录')
+      notifyError(level === 'global'
+        ? '拿不到用户目录，全局技能用不了'
+        : '这个会话还没有工作目录')
       return ''
     }
 
@@ -210,10 +223,14 @@ export const useAiSkillsStore = defineStore('aiSkills', () => {
    * （项目那份多半就在他的仓库里，删了他要自己提交才是真的删）。
    */
   async function remove(row: AiSkillRow): Promise<boolean> {
-    const where = row.level === 'global' ? '全局技能' : '这个项目'
+    const where = row.level === 'global'
+      ? '全局技能'
+      : '这个项目'
     const yes = await confirmAction(
       `「${row.name || row.id}」会从${where}里整个删掉（${row.fileCount} 个文件）。${
-        row.level === 'project' ? '项目里那份删掉之后，技能库里的原件还在。' : ''}`,
+        row.level === 'project'
+          ? '项目里那份删掉之后，技能库里的原件还在。'
+          : ''}`,
       '要卸掉吗？',
       { confirmButtonText: '卸掉' },
     )

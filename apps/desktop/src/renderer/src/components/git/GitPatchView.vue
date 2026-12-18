@@ -114,7 +114,9 @@ function versionLabel(version?: { hash: string, time: number } | null): string {
   if (!version)
     return ''
   const hash = shortHash(version.hash)
-  return version.time > 0 ? `${hash} · ${formatTimestamp(version.time)}` : hash
+  return version.time > 0
+    ? `${hash} · ${formatTimestamp(version.time)}`
+    : hash
 }
 
 /** 全文按行拆开（保留末尾空行），每行带行号；只有全文视图渲染时用 */

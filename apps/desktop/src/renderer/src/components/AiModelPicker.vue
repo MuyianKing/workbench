@@ -64,7 +64,9 @@ const offeredRows = computed(() =>
         contextWindow: item.contextWindow,
         maxTokens: item.maxTokens,
         // 端点没说（null）就交给内置目录 / 按名字认的那两层
-        ...(item.reasoning === null ? {} : { reasoning: item.reasoning }),
+        ...(item.reasoning === null
+          ? {}
+          : { reasoning: item.reasoning }),
       },
       props.provider ?? '',
     )
@@ -110,7 +112,9 @@ function toggle(item: AiFetchedModel): void {
         contextWindow: item.contextWindow,
         maxTokens: item.maxTokens,
         // 端点没说（null）就交给内置目录 / 按名字认的那两层
-        ...(item.reasoning === null ? {} : { reasoning: item.reasoning }),
+        ...(item.reasoning === null
+          ? {}
+          : { reasoning: item.reasoning }),
       },
       props.provider ?? '',
     ),
@@ -130,14 +134,23 @@ function addCustom(): void {
     notifyError(`一个服务最多留 ${AI_MODEL_MAX} 个模型（先在右边去掉几个）`)
     return
   }
-  if (!has(id))
-    models.value = [...models.value, aiModelFromId(id, {}, props.provider ?? '')]
+  if (!has(id)) {
+    models.value = [
+      ...models.value,
+      aiModelFromId(id, {}, props.provider ?? ''),
+    ]
+  }
   customId.value = ''
 }
 
 function patch(entry: AiModelEntry, changes: Partial<AiModelEntry>): void {
   models.value = models.value.map(item =>
-    item.id === entry.id ? { ...item, ...changes } : item,
+    item.id === entry.id
+      ? {
+          ...item,
+          ...changes,
+        }
+      : item,
   )
 }
 
@@ -153,16 +166,24 @@ function parseTokens(text: string): number {
   if (!match)
     return 0
   const size = Number(match[1])
-  const unit = match[2] === 'm' ? 1_000_000 : match[2] === 'k' ? 1_000 : 1
+  const unit = match[2] === 'm'
+    ? 1_000_000
+    : match[2] === 'k'
+      ? 1_000
+      : 1
   return Math.floor(size * unit)
 }
 
 function setContext(entry: AiModelEntry, text: string): void {
-  patch(entry, { contextWindow: parseTokens(text) })
+  patch(entry, {
+    contextWindow: parseTokens(text),
+  })
 }
 
 function setMaxOutput(entry: AiModelEntry, text: string): void {
-  patch(entry, { maxTokens: parseTokens(text) })
+  patch(entry, {
+    maxTokens: parseTokens(text),
+  })
 }
 
 /** 别名：清空就是不要别名 —— 直接回退到 id（界面上总得有个名字） */
@@ -172,20 +193,32 @@ function setName(entry: AiModelEntry, text: string): void {
 }
 
 /** 数值的快捷档位：点一下把数字填进那一格（与参考客户端同一组预设） */
-const CONTEXT_PRESETS = [128_000, 256_000, 312_000, 500_000, 1_000_000]
+const CONTEXT_PRESETS = [
+  128_000,
+  256_000,
+  312_000,
+  500_000,
+  1_000_000,
+]
 const OUTPUT_PRESETS = [4_000, 8_000, 16_000, 32_000, 128_000]
 
 /** token 数怎么念：1M / 384K / 4096 —— 行上摘要与快捷档位共用这一套 */
 function tokenSummary(size: number): string {
   if (size >= 1_000_000) {
     const count = size / 1_000_000
-    return `${Number.isInteger(count) ? count : count.toFixed(1)}M`
+    return `${Number.isInteger(count)
+      ? count
+      : count.toFixed(1)}M`
   }
   if (size >= 1_000) {
     const count = size / 1_000
-    return `${Number.isInteger(count) ? count : Math.round(count)}K`
+    return `${Number.isInteger(count)
+      ? count
+      : Math.round(count)}K`
   }
-  return size > 0 ? String(size) : ''
+  return size > 0
+    ? String(size)
+    : ''
 }
 
 /** 行上那截摘要：`1M · 384K`（上下文 · 最大输出，缺哪样就少一截） */
@@ -198,7 +231,9 @@ function entrySummary(entry: AiModelEntry): string {
 
 /** 「高级」面板摊开 / 收起（一次摊一行，再点一下收回去） */
 function toggleOpen(id: string): void {
-  opened.value = opened.value === id ? '' : id
+  opened.value = opened.value === id
+    ? ''
+    : id
 }
 
 /**
@@ -214,18 +249,26 @@ function levelOn(entry: AiModelEntry, id: string): boolean {
 
 function toggleLevel(entry: AiModelEntry, id: string): void {
   if (id === 'off') {
-    patch(entry, { reasoning: false, levels: sanitizeAiThinkingLevels([], false) })
+    patch(entry, {
+      reasoning: false,
+      levels: sanitizeAiThinkingLevels([], false),
+    })
     return
   }
   const next = entry.reasoning && entry.levels.includes(id)
     ? entry.levels.filter(level => level !== id)
     : [...entry.levels, id]
   const on = next.some(level => level !== 'off')
-  patch(entry, { reasoning: on, levels: sanitizeAiThinkingLevels(next, true) })
+  patch(entry, {
+    reasoning: on,
+    levels: sanitizeAiThinkingLevels(next, true),
+  })
 }
 
 function contextText(size: number): string {
-  return size > 0 ? String(size) : ''
+  return size > 0
+    ? String(size)
+    : ''
 }
 </script>
 

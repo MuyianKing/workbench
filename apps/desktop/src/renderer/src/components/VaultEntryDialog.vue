@@ -49,7 +49,9 @@ function fieldsOf(record: VaultRecord): VaultEntry {
 watch(visible, (open) => {
   if (!open)
     return
-  draft.value = props.record ? fieldsOf(props.record) : emptyVaultEntry()
+  draft.value = props.record
+    ? fieldsOf(props.record)
+    : emptyVaultEntry()
   submitting.value = false
 })
 
@@ -69,7 +71,9 @@ function submit(): void {
 }
 
 /** 存失败时由调用方把 submitting 放回去（弹框留着，填过的内容不动） */
-defineExpose({ done: () => (submitting.value = false) })
+defineExpose({
+  done: () => (submitting.value = false),
+})
 </script>
 
 <template>

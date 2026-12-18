@@ -101,20 +101,30 @@ describe('backfillProjectColors', () => {
   })
 
   it('自定义色也算「已有颜色」，不会被自动分配覆盖', () => {
-    expect(backfillProjectColors([{ id: 'a', color: '#4c8bf5' }])).toEqual({})
+    expect(backfillProjectColors([
+      { id: 'a', color: '#4c8bf5' },
+    ])).toEqual({})
   })
 
   it('全都已有颜色时给空表（不产生任何写入）', () => {
-    expect(backfillProjectColors([{ id: 'a', color: 'info' }])).toEqual({})
+    expect(backfillProjectColors([
+      { id: 'a', color: 'info' },
+    ])).toEqual({})
     expect(backfillProjectColors([])).toEqual({})
   })
 
   it('手改坏的色值按没设处理，顺手纠正成合法值', () => {
-    expect(backfillProjectColors([{ id: 'a', color: '红色' as never }])).toEqual({ a: 'primary' })
+    expect(backfillProjectColors([
+      { id: 'a', color: '红色' as never },
+    ])).toEqual({ a: 'primary' })
   })
 
   it('补出来的颜色彼此不同（各自都不与已用的重复）', () => {
-    const patch = backfillProjectColors([{ id: 'a' }, { id: 'b' }, { id: 'c' }])
+    const patch = backfillProjectColors([
+      { id: 'a' },
+      { id: 'b' },
+      { id: 'c' },
+    ])
     expect(new Set(Object.values(patch)).size).toBe(3)
   })
 })

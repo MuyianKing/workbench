@@ -30,12 +30,20 @@ export function clampPinOpacity(percent: number): number {
  * 原样送过去会被 serde 直接拒掉（`invalid type: floating point …, expected u32`，踩过一次）。
  */
 export function clampPinSize(size: Size, ratio: number): Size {
-  const safeRatio = ratio > 0 ? ratio : 1
+  const safeRatio = ratio > 0
+    ? ratio
+    : 1
   const target = Math.round(Math.min(Math.max(Math.max(size.width, size.height), PIN_MIN_EDGE), PIN_MAX_EDGE))
   // 以长边为准反推另一边：钉图的窗口永远与图片同比例，不留黑边
   return size.width >= size.height
-    ? { width: target, height: Math.round(target / safeRatio) }
-    : { width: Math.round(target * safeRatio), height: target }
+    ? {
+        width: target,
+        height: Math.round(target / safeRatio),
+      }
+    : {
+        width: Math.round(target * safeRatio),
+        height: target,
+      }
 }
 
 /**
@@ -43,7 +51,9 @@ export function clampPinSize(size: Size, ratio: number): Size {
  * 一张 4K 截图直接钉出来会盖满整块屏，用户还得再滚轮缩一次。
  */
 export function initialPinSize(image: Size, viewport: Size, maxFraction = 0.7): Size {
-  const ratio = image.height > 0 ? image.width / image.height : 1
+  const ratio = image.height > 0
+    ? image.width / image.height
+    : 1
   const limit = {
     width: Math.max(PIN_MIN_EDGE, Math.round(viewport.width * maxFraction)),
     height: Math.max(PIN_MIN_EDGE, Math.round(viewport.height * maxFraction)),
@@ -52,8 +62,16 @@ export function initialPinSize(image: Size, viewport: Size, maxFraction = 0.7): 
     return clampPinSize(image, ratio)
 
   // 先按宽度收到限制内，超高了再按高度收回去（与 CSS 的 contain 同一个算法）
-  const byWidth = { width: limit.width, height: Math.round(limit.width / ratio) }
-  return clampPinSize(byWidth.height <= limit.height ? byWidth : { width: Math.round(limit.height * ratio), height: limit.height }, ratio)
+  const byWidth = {
+    width: limit.width,
+    height: Math.round(limit.width / ratio),
+  }
+  return clampPinSize(byWidth.height <= limit.height
+    ? byWidth
+    : {
+        width: Math.round(limit.height * ratio),
+        height: limit.height,
+      }, ratio)
 }
 
 /**

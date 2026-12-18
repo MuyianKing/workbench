@@ -31,7 +31,11 @@ export interface ThemeFile {
  * 与 sanitizeThemeFile 是一对：写的是它，读回来的也过它。
  */
 export function captureThemeFile(device: string, name: string, theme: ThemeConfig): ThemeFile {
-  return { device: device.trim(), name: name.trim(), theme }
+  return {
+    device: device.trim(),
+    name: name.trim(),
+    theme,
+  }
 }
 
 /**
@@ -44,7 +48,9 @@ export function sanitizeThemeFile(raw: unknown): ThemeFile | null {
     return null
 
   const input = raw as { device?: unknown, name?: unknown, theme?: unknown }
-  const device = typeof input.device === 'string' ? input.device.trim() : ''
+  const device = typeof input.device === 'string'
+    ? input.device.trim()
+    : ''
   if (!device)
     return null
 
@@ -53,10 +59,14 @@ export function sanitizeThemeFile(raw: unknown): ThemeFile | null {
 
   return {
     device,
-    name: typeof input.name === 'string' ? input.name.trim() : '',
+    name: typeof input.name === 'string'
+      ? input.name.trim()
+      : '',
     // 版本对不上的交给 sanitizeTheme 走迁移（v3 及更早的一维布局能原样翻成行清单），
     // 不是老版本的一律回默认布局收敛 —— 两条路都在 sanitizeTheme 里，这里不再单独拦
-    theme: usable ? sanitizeTheme(theme) : null,
+    theme: usable
+      ? sanitizeTheme(theme)
+      : null,
   }
 }
 

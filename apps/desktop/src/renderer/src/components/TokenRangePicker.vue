@@ -91,7 +91,9 @@ function monthWeeks(month: string): string[][] {
   for (let row = 0; row < 6; row += 1) {
     const week: string[] = []
     for (let day = 0; day < 7; day += 1) {
-      week.push(cursor.getMonth() === index ? dayKey(cursor) : '')
+      week.push(cursor.getMonth() === index
+        ? dayKey(cursor)
+        : '')
       cursor.setDate(cursor.getDate() + 1)
     }
     weeks.push(week)
@@ -105,8 +107,16 @@ const months = computed(() => {
   const first = currentMonth.value
   const second = shiftMonth(first, 1)
   return [
-    { key: first, label: monthLabel(first), weeks: monthWeeks(first) },
-    { key: second, label: monthLabel(second), weeks: monthWeeks(second) },
+    {
+      key: first,
+      label: monthLabel(first),
+      weeks: monthWeeks(first),
+    },
+    {
+      key: second,
+      label: monthLabel(second),
+      weeks: monthWeeks(second),
+    },
   ]
 })
 
@@ -127,7 +137,9 @@ const bandTo = computed(() => {
     return ''
   if (pickedTo.value)
     return pickedTo.value
-  return hoverKey.value > pickedFrom.value ? hoverKey.value : pickedFrom.value
+  return hoverKey.value > pickedFrom.value
+    ? hoverKey.value
+    : pickedFrom.value
 })
 
 function dayState(key: string): Record<string, boolean> {

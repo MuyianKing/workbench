@@ -166,13 +166,24 @@ export function arrowOutline(annotation: ArrowLike): Point[] {
 export function annotationBounds(annotation: Annotation): Rect {
   switch (annotation.tool) {
     case 'text':
-      return { x: annotation.at.x, y: annotation.at.y, width: annotation.box.width, height: annotation.box.height }
+      return {
+        x: annotation.at.x,
+        y: annotation.at.y,
+        width: annotation.box.width,
+        height: annotation.box.height,
+      }
     case 'arrow': {
       // **算上那个头**：头比杆粗得多（半宽是线宽的 1.25 倍），只按两端点给框的话，
       // 选中框会把两边的头角切掉一半
       const outline = arrowOutline(annotation)
-      if (!outline.length)
-        return { x: annotation.start.x, y: annotation.start.y, width: 0, height: 0 }
+      if (!outline.length) {
+        return {
+          x: annotation.start.x,
+          y: annotation.start.y,
+          width: 0,
+          height: 0,
+        }
+      }
       const xs = outline.map(point => point.x)
       const ys = outline.map(point => point.y)
       return {
@@ -259,12 +270,22 @@ function shiftPoint(point: Point, delta: Point): Point {
 export function moveAnnotation(annotation: Annotation, delta: Point): Annotation {
   switch (annotation.tool) {
     case 'text':
-      return { ...annotation, at: shiftPoint(annotation.at, delta) }
+      return {
+        ...annotation,
+        at: shiftPoint(annotation.at, delta),
+      }
     case 'pen':
     case 'highlight':
-      return { ...annotation, points: annotation.points.map(point => shiftPoint(point, delta)) }
+      return {
+        ...annotation,
+        points: annotation.points.map(point => shiftPoint(point, delta)),
+      }
     default:
-      return { ...annotation, start: shiftPoint(annotation.start, delta), end: shiftPoint(annotation.end, delta) }
+      return {
+        ...annotation,
+        start: shiftPoint(annotation.start, delta),
+        end: shiftPoint(annotation.end, delta),
+      }
   }
 }
 
@@ -292,15 +313,24 @@ export function annotationHandles(annotation: Annotation): AnnotationHandle[] {
     case 'ellipse':
     case 'mosaic': {
       const rect = annotationBounds(annotation)
-      return HANDLE_IDS.map(id => ({ id, point: handlePoint(rect, id) }))
+      return HANDLE_IDS.map(id => ({
+        id,
+        point: handlePoint(rect, id),
+      }))
     }
     case 'arrow': {
       // 两端各一个。id 按「这一端相对另一端落在哪个角」取：斜向左上的那一端给 nw / se 这一对、
       // 另一对给 ne / sw —— 光标形状（斜向缩放）因此与拖的方向对得上
       const leaning = (annotation.start.x <= annotation.end.x) === (annotation.start.y <= annotation.end.y)
       return [
-        { id: leaning ? 'nw' : 'ne', point: annotation.start },
-        { id: leaning ? 'se' : 'sw', point: annotation.end },
+        {
+          id: leaning ? 'nw' : 'ne',
+          point: annotation.start,
+        },
+        {
+          id: leaning ? 'se' : 'sw',
+          point: annotation.end,
+        },
       ]
     }
     default:
@@ -337,14 +367,24 @@ export function resizeAnnotation(annotation: Annotation, id: HandleId, delta: Po
     case 'ellipse':
     case 'mosaic': {
       const rect = resizeByHandle(annotationBounds(annotation), id, delta)
-      return { ...annotation, start: { x: rect.x, y: rect.y }, end: { x: rect.x + rect.width, y: rect.y + rect.height } }
+      return {
+        ...annotation,
+        start: { x: rect.x, y: rect.y },
+        end: { x: rect.x + rect.width, y: rect.y + rect.height },
+      }
     }
     case 'arrow': {
       // 两端各一个把手，id 见 annotationHandles：数组里第一个是 start，另一个就是 end
       const from = annotationHandles(annotation)[0]
       return id === from.id
-        ? { ...annotation, start: shiftPoint(annotation.start, delta) }
-        : { ...annotation, end: shiftPoint(annotation.end, delta) }
+        ? {
+            ...annotation,
+            start: shiftPoint(annotation.start, delta),
+          }
+        : {
+            ...annotation,
+            end: shiftPoint(annotation.end, delta),
+          }
     }
     default:
       return annotation
@@ -372,21 +412,33 @@ export interface AnnotationStylePatch {
  * 只改字号不改框等于留一个对不上的尺寸在那儿。调用方按新字号量好 box 一起递进来。
  */
 export function restyleAnnotation(annotation: Annotation, patch: AnnotationStylePatch): Annotation {
-  const color = patch.color === undefined ? {} : { color: patch.color }
+  const color = patch.color === undefined
+    ? {}
+    : { color: patch.color }
   switch (annotation.tool) {
     case 'rect':
     case 'ellipse':
     case 'arrow':
     case 'pen':
     case 'highlight':
-      return { ...annotation, ...color, ...(patch.width === undefined ? {} : { width: patch.width }) }
+      return {
+        ...annotation,
+        ...color,
+        ...(patch.width === undefined
+          ? {}
+          : { width: patch.width }),
+      }
     case 'mosaic':
-      return patch.block === undefined ? annotation : { ...annotation, block: patch.block }
+      return patch.block === undefined
+        ? annotation
+        : { ...annotation, block: patch.block }
     case 'text':
       return {
         ...annotation,
         ...color,
-        ...(patch.size === undefined || !patch.box ? {} : { size: patch.size, box: patch.box }),
+        ...(patch.size === undefined || !patch.box
+          ? {}
+          : { size: patch.size, box: patch.box }),
       }
   }
 }

@@ -24,7 +24,13 @@ const items: FloatingMenuItem[] = [
   { name: 'copy', label: '复制到剪贴板', icon: CopyDocument },
   { name: 'save', label: '另存为…', icon: Download },
   { name: 'fit', label: '适应屏幕', icon: ScaleToOriginal },
-  { name: 'close', label: '关闭钉图', icon: Close, danger: true, sep: true },
+  {
+    name: 'close',
+    label: '关闭钉图',
+    icon: Close,
+    danger: true,
+    sep: true,
+  },
 ]
 </script>
 

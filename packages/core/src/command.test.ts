@@ -48,7 +48,12 @@ describe('sanitizeCommands', () => {
 
   it('丢掉没有命令的条目，其余补回缺失字段', () => {
     const list = sanitizeCommands(
-      [{ command: '  npx dsh web  ' }, { name: '没有命令' }, null, 'not an object'],
+      [
+        { command: '  npx dsh web  ' },
+        { name: '没有命令' },
+        null,
+        'not an object',
+      ],
       makeId,
     )
 
@@ -61,7 +66,13 @@ describe('sanitizeCommands', () => {
 
   it('含换行与超长的条目一并丢掉', () => {
     const list = sanitizeCommands(
-      [{ command: 'a\nb' }, { command: 'a'.repeat(COMMAND_TEXT_MAX + 1) }, { command: 'ok' }],
+      [
+        { command: 'a\nb' },
+        {
+          command: 'a'.repeat(COMMAND_TEXT_MAX + 1),
+        },
+        { command: 'ok' },
+      ],
       makeId,
     )
     expect(list.map(item => item.command)).toEqual(['ok'])
@@ -95,7 +106,14 @@ describe('sanitizeCommands', () => {
   })
 
   it('保留已有的 id 与创建时间', () => {
-    const raw = { id: 'keep', name: '启动', command: 'npx dsh web', port: 3000, order: 0, createdAt: 1 }
+    const raw = {
+      id: 'keep',
+      name: '启动',
+      command: 'npx dsh web',
+      port: 3000,
+      order: 0,
+      createdAt: 1,
+    }
     expect(sanitizeCommands([raw], makeId)).toEqual([raw])
   })
 })

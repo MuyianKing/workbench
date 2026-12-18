@@ -32,7 +32,9 @@ const emit = defineEmits<{
 }>()
 
 const style = computed<CSSProperties>(() => ({
-  flex: props.row.mode === 'flex' ? '1 1 0' : `0 0 ${props.row.height}px`,
+  flex: props.row.mode === 'flex'
+    ? '1 1 0'
+    : `0 0 ${props.row.height}px`,
   minHeight: `${props.min}px`,
 }))
 

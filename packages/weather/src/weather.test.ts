@@ -69,13 +69,18 @@ describe('parseWeatherGeocoding', () => {
   }
 
   it('取第一条结果的地名与经纬度，字符串坐标收编成数', () => {
-    const geo = parseWeatherGeocoding(JSON.stringify([changzhou, { lat: '0', lon: '0' }]))
+    const geo = parseWeatherGeocoding(JSON.stringify([
+      changzhou,
+      { lat: '0', lon: '0' },
+    ]))
     expect(geo).toEqual({ name: '常州市', latitude: 31.8122623, longitude: 119.9691539 })
   })
 
   it('没有 name 字段时回落到 display_name 的第一段', () => {
     const geo = parseWeatherGeocoding(
-      JSON.stringify([{ lat: '31.8', lon: '119.9', display_name: '常州市, 江苏省, 中国' }]),
+      JSON.stringify([
+        { lat: '31.8', lon: '119.9', display_name: '常州市, 江苏省, 中国' },
+      ]),
     )
     expect(geo).toEqual({ name: '常州市', latitude: 31.8, longitude: 119.9 })
   })
@@ -85,9 +90,15 @@ describe('parseWeatherGeocoding', () => {
   })
 
   it('坐标不是数（空串 / 乱码 / 缺字段）不算结果', () => {
-    expect(parseWeatherGeocoding(JSON.stringify([{ lat: '', lon: '119.9' }]))).toBeNull()
-    expect(parseWeatherGeocoding(JSON.stringify([{ lat: 'abc', lon: '119.9' }]))).toBeNull()
-    expect(parseWeatherGeocoding(JSON.stringify([{ lon: '119.9' }]))).toBeNull()
+    expect(parseWeatherGeocoding(JSON.stringify([
+      { lat: '', lon: '119.9' },
+    ]))).toBeNull()
+    expect(parseWeatherGeocoding(JSON.stringify([
+      { lat: 'abc', lon: '119.9' },
+    ]))).toBeNull()
+    expect(parseWeatherGeocoding(JSON.stringify([
+      { lon: '119.9' },
+    ]))).toBeNull()
   })
 
   it('垃圾回包（对象 / HTML / 断掉的 JSON）一律 null', () => {
@@ -103,7 +114,12 @@ describe('parseWeatherForecast', () => {
   const sample = {
     latitude: 31.225,
     current_units: { temperature_2m: '°C', weather_code: 'wmo code' },
-    current: { time: '2026-09-27T00:30', interval: 900, temperature_2m: 18.7, weather_code: 3 },
+    current: {
+      time: '2026-09-27T00:30',
+      interval: 900,
+      temperature_2m: 18.7,
+      weather_code: 3,
+    },
   }
 
   it('取出现象与实况气温（气温保持原值，显示时再取整）', () => {
@@ -133,7 +149,9 @@ describe('parseWeatherForecast', () => {
 
 describe('formatWeatherView 与 parseWeatherForecast 的口径', () => {
   it('解析 → 显示一路下来就是问候语里那一段', () => {
-    const body = JSON.stringify({ current: { temperature_2m: 7.04, weather_code: 61 } })
+    const body = JSON.stringify({
+      current: { temperature_2m: 7.04, weather_code: 61 },
+    })
     const view = parseWeatherForecast(body) as WeatherView
     expect(formatWeatherView(view)).toBe('小雨 7°')
   })

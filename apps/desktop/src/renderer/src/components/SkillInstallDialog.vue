@@ -53,7 +53,9 @@ function clearSelection(): void {
 /** 标识色的取用口径在 packages/core/src/project-color.ts，这里只管画出来 */
 function colorVarOf(color: string | null | undefined): string {
   const value = sanitizeProjectColor(color ?? undefined)
-  return value ? projectColorVar(value) : 'var(--border-strong)'
+  return value
+    ? projectColorVar(value)
+    : 'var(--border-strong)'
 }
 
 async function submit(): Promise<void> {
@@ -98,7 +100,10 @@ async function submit(): Promise<void> {
       }
     }
 
-    selectedIds.value = [...failures.value.map(project => project.id), ...skipped]
+    selectedIds.value = [
+      ...failures.value.map(project => project.id),
+      ...skipped,
+    ]
     const summary = [`已安装 ${succeeded} 个项目`]
     if (failures.value.length)
       summary.push(`失败 ${failures.value.length} 个`)

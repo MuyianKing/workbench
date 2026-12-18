@@ -34,7 +34,9 @@ beforeEach(() => {
   themePatches = []
   loadOrder = []
   classToggle = vi.fn()
-  currentTheme = { ...structuredClone(DEFAULT_THEME) }
+  currentTheme = {
+    ...structuredClone(DEFAULT_THEME),
+  }
   const workbench = new Proxy({} as Record<string, unknown>, {
     get: (_target, key) => {
       if (key === 'getBootstrap')
@@ -42,23 +44,42 @@ beforeEach(() => {
       if (key === 'getSettings') {
         return async () => {
           loadOrder.push('settings')
-          return { ok: true, data: structuredClone(DEFAULT_SETTINGS) }
+          return {
+            ok: true,
+            data: structuredClone(DEFAULT_SETTINGS),
+          }
         }
       }
       if (key === 'getThemeConfig') {
         return async () => {
           loadOrder.push('theme')
-          return { ok: true, data: structuredClone(currentTheme) }
+          return {
+            ok: true,
+            data: structuredClone(currentTheme),
+          }
         }
       }
-      if (key === 'updateSettings')
-        return async (patch: Record<string, unknown>) => ({ ok: true, data: { ...DEFAULT_SETTINGS, ...patch } })
+      if (key === 'updateSettings') {
+        return async (patch: Record<string, unknown>) => ({
+          ok: true,
+          data: {
+            ...DEFAULT_SETTINGS,
+            ...patch,
+          },
+        })
+      }
       if (key === 'updateThemeConfig') {
         return (patch: Record<string, unknown>) => {
           themePatches.push(patch)
-          currentTheme = { ...currentTheme, ...patch }
+          currentTheme = {
+            ...currentTheme,
+            ...patch,
+          }
           // 真适配层回的是合并后的整份 theme.json；这里把补丁铺在累积主题上凑一份
-          return Promise.resolve({ ok: true, data: structuredClone(currentTheme) })
+          return Promise.resolve({
+            ok: true,
+            data: structuredClone(currentTheme),
+          })
         }
       }
       return () => Promise.resolve({ ok: true, data: {} })
@@ -66,14 +87,20 @@ beforeEach(() => {
   })
 
   ;(globalThis as { window?: unknown }).window = {
-    matchMedia: () => ({ matches: false, addEventListener: () => {} }),
+    matchMedia: () => ({
+      matches: false,
+      addEventListener: () => {},
+    }),
     workbench,
   }
   ;(globalThis as { document?: unknown }).document = {
     documentElement: {
       dataset: {},
       classList: { toggle: classToggle },
-      style: { setProperty: () => {}, removeProperty: () => {} },
+      style: {
+        setProperty: () => {},
+        removeProperty: () => {},
+      },
     },
   }
 
@@ -91,7 +118,11 @@ describe('布局落盘只送该送的字段', () => {
     expect(store.themeConfig.noteTreeWidth).toBe(clampWidth('noteTreeWidth', -100))
 
     await store.commitThemeWidth('noteTreeWidth')
-    expect(themePatches).toEqual([{ noteTreeWidth: clampWidth('noteTreeWidth', -100) }])
+    expect(themePatches).toEqual([
+      {
+        noteTreeWidth: clampWidth('noteTreeWidth', -100),
+      },
+    ])
   })
 
   it('视频树收起状态没变时直接回 true，不写盘', async () => {
@@ -102,7 +133,9 @@ describe('布局落盘只送该送的字段', () => {
     expect(themePatches).toEqual([])
 
     expect(await store.setVideoTreeCollapsed(!before)).toBe(true)
-    expect(themePatches).toEqual([{ videoTreeCollapsed: !before }])
+    expect(themePatches).toEqual([
+      { videoTreeCollapsed: !before },
+    ])
   })
 
   it('aI 页的名字跟着设置里的程序名走', () => {

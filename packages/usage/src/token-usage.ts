@@ -305,7 +305,9 @@ export function sanitizeShard(
   fallback: { device?: string, name?: string } = {},
 ): TokenShard {
   const input = (raw ?? {}) as Partial<TokenShard>
-  const version = typeof input.version === 'number' ? input.version : 0
+  const version = typeof input.version === 'number'
+    ? input.version
+    : 0
   if (!TOKEN_DATA_COMPATIBLE_VERSIONS.includes(version))
     return emptyShard(fallback)
 
@@ -333,7 +335,9 @@ export function sanitizeShard(
 }
 
 function text(value: unknown): string {
-  return typeof value === 'string' ? value.trim() : ''
+  return typeof value === 'string'
+    ? value.trim()
+    : ''
 }
 
 export function emptyShard(fallback: { device?: string, name?: string } = {}): TokenShard {
@@ -354,12 +358,18 @@ export function emptyShard(fallback: { device?: string, name?: string } = {}): T
  */
 export function mergeDays(existing: TokenDays, incoming: TokenDays): TokenDays {
   const next: TokenDays = {}
-  const dates = new Set([...Object.keys(existing), ...Object.keys(incoming)])
+  const dates = new Set([
+    ...Object.keys(existing),
+    ...Object.keys(incoming),
+  ])
   for (const date of dates) {
     const a = existing[date] ?? {}
     const b = incoming[date] ?? {}
     const models: Record<string, TokenCounters> = {}
-    for (const model of new Set([...Object.keys(a), ...Object.keys(b)])) {
+    for (const model of new Set([
+      ...Object.keys(a),
+      ...Object.keys(b),
+    ])) {
       models[model] = maxCounters(a[model] ?? emptyCounters(), b[model] ?? emptyCounters())
     }
     next[date] = models
@@ -407,7 +417,9 @@ export function pruneTokenDays(
   now: number | Date,
   keepDays: number = TOKEN_KEEP_DAYS,
 ): TokenDays {
-  const span = Number.isFinite(keepDays) && keepDays > 0 ? Math.floor(keepDays) : TOKEN_KEEP_DAYS
+  const span = Number.isFinite(keepDays) && keepDays > 0
+    ? Math.floor(keepDays)
+    : TOKEN_KEEP_DAYS
   const cutoff = dayKey(addDays(now, -(span - 1)))
   if (!cutoff)
     return {}
@@ -426,11 +438,17 @@ export function pruneTokenDays(
  */
 export function sumDays(a: TokenDays, b: TokenDays): TokenDays {
   const next: TokenDays = {}
-  for (const date of new Set([...Object.keys(a), ...Object.keys(b)])) {
+  for (const date of new Set([
+    ...Object.keys(a),
+    ...Object.keys(b),
+  ])) {
     const left = a[date] ?? {}
     const right = b[date] ?? {}
     const models: Record<string, TokenCounters> = {}
-    for (const model of new Set([...Object.keys(left), ...Object.keys(right)])) {
+    for (const model of new Set([
+      ...Object.keys(left),
+      ...Object.keys(right),
+    ])) {
       models[model] = addCounters(left[model] ?? emptyCounters(), right[model] ?? emptyCounters())
     }
     next[date] = models
@@ -495,7 +513,9 @@ function parseDateKey(key: string): Date {
   if (!isDateKey(key))
     return new Date(NaN)
   const date = new Date(Number(key.slice(0, 4)), Number(key.slice(5, 7)) - 1, Number(key.slice(8, 10)))
-  return Number.isFinite(date.getTime()) ? date : new Date(NaN)
+  return Number.isFinite(date.getTime())
+    ? date
+    : new Date(NaN)
 }
 
 /** 所在周的周一(周一起始);入参必须是合法日期键 */
@@ -573,7 +593,9 @@ function bucketKeysBetween(
     return keys
   }
 
-  const step = granularity === 'week' ? 7 : 1
+  const step = granularity === 'week'
+    ? 7
+    : 1
   const start = parseDateKey(firstKey)
   for (let index = 0; ; index += 1) {
     const key = dayKey(addDays(start, index * step))
@@ -647,8 +669,12 @@ export function bucketRangeOf(
   }
   if (!isDateKey(key))
     return { fromKey: '', toKey: '' }
-  if (granularity === 'week')
-    return { fromKey: key, toKey: dayKey(addDays(parseDateKey(key), 6)) }
+  if (granularity === 'week') {
+    return {
+      fromKey: key,
+      toKey: dayKey(addDays(parseDateKey(key), 6)),
+    }
+  }
   return { fromKey: key, toKey: key }
 }
 
@@ -680,8 +706,11 @@ export interface TokenShare {
  */
 export function normalizeProjectPath(path: string): string {
   const value = path.trim()
-  if (!value || value === UNKNOWN_PROJECT)
-    return value === UNKNOWN_PROJECT ? UNKNOWN_PROJECT : ''
+  if (!value || value === UNKNOWN_PROJECT) {
+    return value === UNKNOWN_PROJECT
+      ? UNKNOWN_PROJECT
+      : ''
+  }
   return value.replace(/[\\/]+/g, '\\').replace(/\\+$/, '')
 }
 
@@ -791,7 +820,9 @@ export function shareByProject(
       }
     }
   }
-  return [...totals.values()]
+  return [
+    ...totals.values(),
+  ]
     .filter(share => totalTokens(share.counters) > 0)
     .sort((a, b) => totalTokens(b.counters) - totalTokens(a.counters))
 }
@@ -839,7 +870,9 @@ export function shareByModel(days: TokenDays, fromKey: string, toKey: string): T
       continue
     for (const [model, counters] of Object.entries(models)) bump(model, counters)
   }
-  return [...totals.entries()]
+  return [
+    ...totals.entries(),
+  ]
     .map(([key, counters]) => ({ key, counters }))
     .sort((a, b) => totalTokens(b.counters) - totalTokens(a.counters))
 }
@@ -855,7 +888,10 @@ export function shareBySource(
   toKey: string,
 ): TokenShare[] {
   return Object.entries(data.sources)
-    .map(([key, source]) => ({ key, counters: sumRange(source.days, fromKey, toKey) }))
+    .map(([key, source]) => ({
+      key,
+      counters: sumRange(source.days, fromKey, toKey),
+    }))
     .filter(share => totalTokens(share.counters) > 0)
     .sort((a, b) => totalTokens(b.counters) - totalTokens(a.counters))
 }
@@ -899,9 +935,15 @@ export function resolvePresetRange(
     return null
   switch (preset) {
     case 'last7':
-      return { fromKey: dayKey(addDays(now, -6)), toKey: today }
+      return {
+        fromKey: dayKey(addDays(now, -6)),
+        toKey: today,
+      }
     case 'last30':
-      return { fromKey: dayKey(addDays(now, -29)), toKey: today }
+      return {
+        fromKey: dayKey(addDays(now, -29)),
+        toKey: today,
+      }
     case 'thisMonth':
       return { fromKey: `${today.slice(0, 7)}-01`, toKey: today }
     case 'lastMonth':
@@ -916,13 +958,18 @@ export function resolvePresetRange(
  * 先把日期挪到 1 号再退月份,否则 3 月 31 日退一个月会落到 3 月 3 日;跨年由 Date 自己进位。
  */
 function lastMonthRange(now: number | Date): { fromKey: string, toKey: string } {
-  const source = now instanceof Date ? new Date(now.getTime()) : new Date(now)
+  const source = now instanceof Date
+    ? new Date(now.getTime())
+    : new Date(now)
   const first = new Date(source.getTime())
   first.setDate(1)
   first.setMonth(first.getMonth() - 1)
   const last = new Date(source.getTime())
   last.setDate(0)
-  return { fromKey: dayKey(first), toKey: dayKey(last) }
+  return {
+    fromKey: dayKey(first),
+    toKey: dayKey(last),
+  }
 }
 
 // ---------- 展示 ----------
@@ -943,7 +990,11 @@ export function formatTokensWan(value: number): string {
   if (!Number.isFinite(n) || n <= 0)
     return '0'
   const trim = (v: number): string => {
-    const text = v >= 100 ? Math.round(v).toString() : v >= 10 ? v.toFixed(1) : v.toFixed(2)
+    const text = v >= 100
+      ? Math.round(v).toString()
+      : v >= 10
+        ? v.toFixed(1)
+        : v.toFixed(2)
     return trimZeroes(text)
   }
   if (n >= 1e8)

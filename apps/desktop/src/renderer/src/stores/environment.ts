@@ -93,7 +93,11 @@ export const useEnvironmentStore = defineStore('environment', () => {
   /** 首屏三项探测一起跑（各自要起子进程 / 扫目录，不挡首屏） */
   function refreshAll(): void {
     probing.value = true
-    void Promise.allSettled([refreshPackageManagers(), refreshNvm(), refreshNrm()]).then(() => {
+    void Promise.allSettled([
+      refreshPackageManagers(),
+      refreshNvm(),
+      refreshNrm(),
+    ]).then(() => {
       probing.value = false
     })
   }
@@ -205,7 +209,10 @@ export const useEnvironmentStore = defineStore('environment', () => {
     if (!service)
       return false
     const path = await window.workbench.pickFile(`选择 ${service.name} 程序`, [
-      { name: '可执行文件', extensions: ['exe'] },
+      {
+        name: '可执行文件',
+        extensions: ['exe'],
+      },
     ])
     if (!path)
       return false
@@ -278,12 +285,17 @@ export const useEnvironmentStore = defineStore('environment', () => {
 
     const settle = (status: 'success' | 'failed', note?: string): void => {
       terminal.setSystemTerminalStatus(status, { startedAt: undefined, durationMs: Date.now() - startedAt })
-      if (note)
-        terminal.appendSystemLog(note, status === 'failed' ? 'err' : 'sys')
+      if (note) {
+        terminal.appendSystemLog(note, status === 'failed'
+          ? 'err'
+          : 'sys')
+      }
     }
 
     const refresh = (): Promise<void> =>
-      tool === 'nrm' ? refreshNrm() : refreshPackageManagers()
+      tool === 'nrm'
+        ? refreshNrm()
+        : refreshPackageManagers()
 
     try {
       const result

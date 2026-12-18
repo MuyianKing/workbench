@@ -60,7 +60,9 @@ export function parseProjectGitBranchList(raw: unknown): ProjectGitBranchList {
   }
   return {
     branches,
-    current: typeof input.current === 'string' ? input.current.trim() : '',
+    current: typeof input.current === 'string'
+      ? input.current.trim()
+      : '',
   }
 }
 
@@ -103,18 +105,24 @@ export function parseGitCommitLog(raw: unknown): GitCommitLog {
         continue
 
       const source = item as Partial<GitCommit>
-      const hash = typeof source.hash === 'string' ? source.hash.trim().toLowerCase() : ''
+      const hash = typeof source.hash === 'string'
+        ? source.hash.trim().toLowerCase()
+        : ''
       const time = typeof source.time === 'number' && Number.isFinite(source.time) && source.time > 0
         ? Math.floor(source.time)
         : 0
-      const subject = typeof source.subject === 'string' ? source.subject.trim() : ''
+      const subject = typeof source.subject === 'string'
+        ? source.subject.trim()
+        : ''
       if (!hash || !time || !subject)
         continue
 
       commits.push({
         hash,
         time,
-        authorEmail: typeof source.authorEmail === 'string' ? source.authorEmail.trim() : '',
+        authorEmail: typeof source.authorEmail === 'string'
+          ? source.authorEmail.trim()
+          : '',
         subject,
       })
     }
@@ -122,7 +130,9 @@ export function parseGitCommitLog(raw: unknown): GitCommitLog {
 
   return {
     isRepo: input.isRepo === true,
-    userEmail: typeof input.userEmail === 'string' ? input.userEmail.trim() : '',
+    userEmail: typeof input.userEmail === 'string'
+      ? input.userEmail.trim()
+      : '',
     commits,
   }
 }
@@ -185,7 +195,12 @@ export function buildGitDrafts(
       const key = groupKey(project.id, date)
       const group = groups.get(key)
       if (!group) {
-        groups.set(key, { project, date, commits: [commit], hashes: new Set([commit.hash]) })
+        groups.set(key, {
+          project,
+          date,
+          commits: [commit],
+          hashes: new Set([commit.hash]),
+        })
       }
       else if (!group.hashes.has(commit.hash)) {
         group.commits.push(commit)
@@ -194,7 +209,9 @@ export function buildGitDrafts(
     }
   }
 
-  return [...groups.values()]
+  return [
+    ...groups.values(),
+  ]
     .map(({ project, date, commits }) => {
       const sorted = commits
         .slice()
@@ -207,7 +224,9 @@ export function buildGitDrafts(
         date,
         content: sorted.map(commit => `- ${commit.subject}`).join('\n'),
         commits: sorted.map(commit => commit.hash),
-        ...(target ? { appendTo: target.id } : {}),
+        ...(target
+          ? { appendTo: target.id }
+          : {}),
       }
     })
     // 预览按项目排（与时间轴默认的「按项目」同一副读法），同项目里新的日期在前
@@ -215,7 +234,9 @@ export function buildGitDrafts(
       const byProject = left.projectName.localeCompare(right.projectName)
       if (byProject !== 0)
         return byProject
-      return left.date < right.date ? 1 : -1
+      return left.date < right.date
+        ? 1
+        : -1
     })
 }
 
@@ -235,7 +256,12 @@ export function mergeGitCommits(
   existing: readonly string[] | undefined,
   added: readonly string[],
 ): string[] {
-  return [...new Set([...(existing ?? []), ...added])]
+  return [
+    ...new Set([
+      ...(existing ?? []),
+      ...added,
+    ]),
+  ]
 }
 
 /** 分组键：项目 id 里不会有 `\u0000`，拿它拼不会撞 */

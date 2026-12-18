@@ -53,8 +53,12 @@ export function useFloatingPosition(options: FloatingPositionOptions) {
     options.onPlaced?.()
   }
 
-  if (options.follow)
-    watch(() => [options.x(), options.y()], place)
+  if (options.follow) {
+    watch(() => [
+      options.x(),
+      options.y(),
+    ], place)
+  }
 
   return { pos, place }
 }

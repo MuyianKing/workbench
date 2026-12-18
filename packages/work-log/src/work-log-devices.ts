@@ -33,7 +33,9 @@ export interface WorkLogDeviceRef {
 export function workLogDeviceLabel(item: WorkLogDevice): string {
   if (!item.self)
     return item.name
-  return item.name ? `${item.name}（本机）` : '本机'
+  return item.name
+    ? `${item.name}（本机）`
+    : '本机'
 }
 
 /** 条目属于哪台设备：没有 by 的老数据算本机 */
@@ -147,5 +149,8 @@ export function workLogDevices(
     .map(([id, name]) => ({ id, name: name || `设备 ${id.slice(0, 8)}` }))
     .sort((left, right) => left.name.localeCompare(right.name))
 
-  return [{ id: local.id, name: local.name, self: true }, ...rest]
+  return [
+    { id: local.id, name: local.name, self: true },
+    ...rest,
+  ]
 }

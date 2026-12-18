@@ -52,5 +52,7 @@ export function stripAnsi(text: string): string {
 export function cleanLogLine(text: string): string {
   const clean = stripAnsi(text)
   const cut = clean.lastIndexOf('\r')
-  return cut === -1 ? clean : clean.slice(cut + 1)
+  return cut === -1
+    ? clean
+    : clean.slice(cut + 1)
 }

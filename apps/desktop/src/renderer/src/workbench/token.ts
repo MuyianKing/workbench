@@ -49,7 +49,9 @@ interface UsageRow {
 }
 
 function finite(value: unknown): number {
-  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0
+  return typeof value === 'number' && Number.isFinite(value) && value > 0
+    ? Math.floor(value)
+    : 0
 }
 
 /**
@@ -101,7 +103,10 @@ async function readZcodeLive(): Promise<LiveRead> {
     return { ok: true, days, projects }
   }
   catch (error) {
-    return { ok: false, error: errorText(error, '读取 ZCode 用量失败') }
+    return {
+      ok: false,
+      error: errorText(error, '读取 ZCode 用量失败'),
+    }
   }
 }
 
@@ -133,7 +138,10 @@ async function readCodeBuddyLive(): Promise<LiveRead> {
     listing = await invoke<{ found?: unknown, files?: unknown }>('token_codebuddy_files')
   }
   catch (error) {
-    return { ok: false, error: errorText(error, '读取 CodeBuddy 日志失败') }
+    return {
+      ok: false,
+      error: errorText(error, '读取 CodeBuddy 日志失败'),
+    }
   }
 
   // 没装就安静跳过：这台机器上没有这个工具是常态，
@@ -141,7 +149,9 @@ async function readCodeBuddyLive(): Promise<LiveRead> {
   if (listing?.found !== true)
     return { ok: false, missing: true, error: '' }
 
-  const files = (Array.isArray(listing.files) ? listing.files : [])
+  const files = (Array.isArray(listing.files)
+    ? listing.files
+    : [])
     .map(item => item as Partial<CodeBuddyLogFile>)
     .filter(
       (item): item is CodeBuddyLogFile =>
@@ -212,7 +222,10 @@ async function readSessionFiles(options: {
     listing = await invoke<{ found?: unknown, sessions?: unknown }>(options.command)
   }
   catch (error) {
-    return { ok: false, error: errorText(error, options.errorText) }
+    return {
+      ok: false,
+      error: errorText(error, options.errorText),
+    }
   }
 
   // 没装就安静跳过(与 CodeBuddy 同一约定):这台机器上没有这个工具是常态,
@@ -221,7 +234,9 @@ async function readSessionFiles(options: {
     return { ok: false, missing: true, error: '' }
 
   const cutoff = Date.now() - (TOKEN_KEEP_DAYS - 1) * 86_400_000
-  const sessions = (Array.isArray(listing.sessions) ? listing.sessions : [])
+  const sessions = (Array.isArray(listing.sessions)
+    ? listing.sessions
+    : [])
     .map(item => item as Partial<SessionFile>)
     .filter(
       (item): item is SessionFile =>
@@ -243,7 +258,12 @@ async function readSessionFiles(options: {
     if (!cached || cached.mtimeMs !== session.mtimeMs || cached.size !== session.size) {
       try {
         const parsed = await options.parse(session)
-        cached = { mtimeMs: session.mtimeMs, size: session.size, days: parsed.days, projects: parsed.projects }
+        cached = {
+          mtimeMs: session.mtimeMs,
+          size: session.size,
+          days: parsed.days,
+          projects: parsed.projects,
+        }
         options.cache.set(session.path, cached)
       }
       catch {
@@ -258,7 +278,9 @@ async function readSessionFiles(options: {
   }
 
   // 会话被清理掉的就从缓存里摘掉,不然内存里会一直留着它们
-  for (const path of [...options.cache.keys()]) {
+  for (const path of [
+    ...options.cache.keys(),
+  ]) {
     if (!alive.has(path))
       options.cache.delete(path)
   }
@@ -338,8 +360,12 @@ export async function localDevice(): Promise<{ id: string, name: string }> {
   try {
     const info = await invoke<Partial<TokenDevice>>('token_device')
     const next = {
-      id: typeof info?.id === 'string' ? info.id.trim() : '',
-      name: typeof info?.name === 'string' ? info.name.trim() : '',
+      id: typeof info?.id === 'string'
+        ? info.id.trim()
+        : '',
+      name: typeof info?.name === 'string'
+        ? info.name.trim()
+        : '',
     }
     // 只缓存成功的那一份：设备文件坏掉时不能把空标识记一辈子（修好后下一次就该用上）
     if (next.id)
@@ -388,8 +414,12 @@ interface SyncFiles {
 
 /** 两个目录里的原始条目 → 收敛后的分片与配置（认不出来的整条丢掉，坏文件不拖垮面板） */
 function parseFiles(files: SyncFiles): { shards: TokenShard[], configs: ThemeFile[] } {
-  const shards = (Array.isArray(files.usage) ? files.usage : []).map(item => sanitizeShard(item))
-  const configs = (Array.isArray(files.config) ? files.config : [])
+  const shards = (Array.isArray(files.usage)
+    ? files.usage
+    : []).map(item => sanitizeShard(item))
+  const configs = (Array.isArray(files.config)
+    ? files.config
+    : [])
     .map(item => sanitizeThemeFile(item))
     .filter((file): file is ThemeFile => file !== null)
   return { shards, configs }
@@ -424,7 +454,9 @@ function pairDevices(shards: TokenShard[], configs: ThemeFile[]): SyncDeviceInfo
     })
   }
 
-  return [...byDevice.values()].sort((a, b) => b.updatedAt - a.updatedAt)
+  return [
+    ...byDevice.values(),
+  ].sort((a, b) => b.updatedAt - a.updatedAt)
 }
 
 /**
@@ -476,7 +508,9 @@ async function syncLocalShards(repo: string, ownDevice: string): Promise<void> {
 
 /** 本机分片 + 别人的分片，合成界面要的合计；本机那份用内存里的，仓库副本不参与 */
 function buildData(repo: string, ownShard: TokenShard, now: number): TokenDataFile {
-  return combineShards(repo ? [ownShard, ...remoteShards] : [ownShard], now)
+  return combineShards(repo
+    ? [ownShard, ...remoteShards]
+    : [ownShard], now)
 }
 
 /**
@@ -506,10 +540,14 @@ async function runSync(repo: string, shard: TokenShard): Promise<void> {
   // 放在读分片之前：它的 pull 会让克隆更新，随后读到的 token 分片也是最新的。
   try {
     const result = await gatewaySyncNow(repo, shard.device)
-    if (result.ok)
+    if (result.ok) {
       markGatewaySynced(repo)
-    else
-      errors.push(result.error ? `TBuddy 流水同步失败：${result.error}` : 'TBuddy 流水同步失败')
+    }
+    else {
+      errors.push(result.error
+        ? `TBuddy 流水同步失败：${result.error}`
+        : 'TBuddy 流水同步失败')
+    }
   }
   catch (error) {
     errors.push(errorText(error, 'TBuddy 流水同步失败'))
@@ -527,7 +565,14 @@ async function runSync(repo: string, shard: TokenShard): Promise<void> {
 
 function syncStatus(enabled: boolean, deviceName: string, repo: string): TokenSyncStatus {
   if (!enabled) {
-    return { enabled: false, deviceName, repo: '', lastSyncAt: 0, error: '', devices: [] }
+    return {
+      enabled: false,
+      deviceName,
+      repo: '',
+      lastSyncAt: 0,
+      error: '',
+      devices: [],
+    }
   }
   return {
     enabled: true,
@@ -645,7 +690,11 @@ export async function getTokenUsage(options: {
 
   // 本机那份用刚算出来的分片，仓库里的副本不参与
   const data = buildData(repo, shard, now)
-  return { data, sourceErrors, sync: syncStatus(Boolean(repo), name, repo) }
+  return {
+    data,
+    sourceErrors,
+    sync: syncStatus(Boolean(repo), name, repo),
+  }
 }
 
 /**
@@ -745,5 +794,7 @@ async function listSyncDevicesAt(target: string): Promise<SyncDeviceInfo[]> {
   return pairDevices(
     shards.filter(item => item.device),
     configs,
-  ).map(device => (device.id === id ? { ...device, self: true } : device))
+  ).map(device => (device.id === id
+    ? { ...device, self: true }
+    : device))
 }

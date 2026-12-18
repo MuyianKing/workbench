@@ -78,7 +78,9 @@ export function useSettingsSync(options: {
     }
     catch (err) {
       // 版本不一致、后端没起来都可能走到这里：说一声比按钮转完圈什么都不发生强
-      notifyError(err instanceof Error ? err.message : '同步失败')
+      notifyError(err instanceof Error
+        ? err.message
+        : '同步失败')
       return null
     }
   }
@@ -98,7 +100,9 @@ export function useSettingsSync(options: {
       return true
     }
     catch (err) {
-      notifyError(err instanceof Error ? err.message : '同步外观配置失败')
+      notifyError(err instanceof Error
+        ? err.message
+        : '同步外观配置失败')
       return false
     }
   }
@@ -109,7 +113,9 @@ export function useSettingsSync(options: {
     if (!sync?.enabled)
       return ''
     const others = sync.devices.map(item => item.name).join('、')
-    return others ? ` · ${sync.deviceName}、${others}` : ` · ${sync.deviceName}`
+    return others
+      ? ` · ${sync.deviceName}、${others}`
+      : ` · ${sync.deviceName}`
   }
 
   return {

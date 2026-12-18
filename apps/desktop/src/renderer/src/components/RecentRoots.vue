@@ -79,7 +79,10 @@ function measureHistoryWidth(): void {
 onMounted(() => void nextTick(measureHistoryWidth))
 
 watch(
-  [() => props.root, () => props.treeWidth],
+  [
+    () => props.root,
+    () => props.treeWidth,
+  ],
   () => void nextTick(measureHistoryWidth),
 )
 

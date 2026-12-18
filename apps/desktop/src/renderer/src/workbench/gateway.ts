@@ -201,8 +201,14 @@ export function syncGatewayUsage(
   if (!repo)
     return Promise.resolve(ok({ enabled: false, changed: false, pushed: false }))
 
-  if (!force && !gatewaySyncGate.due(repo))
-    return Promise.resolve(ok({ enabled: true, changed: false, pushed: false, skipped: true }))
+  if (!force && !gatewaySyncGate.due(repo)) {
+    return Promise.resolve(ok({
+      enabled: true,
+      changed: false,
+      pushed: false,
+      skipped: true,
+    }))
+  }
 
   return gatewaySyncGate.now(repo, () => gatewaySyncNow(repo, device))
 }

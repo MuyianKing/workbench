@@ -94,7 +94,9 @@ const currentView = computed(() => VIEWS[nav.activeView])
  */
 const appStyle = computed(() => {
   const style: Record<string, string> = {
-    '--ws-image': settings.backgroundImage ? `url("${settings.backgroundImage}")` : 'none',
+    '--ws-image': settings.backgroundImage
+      ? `url("${settings.backgroundImage}")`
+      : 'none',
     // 图片越浓，蒙版越淡
     '--ws-veil-alpha': String(backgroundVeilAlpha(settings.backgroundOpacity)),
     // 卡片底色浓度：面板（.panel）与项目卡拼 rgba 用，跟手渲染靠 store 里的 cardOpacity

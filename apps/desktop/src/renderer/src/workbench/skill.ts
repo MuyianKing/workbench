@@ -42,7 +42,11 @@ function idArg(id: string): Result<string> {
 /** 改动之后提交一次版本；失败只记一笔（文件已经落盘，主流程不为它回头） */
 async function commitSkill(root: string, dir: string, message: string): Promise<void> {
   const result = await guard(
-    invoke<unknown>('skill_commit', { root: root.trim(), dir: dirArg(dir), message }),
+    invoke<unknown>('skill_commit', {
+      root: root.trim(),
+      dir: dirArg(dir),
+      message,
+    }),
     '提交技能版本失败',
   )
   if (!result.ok)
@@ -61,7 +65,9 @@ export async function listSkills(root: string, dir: string): Promise<Result<Skil
   if (!result.ok || !result.data)
     return fail(result.error ?? '读取技能失败')
 
-  const entries = (Array.isArray(result.data) ? result.data : [])
+  const entries = (Array.isArray(result.data)
+    ? result.data
+    : [])
     .map(raw => toSkillEntry(raw))
     .filter((entry): entry is SkillEntry => entry !== null)
   return ok(entries)
@@ -86,10 +92,14 @@ export async function skillState(dir: string): Promise<Result<SkillLibraryState>
     return fail(result.error ?? '读取技能库失败')
 
   return ok({
-    repo: typeof result.data.repo === 'string' ? result.data.repo : '',
+    repo: typeof result.data.repo === 'string'
+      ? result.data.repo
+      : '',
     libraryRel: sanitizeSkillSyncDir(result.data.libraryRel ?? ''),
     hasGit: result.data.hasGit === true,
-    origin: typeof result.data.origin === 'string' ? result.data.origin : '',
+    origin: typeof result.data.origin === 'string'
+      ? result.data.origin
+      : '',
   })
 }
 
@@ -106,20 +116,27 @@ export async function skillSync(root: string, dir: string): Promise<Result<Skill
     return fail('技能库还不在 git 仓库里')
 
   const result = await guard(
-    invoke<Partial<SkillSyncSummary>>('skill_sync', { root: current, dir: dirArg(dir) }),
+    invoke<Partial<SkillSyncSummary>>('skill_sync', {
+      root: current,
+      dir: dirArg(dir),
+    }),
     '同步技能失败',
   )
   if (!result.ok || !result.data)
     return fail(result.error ?? '同步技能失败')
 
   return ok({
-    branch: typeof result.data.branch === 'string' ? result.data.branch : '',
+    branch: typeof result.data.branch === 'string'
+      ? result.data.branch
+      : '',
     files:
       typeof result.data.files === 'number' && Number.isFinite(result.data.files)
         ? result.data.files
         : 0,
     received: result.data.received === true,
-    log: typeof result.data.log === 'string' ? result.data.log : '',
+    log: typeof result.data.log === 'string'
+      ? result.data.log
+      : '',
   })
 }
 
@@ -148,7 +165,9 @@ export async function pullSkills(
     return fail(result.error ?? '拉取技能失败')
 
   return ok({
-    branch: typeof result.data.branch === 'string' ? result.data.branch : '',
+    branch: typeof result.data.branch === 'string'
+      ? result.data.branch
+      : '',
     received: result.data.received === true,
   })
 }
@@ -194,7 +213,9 @@ export async function createSkill(
 function fileRel(dir: string, id: string, rel: string): string {
   const base = skillRel(dirArg(dir), id)
   const clean = rel.trim().replace(/\\/g, '/')
-  return base ? `${base}/${clean}` : clean
+  return base
+    ? `${base}/${clean}`
+    : clean
 }
 
 /**
@@ -237,7 +258,11 @@ export async function saveSkillFile(
   await ensureFolders(root, target)
 
   const written = await guard(
-    invoke<number>('note_write', { root: root.trim(), rel: target, content }),
+    invoke<number>('note_write', {
+      root: root.trim(),
+      rel: target,
+      content,
+    }),
     '保存技能失败',
   )
   if (!written.ok)
@@ -258,9 +283,15 @@ export async function saveSkillFile(
 async function ensureFolders(root: string, rel: string): Promise<void> {
   let current = ''
   for (const part of rel.split('/').slice(0, -1)) {
-    current = current ? `${current}/${part}` : part
+    current = current
+      ? `${current}/${part}`
+      : part
     await guard(
-      invoke<null>('note_create', { root: root.trim(), rel: current, isDir: true }),
+      invoke<null>('note_create', {
+        root: root.trim(),
+        rel: current,
+        isDir: true,
+      }),
       '创建文件夹失败',
     )
   }
@@ -275,7 +306,10 @@ export async function readSkillFile(
 ): Promise<Result<string>> {
   // note_read 现在连 mtime 一起回（笔记页写盘要拿它当基准）；这里只要正文
   const result = await guard(
-    invoke<NoteRead>('note_read', { root: root.trim(), rel: fileRel(dir, id.trim(), rel) }),
+    invoke<NoteRead>('note_read', {
+      root: root.trim(),
+      rel: fileRel(dir, id.trim(), rel),
+    }),
     '读取文件失败',
   )
   if (!result.ok)
@@ -301,13 +335,19 @@ export async function listSkillFiles(
     return fail(result.error ?? '读取技能文件清单失败')
 
   const files: SkillFileInfo[] = []
-  for (const item of Array.isArray(result.data) ? result.data : []) {
-    const rel = typeof item?.rel === 'string' ? item.rel.trim() : ''
+  for (const item of Array.isArray(result.data)
+    ? result.data
+    : []) {
+    const rel = typeof item?.rel === 'string'
+      ? item.rel.trim()
+      : ''
     if (!rel)
       continue
     files.push({
       rel,
-      size: typeof item?.size === 'number' && Number.isFinite(item.size) ? item.size : 0,
+      size: typeof item?.size === 'number' && Number.isFinite(item.size)
+        ? item.size
+        : 0,
     })
   }
   return ok(files)
@@ -320,7 +360,10 @@ export async function removeSkill(root: string, dir: string, id: string): Promis
     return fail(cleaned.error ?? '技能名不合法')
 
   const removed = await guard(
-    invoke<null>('note_delete', { root: root.trim(), rel: skillRel(dirArg(dir), cleaned.data) }),
+    invoke<null>('note_delete', {
+      root: root.trim(),
+      rel: skillRel(dirArg(dir), cleaned.data),
+    }),
     '删除技能失败',
   )
   if (!removed.ok)
@@ -377,14 +420,22 @@ export async function skillHistory(
     return fail(result.error ?? '读取版本历史失败')
 
   const commits: SkillCommit[] = []
-  for (const item of Array.isArray(result.data) ? result.data : []) {
-    const hash = typeof item?.hash === 'string' ? item.hash : ''
-    const subject = typeof item?.subject === 'string' ? item.subject : ''
+  for (const item of Array.isArray(result.data)
+    ? result.data
+    : []) {
+    const hash = typeof item?.hash === 'string'
+      ? item.hash
+      : ''
+    const subject = typeof item?.subject === 'string'
+      ? item.subject
+      : ''
     if (!hash)
       continue
     commits.push({
       hash,
-      time: typeof item?.time === 'number' && Number.isFinite(item.time) ? item.time : 0,
+      time: typeof item?.time === 'number' && Number.isFinite(item.time)
+        ? item.time
+        : 0,
       subject,
     })
   }
@@ -411,12 +462,23 @@ export async function restoreSkill(
 
 /** Rust 回来的那种「一份文件副本」：rel 相对技能目录，content 为 null 表示读不出文本 */
 function fileCopiesOf(raw: unknown): SkillFileCopy[] {
-  return (Array.isArray(raw) ? raw : []).flatMap((item) => {
-    const rel = typeof (item as { rel?: unknown })?.rel === 'string' ? (item as { rel: string }).rel.trim() : ''
+  return (Array.isArray(raw)
+    ? raw
+    : []).flatMap((item) => {
+    const rel = typeof (item as { rel?: unknown })?.rel === 'string'
+      ? (item as { rel: string }).rel.trim()
+      : ''
     if (!rel)
       return []
     const content = (item as { content?: unknown })?.content
-    return [{ rel, content: typeof content === 'string' ? content : null }]
+    return [
+      {
+        rel,
+        content: typeof content === 'string'
+          ? content
+          : null,
+      },
+    ]
   })
 }
 
@@ -494,11 +556,18 @@ export async function scanSkillCopies(
     return fail(result.error ?? '读取项目里的技能副本失败')
 
   const fileOf = (item: unknown): { rel: string, content: string | null } | null => {
-    const rel = typeof (item as { rel?: unknown })?.rel === 'string' ? (item as { rel: string }).rel.trim() : ''
+    const rel = typeof (item as { rel?: unknown })?.rel === 'string'
+      ? (item as { rel: string }).rel.trim()
+      : ''
     if (!rel)
       return null
     const content = (item as { content?: unknown })?.content
-    return { rel, content: typeof content === 'string' ? content : null }
+    return {
+      rel,
+      content: typeof content === 'string'
+        ? content
+        : null,
+    }
   }
 
   const library = Array.isArray(result.data.library)
@@ -507,13 +576,17 @@ export async function scanSkillCopies(
 
   const projects = Array.isArray(result.data.projects)
     ? (result.data.projects as Array<{ project?: unknown, files?: unknown }>).flatMap((copy) => {
-        const project = typeof copy?.project === 'string' ? copy.project.trim() : ''
+        const project = typeof copy?.project === 'string'
+          ? copy.project.trim()
+          : ''
         if (!project)
           return []
         const files = Array.isArray(copy.files)
           ? copy.files.map(fileOf).filter((file): file is NonNullable<typeof file> => file !== null)
           : []
-        return [{ project, files }]
+        return [
+          { project, files },
+        ]
       })
     : []
 

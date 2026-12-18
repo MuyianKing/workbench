@@ -34,7 +34,9 @@ type ShareDimension = 'project' | 'tool'
 
 const dimension = ref<ShareDimension>('project')
 
-const days = computed(() => (props.result ? flattenSources(props.result.data) : {}))
+const days = computed(() => (props.result
+  ? flattenSources(props.result.data)
+  : {}))
 
 const models = computed(() =>
   shareByModel(days.value, props.fromKey, props.toKey).slice(0, 5),
@@ -72,21 +74,27 @@ const maxModelTotal = computed(() => Math.max(1, totalTokens(models.value[0]?.co
 const expandedModel = ref<string | null>(null)
 
 function toggleModel(key: string): void {
-  expandedModel.value = expandedModel.value === key ? null : key
+  expandedModel.value = expandedModel.value === key
+    ? null
+    : key
 }
 
 /** 展开模型明细的工具（与模型展开互不相干，同样只开一个） */
 const expandedTool = ref<string | null>(null)
 
 function toggleTool(key: string): void {
-  expandedTool.value = expandedTool.value === key ? null : key
+  expandedTool.value = expandedTool.value === key
+    ? null
+    : key
 }
 
 /** 展开工具构成的项目；只有一个维度的展开状态在用,另一维的随切换清掉 */
 const expandedProject = ref<string | null>(null)
 
 function toggleProject(key: string): void {
-  expandedProject.value = expandedProject.value === key ? null : key
+  expandedProject.value = expandedProject.value === key
+    ? null
+    : key
 }
 
 // 换维度时展开都作废（数字与名单整套都变了）

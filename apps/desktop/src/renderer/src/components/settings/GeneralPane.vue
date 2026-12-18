@@ -57,7 +57,9 @@ async function loadGatewaySettings(): Promise<void> {
   ])
   if (status.ok && status.data)
     gatewayAutoStart.value = status.data.autoStart
-  perksAutoEnabled.value = perks.ok && perks.data ? perks.data.enabled : false
+  perksAutoEnabled.value = perks.ok && perks.data
+    ? perks.data.enabled
+    : false
 }
 
 /** 把「福利每天自动」写进网关配置；失败时返回给用户看的一句话。 */

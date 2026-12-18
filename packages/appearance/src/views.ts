@@ -17,7 +17,23 @@
  * 密码 / 视频 / 样式 / ETF / 环境。新页仍追加到末尾；VIEW_LABELS 的键序跟着这里走。
  */
 
-export const VIEW_IDS = ['home', 'work', 'git', 'gateway', 'mail', 'projects', 'ai', 'notes', 'kb', 'skills', 'vault', 'video', 'styles', 'etf', 'env'] as const
+export const VIEW_IDS = [
+  'home',
+  'work',
+  'git',
+  'gateway',
+  'mail',
+  'projects',
+  'ai',
+  'notes',
+  'kb',
+  'skills',
+  'vault',
+  'video',
+  'styles',
+  'etf',
+  'env',
+] as const
 
 export type ViewId = (typeof VIEW_IDS)[number]
 
@@ -50,7 +66,9 @@ export function isViewId(value: unknown): value is ViewId {
 
 /** 认不出来的值回首页：老数据文件里没有这个字段，手工改坏过也不能让界面白屏 */
 export function sanitizeViewId(value: unknown): ViewId {
-  return isViewId(value) ? value : 'home'
+  return isViewId(value)
+    ? value
+    : 'home'
 }
 
 /**
@@ -64,7 +82,9 @@ export function sanitizeHiddenViews(value: unknown): ViewId[] {
   if (!Array.isArray(value))
     return []
   const hidden = VIEW_IDS.filter(id => value.includes(id))
-  return hidden.length >= VIEW_IDS.length ? hidden.filter(id => id !== 'home') : hidden
+  return hidden.length >= VIEW_IDS.length
+    ? hidden.filter(id => id !== 'home')
+    : hidden
 }
 
 /** 导航栏上要显示的页（不带顺序参数时按 VIEW_IDS 的默认顺序） */
@@ -81,9 +101,14 @@ export function visibleViews(hidden: readonly ViewId[]): ViewId[] {
 export function sanitizeViewOrder(value: unknown): ViewId[] {
   if (!Array.isArray(value))
     return [...VIEW_IDS]
-  const known = [...new Set(value.filter((id): id is ViewId => isViewId(id)))]
+  const known = [
+    ...new Set(value.filter((id): id is ViewId => isViewId(id))),
+  ]
   const missing = VIEW_IDS.filter(id => !known.includes(id))
-  return [...known, ...missing]
+  return [
+    ...known,
+    ...missing,
+  ]
 }
 
 /**

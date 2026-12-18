@@ -7,14 +7,34 @@ let calls: Array<{ command: string, args?: Record<string, unknown> }> = []
 let failGatewayImport = false
 
 function usageShard(device: string) {
-  return { version: 6, device, name: device, updatedAt: 10, sources: { zcode: { days: {}, projects: {} } } }
+  return {
+    version: 6,
+    device,
+    name: device,
+    updatedAt: 10,
+    sources: {
+      zcode: { days: {}, projects: {} },
+    },
+  }
 }
 
 function workLogShard(device: string) {
-  return { version: 2, device, name: device, updatedAt: 10, entries: [], tombstones: [] }
+  return {
+    version: 2,
+    device,
+    name: device,
+    updatedAt: 10,
+    entries: [],
+    tombstones: [],
+  }
 }
 
-const old: SyncDeviceInfo = { id: 'old-device', name: '旧机器', updatedAt: 10, theme: null }
+const old: SyncDeviceInfo = {
+  id: 'old-device',
+  name: '旧机器',
+  updatedAt: 10,
+  theme: null,
+}
 
 beforeAll(() => {
   ;(globalThis as { window?: unknown }).window = {
@@ -29,22 +49,47 @@ beforeAll(() => {
           case 'device_claim_set':
             return Promise.resolve(null)
           case 'device_claim_delete_shards':
-            return Promise.resolve({ deleted: 2, changed: true, log: '', paths: [] })
+            return Promise.resolve({
+              deleted: 2,
+              changed: true,
+              log: '',
+              paths: [],
+            })
           case 'gateway_sync_pull':
             return Promise.resolve({ changed: false })
           case 'token_sync_shards':
             return Promise.resolve({
-              usage: [usageShard('old-device'), usageShard('another-device')],
-              config: [{ device: 'old-device', name: '旧机器', theme: { version: 2, updatedAt: 5 } }],
+              usage: [
+                usageShard('old-device'),
+                usageShard('another-device'),
+              ],
+              config: [
+                {
+                  device: 'old-device',
+                  name: '旧机器',
+                  theme: { version: 2, updatedAt: 5 },
+                },
+              ],
             })
           case 'work_log_sync_pull':
-            return Promise.resolve([workLogShard('old-device'), workLogShard('another-device')])
+            return Promise.resolve([
+              workLogShard('old-device'),
+              workLogShard('another-device'),
+            ])
           case 'work_log_load':
             return Promise.resolve({ version: 2, entries: [], tombstones: [] })
           case 'etf_sync_pull':
             return Promise.resolve({ files: [] })
           case 'activity_sync_shards':
-            return Promise.resolve([{ version: 1, device: 'old-device', activity: { '2026-01-01': { notes: 2 } } }])
+            return Promise.resolve([
+              {
+                version: 1,
+                device: 'old-device',
+                activity: {
+                  '2026-01-01': { notes: 2 },
+                },
+              },
+            ])
           case 'data_load':
             return Promise.resolve({ activity: {} })
           case 'device_claim_import_gateway':

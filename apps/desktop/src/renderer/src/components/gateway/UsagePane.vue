@@ -44,7 +44,10 @@ const props = defineProps<{
 }>()
 
 /** 自定义档位的日期区间（含两端）：默认取今天一天 */
-const customRange = ref({ fromKey: gatewayUtc8DayKey(Date.now() / 1000), toKey: gatewayUtc8DayKey(Date.now() / 1000) })
+const customRange = ref({
+  fromKey: gatewayUtc8DayKey(Date.now() / 1000),
+  toKey: gatewayUtc8DayKey(Date.now() / 1000),
+})
 /** `el-date-picker` 要 `[开始, 结束]`，内部统一收成 `{ fromKey, toKey }`，与 WorkView 同一写法 */
 const customRangeInput = computed<[string, string]>({
   get: (): [string, string] => [customRange.value.fromKey, customRange.value.toKey],
@@ -107,8 +110,12 @@ const bars = computed(() => {
   const every = Math.max(1, Math.ceil(list.length / 12))
   return list.map((item, index) => ({
     ...item,
-    height: item.totalTokens > 0 ? Math.max(2, Math.round(item.totalTokens / max * 100)) : 0,
-    label: index % every === 0 ? item.bucket.slice(5) : '',
+    height: item.totalTokens > 0
+      ? Math.max(2, Math.round(item.totalTokens / max * 100))
+      : 0,
+    label: index % every === 0
+      ? item.bucket.slice(5)
+      : '',
   }))
 })
 
@@ -121,8 +128,16 @@ const yAxis = computed(() => {
   if (max <= 0)
     return { unit: '', ticks: [] as { pct: number, label: string }[] }
 
-  const divisor = max >= 4_000_000 ? 1_000_000 : max >= 4_000 ? 1_000 : 1
-  const unit = divisor === 1_000_000 ? 'M' : divisor === 1_000 ? 'K' : ''
+  const divisor = max >= 4_000_000
+    ? 1_000_000
+    : max >= 4_000
+      ? 1_000
+      : 1
+  const unit = divisor === 1_000_000
+    ? 'M'
+    : divisor === 1_000
+      ? 'K'
+      : ''
   return {
     unit,
     ticks: [0.25, 0.5, 0.75, 1].map(ratio => ({
@@ -152,8 +167,11 @@ function onSortChange({ prop, order }: { prop: string | null, order: 'ascending'
 
 /** 排序取值：合计是两截 token 之和；账号按显示名 */
 function sortValue(row: DetailRow, key: DetailSortKey): number | string {
-  if (key === 'key')
-    return dimension.value === 'account' ? nameOf(row.key) : row.key
+  if (key === 'key') {
+    return dimension.value === 'account'
+      ? nameOf(row.key)
+      : row.key
+  }
   if (key === 'totalTokens')
     return row.promptTokens + row.completionTokens
   return row[key]
@@ -201,15 +219,20 @@ const detailRows = computed<DetailRow[]>(() => {
   const order = sortOrder.value
   if (!key || !order)
     return base
-  const factor = order === 'ascending' ? 1 : -1
+  const factor = order === 'ascending'
+    ? 1
+    : -1
   return [...base].sort((a, b) => {
     const av = sortValue(a, key)
     const bv = sortValue(b, key)
     // 缺积分样本的行一律沉底，不跟着升降序翻到顶上
     const aMissing = noSample(a, key)
     const bMissing = noSample(b, key)
-    if (aMissing !== bMissing)
-      return aMissing ? 1 : -1
+    if (aMissing !== bMissing) {
+      return aMissing
+        ? 1
+        : -1
+    }
     if (typeof av === 'number' && typeof bv === 'number')
       return (av - bv) * factor
     return String(av).localeCompare(String(bv)) * factor

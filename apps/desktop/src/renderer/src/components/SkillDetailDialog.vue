@@ -113,7 +113,10 @@ async function checkUpdates(): Promise<void> {
     const scan = result.ok ? result.data : undefined
     updates.value = scan
       ? scan.projects
-          .map(copy => ({ project: copy.project, ...compareSkillCopy(scan.library, copy.files) }))
+          .map(copy => ({
+            project: copy.project,
+            ...compareSkillCopy(scan.library, copy.files),
+          }))
           .filter(update => update.needsAttention)
       : []
   }
@@ -149,7 +152,9 @@ function updateHint(update: ProjectUpdate): string {
 
 /** 文件名最多点两个，再多只报个数 —— 一行的位置不够，具体哪些文件在对比弹窗里看 */
 function fileNames(rels: string[]): string {
-  return rels.length > 2 ? `${rels.length} 个文件` : rels.join('、')
+  return rels.length > 2
+    ? `${rels.length} 个文件`
+    : rels.join('、')
 }
 
 // ---------- 对比（差异只在对比弹窗里看） ----------
@@ -190,7 +195,9 @@ const dirty = computed(() => store.contentDirty)
 const historyOpen = ref(false)
 
 const savedText = computed(() =>
-  store.savedAt ? `已保存 · ${formatTimestamp(store.savedAt)}` : '已保存',
+  store.savedAt
+    ? `已保存 · ${formatTimestamp(store.savedAt)}`
+    : '已保存',
 )
 
 /** 想关弹窗的所有入口（自绘的关闭按钮 / 遮罩 / Esc）都走这一道确认 */

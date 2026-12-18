@@ -3,14 +3,20 @@ import { describe, expect, it } from 'vitest'
 import { addCounters, bucketRangeOf, buildSeriesRange, cacheHitRate, combineShards, emptyCounters, flattenSources, formatPercent, formatTokensWan, isDateKey, maxCounters, mergeDays, monthKeyOf, normalizeProjectPath, presetLabel, projectKeyOf, projectLabelOf, pruneTokenDays, resolvePresetRange, sameShardContent, sanitizeShard, shareByModel, shareByProject, shareBySource, shareToolsOfProject, shortDayLabel, sumDays, sumRange, TOKEN_RANGE_PRESETS, totalTokens, UNKNOWN_PROJECT, weekKeyOf } from './token-usage'
 
 function counters(overrides: Partial<TokenCounters> = {}): TokenCounters {
-  return { ...emptyCounters(), ...overrides }
+  return {
+    ...emptyCounters(),
+    ...overrides,
+  }
 }
 
 function makeDays(entries: Array<[string, string, number]>): TokenDays {
   const days: TokenDays = {}
   for (const [date, model, input] of entries) {
     days[date] ??= {}
-    days[date][model] = { ...emptyCounters(), inputTokens: input }
+    days[date][model] = {
+      ...emptyCounters(),
+      inputTokens: input,
+    }
   }
   return days
 }
@@ -33,7 +39,14 @@ describe('计数运算', () => {
   it('totalTokens 是五类计数之和,不含 requests', () => {
     expect(
       totalTokens(
-        counters({ inputTokens: 1, outputTokens: 2, reasoningTokens: 3, cacheReadTokens: 4, cacheWriteTokens: 5, requests: 99 }),
+        counters({
+          inputTokens: 1,
+          outputTokens: 2,
+          reasoningTokens: 3,
+          cacheReadTokens: 4,
+          cacheWriteTokens: 5,
+          requests: 99,
+        }),
       ),
     ).toBe(15)
   })
@@ -77,9 +90,15 @@ describe('落盘收敛', () => {
       sources: {
         'zcode': {
           days: {
-            '2026-09-13': { 'glm-5': { inputTokens: 10, requests: 2 } },
-            'not-a-date': { 'glm-5': { inputTokens: 5 } },
-            '2026-09-14': { 'glm-5': { inputTokens: 'oops' } },
+            '2026-09-13': {
+              'glm-5': { inputTokens: 10, requests: 2 },
+            },
+            'not-a-date': {
+              'glm-5': { inputTokens: 5 },
+            },
+            '2026-09-14': {
+              'glm-5': { inputTokens: 'oops' },
+            },
           },
         },
         '': { days: {} },
@@ -99,7 +118,15 @@ describe('落盘收敛', () => {
   it('旧快照里多余的 credits 字段被丢弃,其余字段照旧收敛', () => {
     const clean = sanitizeShard({
       version: 7,
-      sources: { zcode: { days: { '2026-09-13': { 'glm-5': { credits: 0.78379939, requests: 2.9 } } } } },
+      sources: {
+        zcode: {
+          days: {
+            '2026-09-13': {
+              'glm-5': { credits: 0.78379939, requests: 2.9 },
+            },
+          },
+        },
+      },
     })
 
     const counters = clean.sources.zcode.days['2026-09-13']['glm-5']
@@ -111,7 +138,15 @@ describe('落盘收敛', () => {
     const shard = sanitizeShard({
       version: 7,
       device: 'dev-1',
-      sources: { zcode: { days: { '2026-09-13': { 'glm-5': { inputTokens: 10 } } } } },
+      sources: {
+        zcode: {
+          days: {
+            '2026-09-13': {
+              'glm-5': { inputTokens: 10 },
+            },
+          },
+        },
+      },
     })
 
     expect(shard.sources.zcode.days['2026-09-13']['glm-5'].inputTokens).toBe(10)
@@ -130,7 +165,9 @@ describe('落盘收敛', () => {
               'E:\\muyian\\Workbench': { inputTokens: 10 },
               '': { inputTokens: 30 },
             },
-            'not-a-date': { 'E:\\muyian\\Workbench': { inputTokens: 5 } },
+            'not-a-date': {
+              'E:\\muyian\\Workbench': { inputTokens: 5 },
+            },
           },
         },
       },
@@ -146,7 +183,15 @@ describe('落盘收敛', () => {
       version: 6,
       device: 'dev-1',
       name: '办公室',
-      sources: { zcode: { days: { '2026-09-13': { 'glm-5': { inputTokens: 10 } } } } },
+      sources: {
+        zcode: {
+          days: {
+            '2026-09-13': {
+              'glm-5': { inputTokens: 10 },
+            },
+          },
+        },
+      },
     })
 
     expect(shard.sources.zcode.days['2026-09-13']['glm-5'].inputTokens).toBe(10)
@@ -157,7 +202,15 @@ describe('落盘收敛', () => {
       {
         version: 3,
         updatedAt: 7,
-        sources: { zcode: { days: { '2026-09-13': { 'glm-5': { inputTokens: 10 } } } } },
+        sources: {
+          zcode: {
+            days: {
+              '2026-09-13': {
+                'glm-5': { inputTokens: 10 },
+              },
+            },
+          },
+        },
       },
       { device: 'dev-1', name: '办公室' },
     )
@@ -178,7 +231,9 @@ describe('落盘收敛', () => {
       name: '书房',
       updatedAt: 9,
       sources: {},
-      appearance: { settings: { theme: 'light' } },
+      appearance: {
+        settings: { theme: 'light' },
+      },
     })
 
     expect(shard.version).toBe(8)
@@ -187,7 +242,12 @@ describe('落盘收敛', () => {
 
   it('分片自带的设备信息优先于 fallback', () => {
     const shard = sanitizeShard(
-      { version: 4, device: 'dev-2', name: '笔记本', sources: {} },
+      {
+        version: 4,
+        device: 'dev-2',
+        name: '笔记本',
+        sources: {},
+      },
       { device: 'dev-1', name: '办公室' },
     )
     expect(shard.device).toBe('dev-2')
@@ -198,7 +258,17 @@ describe('落盘收敛', () => {
     const v1 = {
       version: 1,
       updatedAt: 123,
-      sources: { zcode: { days: { '2026-09-13': { zhipu: { 'glm-5': { inputTokens: 10 } } } } } },
+      sources: {
+        zcode: {
+          days: {
+            '2026-09-13': {
+              zhipu: {
+                'glm-5': { inputTokens: 10 },
+              },
+            },
+          },
+        },
+      },
     }
     expect(sanitizeShard(v1)).toEqual({
       version: 8,
@@ -210,7 +280,13 @@ describe('落盘收敛', () => {
   })
 
   it('sanitizeShard 对 null / 数组 / 数字等整份坏数据回空分片', () => {
-    const empty = { version: 8, device: '', name: '', updatedAt: 0, sources: {} }
+    const empty = {
+      version: 8,
+      device: '',
+      name: '',
+      updatedAt: 0,
+      sources: {},
+    }
     expect(sanitizeShard(null)).toEqual(empty)
     expect(sanitizeShard([1, 2])).toEqual(empty)
     expect(sanitizeShard(42)).toEqual(empty)
@@ -243,8 +319,12 @@ describe('快照合并与修剪', () => {
   })
 
   it('mergeDays 合并双方各自独有的日期与模型', () => {
-    const existing = makeDays([['2026-09-12', 'glm-5', 10]])
-    const incoming = makeDays([['2026-09-13', 'glm-flash', 20]])
+    const existing = makeDays([
+      ['2026-09-12', 'glm-5', 10],
+    ])
+    const incoming = makeDays([
+      ['2026-09-13', 'glm-flash', 20],
+    ])
 
     const merged = mergeDays(existing, incoming)
     expect(merged['2026-09-12']['glm-5'].inputTokens).toBe(10)
@@ -267,8 +347,21 @@ describe('跨工具合并', () => {
     const data = sanitizeShard({
       version: 3,
       sources: {
-        zcode: { days: { '2026-09-13': { 'glm-5': { inputTokens: 10 } } } },
-        claude: { days: { '2026-09-13': { 'glm-5': { inputTokens: 5 }, 'claude': { inputTokens: 7 } } } },
+        zcode: {
+          days: {
+            '2026-09-13': {
+              'glm-5': { inputTokens: 10 },
+            },
+          },
+        },
+        claude: {
+          days: {
+            '2026-09-13': {
+              'glm-5': { inputTokens: 5 },
+              'claude': { inputTokens: 7 },
+            },
+          },
+        },
       },
     })
 
@@ -301,8 +394,18 @@ describe('项目维度', () => {
     const data = sanitizeShard({
       version: 8,
       sources: {
-        zcode: { days: {}, projects: makeDays([['2026-09-13', 'E:\\muyian\\Workbench', 100]]) },
-        workbuddy: { days: {}, projects: makeDays([['2026-09-13', 'e:\\muyian\\workbench\\apps\\desktop', 50]]) },
+        zcode: {
+          days: {},
+          projects: makeDays([
+            ['2026-09-13', 'E:\\muyian\\Workbench', 100],
+          ]),
+        },
+        workbuddy: {
+          days: {},
+          projects: makeDays([
+            ['2026-09-13', 'e:\\muyian\\workbench\\apps\\desktop', 50],
+          ]),
+        },
         codebuddy: {
           days: {},
           projects: makeDays([
@@ -328,9 +431,24 @@ describe('项目维度', () => {
     const data = sanitizeShard({
       version: 8,
       sources: {
-        zcode: { days: {}, projects: makeDays([['2026-09-13', 'E:\\muyian\\Workbench', 100]]) },
-        workbuddy: { days: {}, projects: makeDays([['2026-09-13', 'e:\\muyian\\Workbench\\apps', 50]]) },
-        codebuddy: { days: {}, projects: makeDays([['2026-09-13', 'E:\\muyian\\ui', 7]]) },
+        zcode: {
+          days: {},
+          projects: makeDays([
+            ['2026-09-13', 'E:\\muyian\\Workbench', 100],
+          ]),
+        },
+        workbuddy: {
+          days: {},
+          projects: makeDays([
+            ['2026-09-13', 'e:\\muyian\\Workbench\\apps', 50],
+          ]),
+        },
+        codebuddy: {
+          days: {},
+          projects: makeDays([
+            ['2026-09-13', 'E:\\muyian\\ui', 7],
+          ]),
+        },
       },
     })
 
@@ -345,11 +463,21 @@ describe('项目维度', () => {
 describe('跨设备合并', () => {
   /** 造一份设备分片;days 直接给「天 → 模型 → 输入量」 */
   function shard(device: string, updatedAt: number, days: TokenDays): TokenShard {
-    return { version: 4, device, name: device, updatedAt, sources: { zcode: { days, projects: {} } } }
+    return {
+      version: 4,
+      device,
+      name: device,
+      updatedAt,
+      sources: {
+        zcode: { days, projects: {} },
+      },
+    }
   }
 
   it('sumDays 同天同模型相加,各自独有的日期与模型都留着', () => {
-    const a = makeDays([['2026-09-13', 'glm-5', 10]])
+    const a = makeDays([
+      ['2026-09-13', 'glm-5', 10],
+    ])
     const b = makeDays([
       ['2026-09-13', 'glm-5', 5],
       ['2026-09-13', 'glm-flash', 3],
@@ -366,8 +494,12 @@ describe('跨设备合并', () => {
     const now = new Date(2026, 8, 14)
     const data = combineShards(
       [
-        shard('dev-a', 100, makeDays([['2026-09-13', 'glm-5', 1000]])),
-        shard('dev-b', 200, makeDays([['2026-09-13', 'glm-5', 400]])),
+        shard('dev-a', 100, makeDays([
+          ['2026-09-13', 'glm-5', 1000],
+        ])),
+        shard('dev-b', 200, makeDays([
+          ['2026-09-13', 'glm-5', 400],
+        ])),
       ],
       now,
     )
@@ -384,13 +516,21 @@ describe('跨设备合并', () => {
       device,
       name: device,
       updatedAt,
-      sources: { zcode: { days: {}, projects } },
+      sources: {
+        zcode: { days: {}, projects },
+      },
     })
     const data = combineShards(
       [
-        withProjects('dev-a', 100, makeDays([['2026-09-13', 'E:\\muyian\\Workbench', 1000]])),
-        withProjects('dev-b', 200, makeDays([['2026-09-13', 'e:\\muyian\\Workbench', 400]])),
-        shard('dev-c', 300, makeDays([['2026-09-13', 'glm-5', 7]])),
+        withProjects('dev-a', 100, makeDays([
+          ['2026-09-13', 'E:\\muyian\\Workbench', 1000],
+        ])),
+        withProjects('dev-b', 200, makeDays([
+          ['2026-09-13', 'e:\\muyian\\Workbench', 400],
+        ])),
+        shard('dev-c', 300, makeDays([
+          ['2026-09-13', 'glm-5', 7],
+        ])),
       ],
       now,
     )
@@ -400,13 +540,19 @@ describe('跨设备合并', () => {
     expect(shareByProject(data, '2026-09-01', '2026-09-30', [
       { path: 'E:\\muyian\\Workbench', name: 'workbench' },
     ]).map(s => [s.key, s.counters.inputTokens]))
-      .toEqual([['E:\\muyian\\Workbench', 1400]])
+      .toEqual([
+        ['E:\\muyian\\Workbench', 1400],
+      ])
   })
 
   it('combineShards 丢掉窗口外的旧天:长期关机的那台机器不往图里塞陈年数据', () => {
     const now = new Date(2026, 8, 14)
     const data = combineShards(
-      [shard('dev-a', 1, makeDays([['2020-01-01', 'glm-5', 1]]))],
+      [
+        shard('dev-a', 1, makeDays([
+          ['2020-01-01', 'glm-5', 1],
+        ])),
+      ],
       now,
     )
     expect(data.sources.zcode.days['2020-01-01']).toBeUndefined()
@@ -415,8 +561,12 @@ describe('跨设备合并', () => {
   it('反复合并同一批分片不会让数字越加越多(面板每轮刷新都重算,合计必须稳定)', () => {
     const now = new Date(2026, 8, 14)
     const shards = [
-      shard('dev-a', 1, makeDays([['2026-09-13', 'glm-5', 10]])),
-      shard('dev-b', 2, makeDays([['2026-09-13', 'glm-5', 20]])),
+      shard('dev-a', 1, makeDays([
+        ['2026-09-13', 'glm-5', 10],
+      ])),
+      shard('dev-b', 2, makeDays([
+        ['2026-09-13', 'glm-5', 20],
+      ])),
     ]
     const first = combineShards(shards, now)
     const second = combineShards(shards, now)
@@ -515,7 +665,9 @@ describe('周期与聚合', () => {
   })
 
   it('buildSeriesRange 区间不合法返回空序列', () => {
-    const days = makeDays([['2026-09-13', 'glm-5', 5]])
+    const days = makeDays([
+      ['2026-09-13', 'glm-5', 5],
+    ])
     expect(buildSeriesRange(days, 'day', '2026-09-14', '2026-09-13').buckets).toEqual([])
     expect(buildSeriesRange(days, 'day', 'oops', '2026-09-13').buckets).toEqual([])
     expect(buildSeriesRange(days, 'day', '2026-09-13', '').buckets).toEqual([])
@@ -548,8 +700,15 @@ describe('周期与聚合', () => {
   it('占比统计按模型合计并按总量降序', () => {
     const days: TokenDays = {
       '2026-09-13': {
-        'glm-5': { ...emptyCounters(), inputTokens: 10, outputTokens: 2 },
-        'glm-flash': { ...emptyCounters(), inputTokens: 50 },
+        'glm-5': {
+          ...emptyCounters(),
+          inputTokens: 10,
+          outputTokens: 2,
+        },
+        'glm-flash': {
+          ...emptyCounters(),
+          inputTokens: 50,
+        },
       },
     }
 
@@ -562,9 +721,27 @@ describe('周期与聚合', () => {
     const data = sanitizeShard({
       version: 3,
       sources: {
-        zcode: { days: { '2026-09-13': { 'glm-5': { inputTokens: 10, outputTokens: 2 } } } },
-        claude: { days: { '2026-09-13': { claude: { inputTokens: 30 } } } },
-        codex: { days: { '2026-09-13': { codex: { inputTokens: 0 } } } },
+        zcode: {
+          days: {
+            '2026-09-13': {
+              'glm-5': { inputTokens: 10, outputTokens: 2 },
+            },
+          },
+        },
+        claude: {
+          days: {
+            '2026-09-13': {
+              claude: { inputTokens: 30 },
+            },
+          },
+        },
+        codex: {
+          days: {
+            '2026-09-13': {
+              codex: { inputTokens: 0 },
+            },
+          },
+        },
       },
     })
 
@@ -578,8 +755,20 @@ describe('周期与聚合', () => {
     const data = sanitizeShard({
       version: 7,
       sources: {
-        zcode: { days: { '2026-09-13': { 'glm-5': { inputTokens: 10 } } } },
-        empty: { days: { '2026-09-13': { tool: { requests: 20 } } } },
+        zcode: {
+          days: {
+            '2026-09-13': {
+              'glm-5': { inputTokens: 10 },
+            },
+          },
+        },
+        empty: {
+          days: {
+            '2026-09-13': {
+              tool: { requests: 20 },
+            },
+          },
+        },
       },
     })
 
@@ -650,17 +839,42 @@ describe('时间维度预设', () => {
  */
 describe('落盘判据', () => {
   it('内容一致判等，键序不同也算一致', () => {
-    const a = { version: 7, device: 'd1', sources: { zcode: { days: {} } } }
-    const b = { sources: { zcode: { days: {} } }, device: 'd1', version: 7 }
+    const a = {
+      version: 7,
+      device: 'd1',
+      sources: {
+        zcode: { days: {} },
+      },
+    }
+    const b = {
+      sources: {
+        zcode: { days: {} },
+      },
+      device: 'd1',
+      version: 7,
+    }
     expect(sameShardContent(a, b)).toBe(true)
   })
 
   it('版本号、设备名、任一计数不同都判不等', () => {
-    const base = { version: 7, device: 'd1', sources: { zcode: { days: {} } } }
+    const base = {
+      version: 7,
+      device: 'd1',
+      sources: {
+        zcode: { days: {} },
+      },
+    }
     expect(sameShardContent(base, { ...base, version: 3 })).toBe(false)
     expect(sameShardContent(base, { ...base, device: 'd2' })).toBe(false)
     expect(
-      sameShardContent(base, { version: 7, device: 'd1', sources: { zcode: { days: {} }, codebuddy: { days: {} } } }),
+      sameShardContent(base, {
+        version: 7,
+        device: 'd1',
+        sources: {
+          zcode: { days: {} },
+          codebuddy: { days: {} },
+        },
+      }),
     ).toBe(false)
   })
 
@@ -684,7 +898,15 @@ describe('落盘判据', () => {
       {
         version: 7,
         updatedAt: 123,
-        sources: { zcode: { days: { '2026-09-13': { 'glm-5': { inputTokens: 10, requests: 2 } } } } },
+        sources: {
+          zcode: {
+            days: {
+              '2026-09-13': {
+                'glm-5': { inputTokens: 10, requests: 2 },
+              },
+            },
+          },
+        },
       },
       { device: 'dev-local', name: '本机' },
     )

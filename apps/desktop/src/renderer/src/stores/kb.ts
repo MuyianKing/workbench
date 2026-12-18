@@ -103,7 +103,9 @@ export const useKbStore = defineStore('kb', () => {
   /** 正在查看的原始数据（清单里那一条）与它该怎么看（按后缀分：渲染 / 纯文本 / 交出去） */
   const activeRaw = computed(() => rawItems.value.find(item => item.rel === activeRawRel.value) ?? null)
   const activeRawKind = computed<KbRawViewKind>(() =>
-    activeRaw.value ? kbRawViewKind(activeRaw.value.name) : 'external',
+    activeRaw.value
+      ? kbRawViewKind(activeRaw.value.name)
+      : 'external',
   )
   const stats = computed(() => kbStats(entries.value, rawItems.value))
   const locationText = computed(() => noteRootName(root.value))
@@ -229,7 +231,9 @@ export const useKbStore = defineStore('kb', () => {
       : null
     if (seq !== reloadSeq)
       return
-    const hashes = hashResult?.ok && hashResult.data ? hashResult.data : {}
+    const hashes = hashResult?.ok && hashResult.data
+      ? hashResult.data
+      : {}
 
     rawItems.value = matchKbRawStatus(rawFiles, entries.value, hashes, result.data.local)
     dangling.value = kbDanglingGroups(entries.value, rawItems.value, manifest.value.map(item => item.name))
@@ -278,7 +282,9 @@ export const useKbStore = defineStore('kb', () => {
       parts.push(`文件 +${now.raws - before.raws}`)
     if (now.raws < before.raws)
       parts.push(`文件 -${before.raws - now.raws}`)
-    notifyInfo(parts.length ? `检测到 ${parts.join(' · ')}` : '没有变化')
+    notifyInfo(parts.length
+      ? `检测到 ${parts.join(' · ')}`
+      : '没有变化')
   }
 
   // ---------- 清单（raw/kb.json：列表数据源，应用维护） ----------
@@ -299,7 +305,9 @@ export const useKbStore = defineStore('kb', () => {
 
   /** 关联清单落盘（只写设置、不碰文件；收敛函数在 @workbench/kb，与设置读侧同一份口径） */
   async function updateSourceLinks(next: KbSourceLink[]): Promise<boolean> {
-    return settings.updateSettings({ kbRawSources: sanitizeKbSourceLinks(next) })
+    return settings.updateSettings({
+      kbRawSources: sanitizeKbSourceLinks(next),
+    })
   }
 
   /** 两个文件夹是不是同一个（Windows 口径：分隔符与大小写不敏感） */
@@ -353,8 +361,15 @@ export const useKbStore = defineStore('kb', () => {
       notifyError(synced.error ?? '复制源头文件夹失败')
       return false
     }
-    if (!await writeManifest([...manifest.value, { name: clean, created: todayIsoDate() }]))
+    if (!await writeManifest([
+      ...manifest.value,
+      {
+        name: clean,
+        created: todayIsoDate(),
+      },
+    ])) {
       return false
+    }
     // 仓库根的 AGENTS.md（给进仓库的 AI 描述结构与用法）：没有就生成，已存在不覆盖
     await window.workbench.kbAgentsDoc(current)
     // 写关联时把残留顶掉：同名的（sanitize 去重保留先出现的，必须先摘掉）、
@@ -514,7 +529,9 @@ export const useKbStore = defineStore('kb', () => {
       // 清单从本机关联造（旧模型里「来源名」就是知识库名的原型）
       const nextManifest: KbManifestEntry[] = manifest.value.length
         ? manifest.value
-        : [...new Set(sourceLinks.value.map(link => link.name))].map(name => ({ name, created: '' }))
+        : [
+            ...new Set(sourceLinks.value.map(link => link.name)),
+          ].map(name => ({ name, created: '' }))
       const sources = sourceLinks.value
         .filter(link => link.dir)
         .map(link => ({ name: link.name, dir: link.dir }))
@@ -550,7 +567,9 @@ export const useKbStore = defineStore('kb', () => {
     }
 
     const result = await window.workbench.kbRepoState(current)
-    repoState.value = result.ok && result.data ? result.data : null
+    repoState.value = result.ok && result.data
+      ? result.data
+      : null
   }
 
   /**
@@ -725,11 +744,15 @@ export const useKbStore = defineStore('kb', () => {
     const updated = new Set<string>()
     for (const rel of writtenEntries(cleanLines.value)) {
       const meta = entries.value.find(item => item.rel.toLowerCase() === rel.toLowerCase())
-      const ref = meta ? kbSourceRef(meta.source) : null
+      const ref = meta
+        ? kbSourceRef(meta.source)
+        : null
       if (!ref)
         continue
       const raw = kbRawDisplayPath(`${KB_RAW_DIR}/${ref.name}/${ref.inner}`)
-      ;(known.has(rel.toLowerCase()) ? updated : created).add(raw)
+      ;(known.has(rel.toLowerCase())
+        ? updated
+        : created).add(raw)
     }
     return {
       created: [...created].sort((a, b) => a.localeCompare(b)),
@@ -897,9 +920,14 @@ export const useKbStore = defineStore('kb', () => {
       notifyInfo('没有要清洗的原始数据')
       return
     }
-    const targetItems = [...pendingItems, ...staleItems]
+    const targetItems = [
+      ...pendingItems,
+      ...staleItems,
+    ]
     const hashResult = await window.workbench.kbFingerprints(dir, targetItems.map(item => item.rel))
-    const hashes = hashResult.ok && hashResult.data ? hashResult.data : {}
+    const hashes = hashResult.ok && hashResult.data
+      ? hashResult.data
+      : {}
     const targetOf = (item: KbRawItem) => ({
       rel: item.rel,
       abs: item.abs,
@@ -935,7 +963,11 @@ export const useKbStore = defineStore('kb', () => {
       {
         sessionId: procId,
         dir,
-        prompt: kbCleanPrompt({ pending, stale, today: todayIsoDate() }),
+        prompt: kbCleanPrompt({
+          pending,
+          stale,
+          today: todayIsoDate(),
+        }),
         // 清洗这条路没有输入框：提示词由应用拼，也就没有随句贴的图
         images: [],
         program: launch.program,
@@ -984,7 +1016,9 @@ export const useKbStore = defineStore('kb', () => {
             return
           cleanPhase.value = 'failed'
           cleanError.value
-            = code === null ? '清洗进程意外退出了' : `清洗进程退出了（退出码 ${code}），可以重试`
+            = code === null
+              ? '清洗进程意外退出了'
+              : `清洗进程退出了（退出码 ${code}），可以重试`
         },
       },
     )
@@ -1068,7 +1102,9 @@ export const useKbStore = defineStore('kb', () => {
   /** 删除失联条目（一个 raw 文件对应的那一组）：确认框在组件里，这里删 → 重建索引 → 刷新 */
   async function purgeEntries(groups: KbDanglingGroup[]): Promise<boolean> {
     const current = root.value
-    const rels = [...new Set(groups.flatMap(group => group.entryRels))]
+    const rels = [
+      ...new Set(groups.flatMap(group => group.entryRels)),
+    ]
     if (!current || !rels.length)
       return false
     if (cleanBusy.value) {

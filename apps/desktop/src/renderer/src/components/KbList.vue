@@ -68,7 +68,9 @@ const counts = computed<Record<Filter, number>>(() => ({
 }))
 
 const filtered = computed(() =>
-  filter.value === 'all' ? props.items : props.items.filter(item => item.status === filter.value),
+  filter.value === 'all'
+    ? props.items
+    : props.items.filter(item => item.status === filter.value),
 )
 
 /**
@@ -91,7 +93,9 @@ const expanded = ref<string[]>([])
 
 /** 筛选时整棵摊开：重建出的树只含筛出项，收着的目录会让「筛到了」看不出来 */
 const expandedKeys = computed(() =>
-  filtering.value ? kbTreeFolderIds(tree.value) : expanded.value,
+  filtering.value
+    ? kbTreeFolderIds(tree.value)
+    : expanded.value,
 )
 
 // 首次出数据（重扫后也一样）把顶层知识库行摊开：树默认全收着的话，
@@ -105,7 +109,9 @@ watch(tree, (nodes) => {
 function expand(id: string): void {
   if (filtering.value)
     return
-  expanded.value = [...new Set([...expanded.value, id])]
+  expanded.value = [
+    ...new Set([...expanded.value, id]),
+  ]
 }
 
 function collapse(id: string): void {
@@ -136,13 +142,25 @@ const REVEAL_MENU_ITEMS: FloatingMenuItem[] = [
 const KB_MENU_ITEMS: FloatingMenuItem[] = [
   { name: 'reveal', label: '在资源管理器中打开', icon: Folder as Component },
   { name: 'clean', label: '清洗知识库', icon: MagicStick as Component },
-  { name: 'delete', label: '删除知识库', icon: Delete as Component, danger: true, sep: true },
+  {
+    name: 'delete',
+    label: '删除知识库',
+    icon: Delete as Component,
+    danger: true,
+    sep: true,
+  },
 ]
 
 const FILE_MENU_ITEMS: FloatingMenuItem[] = [
   { name: 'reveal', label: '在资源管理器中打开', icon: Folder as Component },
   { name: 'clean', label: '清洗文件', icon: MagicStick as Component },
-  { name: 'delete', label: '删除文件', icon: Delete as Component, danger: true, sep: true },
+  {
+    name: 'delete',
+    label: '删除文件',
+    icon: Delete as Component,
+    danger: true,
+    sep: true,
+  },
 ]
 
 type MenuState
@@ -168,7 +186,12 @@ const menuItems = computed<FloatingMenuItem[]>(() => {
 function openMenu(event: MouseEvent, data: KbRawTreeNode): void {
   if (data.library) {
     event.preventDefault()
-    menu.value = { kind: 'kb', x: event.clientX, y: event.clientY, row: data.library }
+    menu.value = {
+      kind: 'kb',
+      x: event.clientX,
+      y: event.clientY,
+      row: data.library,
+    }
     return
   }
   if (data.item) {
@@ -186,7 +209,12 @@ function openMenu(event: MouseEvent, data: KbRawTreeNode): void {
   // 目录行：进到磁盘上对应的文件夹（有关联落本机源头，没关联落仓库副本）
   if (data.kind === 'folder') {
     event.preventDefault()
-    menu.value = { kind: 'folder', x: event.clientX, y: event.clientY, id: data.id }
+    menu.value = {
+      kind: 'folder',
+      x: event.clientX,
+      y: event.clientY,
+      id: data.id,
+    }
   }
 }
 

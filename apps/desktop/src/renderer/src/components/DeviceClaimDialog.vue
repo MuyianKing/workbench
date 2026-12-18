@@ -24,7 +24,9 @@ function formatTime(ts: number): string {
   if (!ts)
     return ''
   const date = new Date(ts)
-  return Number.isNaN(date.getTime()) ? '' : date.toLocaleString('zh-CN')
+  return Number.isNaN(date.getTime())
+    ? ''
+    : date.toLocaleString('zh-CN')
 }
 
 async function onClaim(device: SyncDeviceInfo): Promise<void> {

@@ -61,7 +61,10 @@ export function emptyData(): PersistedData {
  */
 export function sanitizeSettings(raw: unknown): StoredSettings {
   const input = stripAppearance(raw) as Partial<StoredSettings>
-  const value: StoredSettings = { ...DEFAULT_STORED_SETTINGS, ...input }
+  const value: StoredSettings = {
+    ...DEFAULT_STORED_SETTINGS,
+    ...input,
+  }
 
   // 「退出行为」设置已废弃：现在从托盘退出时只要还有项目在跑就统一弹窗让用户选，
   // 旧数据文件里可能还留着这个字段，顺手清掉，免得一直写回。
@@ -157,7 +160,13 @@ export function sanitizeSettings(raw: unknown): StoredSettings {
   }
   // 老版本那一个端点的五个字段（名称 / Base URL / API 形态 / 清单 / 挑的模型）已经搬进
   // aiProviders 与默认模型：不主动清掉的话它们会被一直写回，看着像还有人在用
-  for (const key of ['aiProviderName', 'aiBaseUrl', 'aiApiFormat', 'aiModels', 'aiRunModel']) {
+  for (const key of [
+    'aiProviderName',
+    'aiBaseUrl',
+    'aiApiFormat',
+    'aiModels',
+    'aiRunModel',
+  ]) {
     delete (value as unknown as Record<string, unknown>)[key]
   }
   value.aiThinking = sanitizeAiThinking(value.aiThinking)
@@ -262,7 +271,15 @@ function legacyAiProvider(raw: unknown): AiProvider | null {
   const models = sanitizeAiModels(record.aiModels)
   if (!id || !baseUrl || !apiFormat || !models.length)
     return null
-  return { id, label: id, baseUrl, apiFormat, preset: '', enabled: true, models }
+  return {
+    id,
+    label: id,
+    baseUrl,
+    apiFormat,
+    preset: '',
+    enabled: true,
+    models,
+  }
 }
 
 /**
@@ -275,8 +292,12 @@ export function parseData(raw: unknown, uuid: () => string): PersistedData {
   const quickApps = sanitizeQuickApps(parsed.quickApps, uuid)
 
   return {
-    projects: Array.isArray(parsed.projects) ? parsed.projects : [],
-    groups: Array.isArray(parsed.groups) ? parsed.groups : [],
+    projects: Array.isArray(parsed.projects)
+      ? parsed.projects
+      : [],
+    groups: Array.isArray(parsed.groups)
+      ? parsed.groups
+      : [],
     // 老数据文件没有这一项；手工改坏过的条目在这里被丢掉或补全
     quickApps,
     // 老数据文件没有这一项；只留还在用的程序，删掉的程序不该把图标一直留在盘上
@@ -287,7 +308,9 @@ export function parseData(raw: unknown, uuid: () => string): PersistedData {
     commands: sanitizeCommands(parsed.commands, uuid),
     settings: sanitizeSettings(parsed.settings),
     // 上次被强杀时留下的子进程记录，启动清理要用（漏掉这个字段清理就成了空转）
-    activeSessions: Array.isArray(parsed.activeSessions) ? parsed.activeSessions : [],
+    activeSessions: Array.isArray(parsed.activeSessions)
+      ? parsed.activeSessions
+      : [],
     // 老数据文件没有这个字段；顺手裁掉图已经画不到的旧计数
     activity: pruneDays(sanitizeActivity(parsed.activity), Date.now()),
     // 老数据文件没有这一项。**只是显示用的资料**：是否真的已登录以凭据管理器为准，
@@ -305,7 +328,10 @@ export function parseData(raw: unknown, uuid: () => string): PersistedData {
 
 /** 数据文件的设置 ＋ 主题文件的外观 = 渲染层看到的完整设置 */
 export function mergeSettingsAppearance(stored: StoredSettings, appearance: unknown): AppSettings {
-  return { ...stored, ...sanitizeAppearanceSettings(appearance) }
+  return {
+    ...stored,
+    ...sanitizeAppearanceSettings(appearance),
+  }
 }
 
 /**
@@ -338,5 +364,10 @@ export function migrateAppearanceIntoTheme(rawTheme: unknown, rawSettings: unkno
   const appearance = pickAppearance(rawSettings)
   if (Object.keys(appearance).length === 0)
     return rawTheme
-  return { ...(isRecord(rawTheme) ? rawTheme : {}), appearance }
+  return {
+    ...(isRecord(rawTheme)
+      ? rawTheme
+      : {}),
+    appearance,
+  }
 }

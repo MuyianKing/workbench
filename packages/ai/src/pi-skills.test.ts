@@ -51,7 +51,14 @@ describe('skillPathOf', () => {
 
 describe('sanitizeAiSkillsOff', () => {
   it('只留长得像路径的字符串，去重限长', () => {
-    expect(sanitizeAiSkillsOff(['a\\b', 'a\\b', 42, '', '  ', 'x'.repeat(500)])).toEqual(['a\\b'])
+    expect(sanitizeAiSkillsOff([
+      'a\\b',
+      'a\\b',
+      42,
+      '',
+      '  ',
+      'x'.repeat(500),
+    ])).toEqual(['a\\b'])
     expect(sanitizeAiSkillsOff(null)).toEqual([])
     expect(sanitizeAiSkillsOff('a\\b')).toEqual([])
   })
@@ -59,7 +66,9 @@ describe('sanitizeAiSkillsOff', () => {
 
 describe('aiSkillRows', () => {
   it('把 Rust 回来的记录收敛成行，并合上开关状态', () => {
-    const disabled = [skillKey('C:\\Users\\Admin\\.agents\\skills', 'universal--charts')]
+    const disabled = [
+      skillKey('C:\\Users\\Admin\\.agents\\skills', 'universal--charts'),
+    ]
     const rows = aiSkillRows('global', 'C:\\Users\\Admin\\.agents\\skills', RAW, disabled)
 
     expect(rows).toHaveLength(2)
@@ -79,7 +88,11 @@ describe('aiSkillRows', () => {
   })
 
   it('认不出的记录直接丢掉，不拖垮整表', () => {
-    const rows = aiSkillRows('project', 'E:\\work\\.agents\\skills', [null, {}, { id: '' }], [])
+    const rows = aiSkillRows('project', 'E:\\work\\.agents\\skills', [
+      null,
+      {},
+      { id: '' },
+    ], [])
     expect(rows).toEqual([])
     expect(aiSkillRows('project', 'E:\\work\\.agents\\skills', 'nope', [])).toEqual([])
   })
@@ -91,7 +104,10 @@ describe('enabledAiSkills', () => {
     const project = aiSkillRows('project', 'E:\\work\\.agents\\skills', RAW, [
       skillKey('E:\\work\\.agents\\skills', 'universal--charts'),
     ])
-    expect(enabledAiSkills([...rows, ...project])).toEqual([
+    expect(enabledAiSkills([
+      ...rows,
+      ...project,
+    ])).toEqual([
       { root: 'C:\\g', id: 'universal--charts' },
       { root: 'C:\\g', id: '另一个技能' },
       { root: 'E:\\work\\.agents\\skills', id: '另一个技能' },

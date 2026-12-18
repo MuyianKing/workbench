@@ -54,7 +54,10 @@ function buildView(cache: AiNewsCache, sources: AiNewsSourceInfo[]): AiNewsView 
 /** 只读缓存：不联网。卡片首屏先摆出上次的内容，再交给 refresh 后台更新 */
 export async function getAiNews(): Promise<Result<AiNewsView>> {
   try {
-    const [cache, sources] = await Promise.all([loadCache(), loadSources()])
+    const [cache, sources] = await Promise.all([
+      loadCache(),
+      loadSources(),
+    ])
     return ok(buildView(cache, sources))
   }
   catch (error) {
@@ -76,7 +79,10 @@ interface Attempt {
  */
 export async function refreshAiNews(): Promise<Result<AiNewsRefreshResult>> {
   try {
-    const [cache, sources] = await Promise.all([loadCache(), loadSources()])
+    const [cache, sources] = await Promise.all([
+      loadCache(),
+      loadSources(),
+    ])
     const now = Date.now()
     const notes: string[] = []
 

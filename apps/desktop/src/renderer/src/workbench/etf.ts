@@ -146,7 +146,9 @@ async function refreshNavs(cache: EtfCache, staleBefore: string, onProgress: (p:
  */
 async function refreshSzse(cache: EtfCache, today: string, onProgress: (p: EtfProgress) => void, notes: string[]): Promise<boolean> {
   const covered = szseCoveredThrough(cache)
-  const start = covered ? nextDayKeyOf(covered) : backfillFrom(new Date())
+  const start = covered
+    ? nextDayKeyOf(covered)
+    : backfillFrom(new Date())
   const ranges = planSzseRanges(start, today)
   if (ranges.length === 0)
     return false
@@ -163,10 +165,16 @@ async function refreshSzse(cache: EtfCache, today: string, onProgress: (p: EtfPr
           const parsed = parseSzseShares(await fetchBody('etf_fetch_szse', { code, start: rangeStart, end, page }))
           if (!parsed)
             throw new Error(`${code} 的回包不是预期的结构`)
-          for (const [date, values] of Object.entries(parsed.days))
-            merged[date] = { ...(merged[date] ?? {}), ...values }
+          for (const [date, values] of Object.entries(parsed.days)) {
+            merged[date] = {
+              ...(merged[date] ?? {}),
+              ...values,
+            }
+          }
           // 服务端声明了页数就按页数收尾；没声明就翻到空页为止（这页没有目标代码不算空页）
-          const pages = parsed.pages > 0 ? parsed.pages : page + 1
+          const pages = parsed.pages > 0
+            ? parsed.pages
+            : page + 1
           if (page >= pages || parsed.rows === 0)
             break
           await delay(SZSE_GAP_MS)
@@ -253,7 +261,11 @@ export async function refreshEtf(onProgress: (p: EtfProgress) => void): Promise<
   }
   await saveCache(cache)
 
-  return { overview: buildOverview(cache), updated, notes }
+  return {
+    overview: buildOverview(cache),
+    updated,
+    notes,
+  }
 }
 
 /**
@@ -270,7 +282,9 @@ export async function pullEtfCache(repo: string, device: string): Promise<EtfSyn
   const remote = await invoke<{ own?: unknown, files?: unknown }>('etf_sync_pull', { repo, device })
   const cache = await loadCache()
   let changed = false
-  for (const file of Array.isArray(remote?.files) ? remote.files : []) {
+  for (const file of Array.isArray(remote?.files)
+    ? remote.files
+    : []) {
     if (mergeEtfCacheInto(cache, sanitizeEtfCache(file)))
       changed = true
   }

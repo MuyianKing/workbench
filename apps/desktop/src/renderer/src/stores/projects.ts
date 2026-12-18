@@ -272,7 +272,9 @@ export const useProjectsStore = defineStore('projects', () => {
       return
 
     project.groupId = groupId
-    notifySuccess(groupId ? `已移入「${groupName(groupId)}」` : '已移出分组')
+    notifySuccess(groupId
+      ? `已移入「${groupName(groupId)}」`
+      : '已移出分组')
   }
 
   /**
@@ -289,7 +291,9 @@ export const useProjectsStore = defineStore('projects', () => {
       return
 
     project.home = value
-    notifySuccess(value ? `「${project.name}」已放到首页` : `「${project.name}」已从首页移除`)
+    notifySuccess(value
+      ? `「${project.name}」已放到首页`
+      : `「${project.name}」已从首页移除`)
   }
 
   async function addProject(input: AddProjectInput): Promise<boolean> {
@@ -516,7 +520,10 @@ export const useProjectsStore = defineStore('projects', () => {
    * 改成盯这份投影之后，只有真正会落盘的字段变了才进重算，深遍历那一步也省了。
    */
   const editableProjects = computed(() =>
-    projects.value.map(project => ({ id: project.id, patch: editableOf(project) })),
+    projects.value.map(project => ({
+      id: project.id,
+      patch: editableOf(project),
+    })),
   )
 
   const pushedSnapshot = new Map<string, string>()
@@ -655,7 +662,9 @@ export const useProjectsStore = defineStore('projects', () => {
     // 先记住端口：成功退出后下面会清掉自动端口，复核时还要用它。
     // 复核优先用自动识别到的实际端口，其次才是手动配置的期望端口。
     const project = findProject(event.projectId)
-    const expected = project ? (project.port ?? project.portOverride) : undefined
+    const expected = project
+      ? (project.port ?? project.portOverride)
+      : undefined
 
     if (event.port !== undefined) {
       setProjectPort(event.projectId, event.port)
@@ -697,7 +706,10 @@ export const useProjectsStore = defineStore('projects', () => {
       if (rt.kind !== 'start' || rt.status !== 'success')
         return
 
-      const result = await terminal.detectTarget({ ...targetOf(project), port }, { silent: true })
+      const result = await terminal.detectTarget({
+        ...targetOf(project),
+        port,
+      }, { silent: true })
       if (result.running) {
         // detectTarget 已接管成「外部运行中」；把实际端口记回项目，下次启动的探测还能接着用它
         setProjectPort(id, port)
@@ -718,7 +730,9 @@ export const useProjectsStore = defineStore('projects', () => {
   async function start(id: string): Promise<void> {
     // 启动命令若是自定义引用（原始命令行），走不依赖 Node 生态的守卫
     const configured = findProject(id)
-    const isCustom = configured ? customRefIndex(configured.scripts.serve) !== null : false
+    const isCustom = configured
+      ? customRefIndex(configured.scripts.serve) !== null
+      : false
     const project = await guardProject(id, { commandOnly: isCustom })
     if (!project)
       return
@@ -787,7 +801,10 @@ export const useProjectsStore = defineStore('projects', () => {
       return false
 
     const port = portOf(project)
-    const result = await terminal.detectTarget({ ...targetOf(project), port }, options)
+    const result = await terminal.detectTarget({
+      ...targetOf(project),
+      port,
+    }, options)
     // 只有确认端口空闲才清掉自动记着的端口 —— 探测失败（超时 / 通道出错）时端口状态是未知的，
     // 清了下次启动的残留清理会把还在跑的 dev server 当残留杀掉（见 terminal.detectTarget / orphan）。
     // 手动配置的 portOverride 不清：那是用户的期望值，不是自动识别的结果。
@@ -883,10 +900,14 @@ export const useProjectsStore = defineStore('projects', () => {
       }
 
       const branch = result.data?.branch
-      if (result.data?.received)
-        notifySuccess(branch ? `已拉取 ${branch} 的最新代码` : '已拉取最新代码')
-      else
+      if (result.data?.received) {
+        notifySuccess(branch
+          ? `已拉取 ${branch} 的最新代码`
+          : '已拉取最新代码')
+      }
+      else {
         notifySuccess('已经是最新版本')
+      }
     }
     finally {
       pullingIds.value.delete(id)
@@ -902,7 +923,9 @@ export const useProjectsStore = defineStore('projects', () => {
    */
   async function openInBrowser(id: string): Promise<void> {
     const project = findProject(id)
-    const port = terminal.runtimeOf(id).port ?? (project ? portOf(project) : undefined)
+    const port = terminal.runtimeOf(id).port ?? (project
+      ? portOf(project)
+      : undefined)
     if (!port)
       return
     const result = await window.workbench.openExternal(devServerUrl(port))
@@ -1058,7 +1081,9 @@ export const useProjectsStore = defineStore('projects', () => {
   const homeProjects = computed(() => orderedProjects.value.filter(p => p.home === true))
 
   const drawerProject = computed(() =>
-    drawerProjectId.value ? findProject(drawerProjectId.value) ?? null : null,
+    drawerProjectId.value
+      ? findProject(drawerProjectId.value) ?? null
+      : null,
   )
 
   return {

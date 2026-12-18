@@ -10,15 +10,32 @@ import { normalizeRect } from './rect'
 export type HandleId = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w'
 
 /** 画与判定的顺序：命中判定按这个顺序找最近的一个，所以边在角后面（角优先） */
-export const HANDLE_IDS: HandleId[] = ['nw', 'ne', 'se', 'sw', 'n', 'e', 's', 'w']
+export const HANDLE_IDS: HandleId[] = [
+  'nw',
+  'ne',
+  'se',
+  'sw',
+  'n',
+  'e',
+  's',
+  'w',
+]
 
 /** 把手的中心点：角取角、边取中点 */
 export function handlePoint(rect: Rect, id: HandleId): Point {
   const centerX = rect.x + rect.width / 2
   const centerY = rect.y + rect.height / 2
   return {
-    x: id.includes('w') ? rect.x : id.includes('e') ? rect.x + rect.width : centerX,
-    y: id.includes('n') ? rect.y : id.includes('s') ? rect.y + rect.height : centerY,
+    x: id.includes('w')
+      ? rect.x
+      : id.includes('e')
+        ? rect.x + rect.width
+        : centerX,
+    y: id.includes('n')
+      ? rect.y
+      : id.includes('s')
+        ? rect.y + rect.height
+        : centerY,
   }
 }
 
@@ -59,7 +76,12 @@ export function resizeByHandle(rect: Rect, id: HandleId, delta: Point): Rect {
   if (id.includes('s'))
     bottom += delta.y
 
-  return normalizeRect({ x: left, y: top, width: right - left, height: bottom - top })
+  return normalizeRect({
+    x: left,
+    y: top,
+    width: right - left,
+    height: bottom - top,
+  })
 }
 
 /** 把手的鼠标指针形状 */

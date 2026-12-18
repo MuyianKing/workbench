@@ -152,7 +152,12 @@ describe('rFC 2047 编码词', () => {
 
 describe('发信报文构建', () => {
   it('无附件：text/plain 单段', () => {
-    const mime = buildMime({ from: 'me@163.com', to: ['you@qq.com'], subject: '你好', text: '第一行\n第二行' })
+    const mime = buildMime({
+      from: 'me@163.com',
+      to: ['you@qq.com'],
+      subject: '你好',
+      text: '第一行\n第二行',
+    })
     expect(mime).toContain('From: me@163.com')
     expect(mime).toContain('To: you@qq.com')
     expect(mime).toMatch(/^Subject: =\?utf-8\?B\?/m)
@@ -168,7 +173,13 @@ describe('发信报文构建', () => {
       to: ['you@qq.com'],
       subject: '带附件',
       text: '见附件',
-      attachments: [{ name: '报告.pdf', contentType: 'application/pdf', bytesBase64: bytesToBase64(new TextEncoder().encode('pdf-bytes')) }],
+      attachments: [
+        {
+          name: '报告.pdf',
+          contentType: 'application/pdf',
+          bytesBase64: bytesToBase64(new TextEncoder().encode('pdf-bytes')),
+        },
+      ],
     })
     expect(mime).toContain('multipart/mixed; boundary=')
     expect(mime).toContain('Content-Type: application/pdf')
@@ -211,7 +222,13 @@ describe('发信报文构建', () => {
       subject: '带附件',
       text: '文本',
       html: '<p>文本</p>',
-      attachments: [{ name: 'a.txt', contentType: 'text/plain', bytesBase64: bytesToBase64(new TextEncoder().encode('x')) }],
+      attachments: [
+        {
+          name: 'a.txt',
+          contentType: 'text/plain',
+          bytesBase64: bytesToBase64(new TextEncoder().encode('x')),
+        },
+      ],
     })
     expect(mime).toContain('multipart/mixed; boundary=')
     expect(mime).toContain('multipart/alternative; boundary=')
@@ -232,7 +249,9 @@ describe('发信报文构建', () => {
         to: ['you@qq.com'],
         subject: 'too big',
         text: 'x',
-        attachments: [{ name: 'a.bin', contentType: 'application/octet-stream', bytesBase64: big }],
+        attachments: [
+          { name: 'a.bin', contentType: 'application/octet-stream', bytesBase64: big },
+        ],
       }),
     ).toThrow(/30 MB/)
   })
@@ -304,7 +323,14 @@ describe('收信侧解析', () => {
   })
 
   it('没有 HTML 正文时返回 null', () => {
-    expect(htmlBody({ subject: '', from: null, text: 'x', html: '', attachments: [], inline: [] })).toBeNull()
+    expect(htmlBody({
+      subject: '',
+      from: null,
+      text: 'x',
+      html: '',
+      attachments: [],
+      inline: [],
+    })).toBeNull()
   })
 
   it('dark 选项注入整页反色（默认不给），注入的只是样式 —— CSP 一字不动、依旧没有 script-src', async () => {
@@ -352,7 +378,12 @@ describe('收信侧解析', () => {
 })
 
 describe('附件：图片判定与预览地址', () => {
-  const part = (contentType: string): ParsedAttachment => ({ name: 'x', contentType, contentId: '', base64: 'AAA' })
+  const part = (contentType: string): ParsedAttachment => ({
+    name: 'x',
+    contentType,
+    contentId: '',
+    base64: 'AAA',
+  })
 
   it('按 contentType 的 image/ 前缀判图（大小写不敏感）', () => {
     expect(isImageAttachment(part('image/jpeg'))).toBe(true)
@@ -369,7 +400,12 @@ describe('附件：图片判定与预览地址', () => {
 
 describe('附件在应用里怎么打开', () => {
   const part = (name: string, contentType = 'application/octet-stream'): ParsedAttachment =>
-    ({ name, contentType, contentId: '', base64: 'AAA' })
+    ({
+      name,
+      contentType,
+      contentId: '',
+      base64: 'AAA',
+    })
 
   it('图、md、html、docx、pptx、pdf、Excel 各归一类，其余是只能另存的普通文件', () => {
     expect(attachmentKind(part('图.png', 'image/png'))).toBe('image')
@@ -402,7 +438,16 @@ describe('附件在应用里怎么打开', () => {
   })
 
   it('每类给一个色（唯一按文件类型着色的一处，见 attachmentTint 的说明）', () => {
-    const kinds = ['pdf', 'docx', 'pptx', 'markdown', 'html', 'image', 'sheet', 'file'] as const
+    const kinds = [
+      'pdf',
+      'docx',
+      'pptx',
+      'markdown',
+      'html',
+      'image',
+      'sheet',
+      'file',
+    ] as const
     const colors = kinds.map(kind => attachmentTint(kind))
     // 八类各有各的色，认不出的那种是中性灰
     expect(new Set(colors).size).toBe(kinds.length)
@@ -421,8 +466,14 @@ describe('附件在应用里怎么打开', () => {
 
   it('文本读出来是 UTF-8（markdown 预览用），坏 base64 给空串', () => {
     const text = bytesToBase64(new TextEncoder().encode('# 标题\n正文'))
-    expect(attachmentText({ ...part('说明.md'), base64: text })).toBe('# 标题\n正文')
-    expect(attachmentText({ ...part('说明.md'), base64: '不是 base64' })).toBe('')
+    expect(attachmentText({
+      ...part('说明.md'),
+      base64: text,
+    })).toBe('# 标题\n正文')
+    expect(attachmentText({
+      ...part('说明.md'),
+      base64: '不是 base64',
+    })).toBe('')
   })
 })
 
@@ -485,15 +536,32 @@ describe('hTML 附件的预览文档', () => {
 
   it('按文档声明的字符集解（国内工具的产物常是 GBK），没声明才按 UTF-8', () => {
     // 头一句是 ASCII（GBK 与 UTF-8 同序），后面那四字节是「呼吸」的 GBK 编码
-    const bytes = new Uint8Array([...new TextEncoder().encode('<meta charset="gbk"><p>'), 0xBA, 0xF4, 0xCE, 0xFC, ...new TextEncoder().encode('</p>')])
-    const doc = attachmentHtml({ name: '呼吸.html', contentType: 'text/html', contentId: '', base64: bytesToBase64(bytes) })
+    const bytes = new Uint8Array([
+      ...new TextEncoder().encode('<meta charset="gbk"><p>'),
+      0xBA,
+      0xF4,
+      0xCE,
+      0xFC,
+      ...new TextEncoder().encode('</p>'),
+    ])
+    const doc = attachmentHtml({
+      name: '呼吸.html',
+      contentType: 'text/html',
+      contentId: '',
+      base64: bytesToBase64(bytes),
+    })
     expect(doc).toContain('<p>呼吸</p>')
     // 同样的字节按 UTF-8 解就是一堆替换符 —— 声明没被认的话这里会露出来
     expect(doc).not.toContain('\uFFFD')
   })
 
   it('坏 base64 给空文档（弹层里就是一块白）', () => {
-    const doc = attachmentHtml({ name: '呼吸.html', contentType: 'text/html', contentId: '', base64: '不是 base64' })
+    const doc = attachmentHtml({
+      name: '呼吸.html',
+      contentType: 'text/html',
+      contentId: '',
+      base64: '不是 base64',
+    })
     // 沙箱头仍在（任何输出都得带），但正文必须是空的：坏 base64 解不出字节，解出来是垃圾的话这里会露出来
     expect(doc).toContain('Content-Security-Policy')
     const body = doc.replace(/<meta[^>]*>/g, '')
@@ -582,8 +650,16 @@ describe('附件名的归一（RFC 2231 扩展参数优先）', () => {
       subject: '测试附件',
       text: '正文',
       attachments: [
-        { name: '测试 DOCX 文档.docx', contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', bytesBase64: bytesToBase64(new TextEncoder().encode('x')) },
-        { name: '测试.md', contentType: 'text/markdown', bytesBase64: bytesToBase64(new TextEncoder().encode('# hi')) },
+        {
+          name: '测试 DOCX 文档.docx',
+          contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          bytesBase64: bytesToBase64(new TextEncoder().encode('x')),
+        },
+        {
+          name: '测试.md',
+          contentType: 'text/markdown',
+          bytesBase64: bytesToBase64(new TextEncoder().encode('# hi')),
+        },
       ],
     })
     // 报文里是「纯参数 + filename*」两份都在 —— 这正是以前读回来变 `__` 的那种
@@ -705,7 +781,14 @@ describe('广告邮件的识别', () => {
   })
 
   it('黑名单的收敛：trim、小写、去重，认不出像地址的丢掉', () => {
-    expect(sanitizeMailBulkSenders([' A@B.com ', 'a@b.com', 'not-an-address', '', 42, null])).toEqual(['a@b.com'])
+    expect(sanitizeMailBulkSenders([
+      ' A@B.com ',
+      'a@b.com',
+      'not-an-address',
+      '',
+      42,
+      null,
+    ])).toEqual(['a@b.com'])
     expect(sanitizeMailBulkSenders(undefined)).toEqual([])
     expect(sanitizeMailBulkSenders('a@b.com')).toEqual([])
   })
@@ -733,7 +816,10 @@ describe('通讯录', () => {
     })
     expect(sanitizeMailContact({ name: 'x', address: 'not-an-address' }).address).toBe('')
     expect(sanitizeMailContact(undefined)).toEqual({ name: '', address: '' })
-    expect(sanitizeMailContact({ name: 'x'.repeat(100), address: 'a@b.com' }).name).toHaveLength(MAIL_CONTACT_NAME_MAX)
+    expect(sanitizeMailContact({
+      name: 'x'.repeat(100),
+      address: 'a@b.com',
+    }).name).toHaveLength(MAIL_CONTACT_NAME_MAX)
   })
 
   it('整份通讯录：没地址的丢、按地址去重（先来的名字留着）、超上限截断', () => {
@@ -760,7 +846,9 @@ describe('通讯录', () => {
   })
 
   it('按地址找人：大小写不敏感，空地址找不到', () => {
-    const contacts = [{ name: '张三', address: 'a@b.com' }]
+    const contacts = [
+      { name: '张三', address: 'a@b.com' },
+    ]
     expect(contactOf(contacts, ' A@B.com ')?.name).toBe('张三')
     expect(contactOf(contacts, '')).toBeUndefined()
     expect(contactOf(contacts, 'c@d.com')).toBeUndefined()
@@ -773,7 +861,14 @@ describe('通讯录', () => {
 })
 
 describe('附件片的展示辅助', () => {
-  const file: ParsedAttachment = { name: '报价.pdf', mimeType: 'application/pdf', contentType: 'application/pdf', base64: 'AA'.repeat(300), size: 450, inline: false } as unknown as ParsedAttachment
+  const file: ParsedAttachment = {
+    name: '报价.pdf',
+    mimeType: 'application/pdf',
+    contentType: 'application/pdf',
+    base64: 'AA'.repeat(300),
+    size: 450,
+    inline: false,
+  } as unknown as ParsedAttachment
 
   it('尺寸按 base64 长 × 3/4 估算，走与别处同一套 formatMailSize', () => {
     expect(attachmentSizeText(file.base64)).toBe('450 B')
@@ -783,7 +878,12 @@ describe('附件片的展示辅助', () => {
     expect(attachmentOpenable(file)).toBe(true)
     expect(attachmentHint(file)).toBe('报价.pdf（450 B），点开在应用里看')
 
-    const zip = { ...file, name: '资料.zip', mimeType: 'application/zip', contentType: 'application/zip' }
+    const zip = {
+      ...file,
+      name: '资料.zip',
+      mimeType: 'application/zip',
+      contentType: 'application/zip',
+    }
     expect(attachmentOpenable(zip)).toBe(false)
     expect(attachmentHint(zip)).toBe('资料.zip（450 B），点开另存')
   })

@@ -55,7 +55,10 @@ async function save(): Promise<void> {
   if (formError.value)
     return
   saving.value = true
-  const result = await mail.saveContact({ name: name.value.trim(), address: address.value.trim() })
+  const result = await mail.saveContact({
+    name: name.value.trim(),
+    address: address.value.trim(),
+  })
   saving.value = false
   if (!result.ok) {
     formError.value = result.error ?? '保存失败'

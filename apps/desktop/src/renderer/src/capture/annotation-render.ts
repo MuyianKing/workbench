@@ -55,8 +55,12 @@ export function textBaselineOffset(ctx: CanvasRenderingContext2D, size: number):
 
   const metrics = ctx.measureText('Hg')
   // 量不出字体度量时（度量给 0 / NaN）按字号粗估：宁可差一点，也不要摆到行盒外面去
-  const ascent = metrics.fontBoundingBoxAscent > 0 ? metrics.fontBoundingBoxAscent : size
-  const descent = metrics.fontBoundingBoxDescent > 0 ? metrics.fontBoundingBoxDescent : 0
+  const ascent = metrics.fontBoundingBoxAscent > 0
+    ? metrics.fontBoundingBoxAscent
+    : size
+  const descent = metrics.fontBoundingBoxDescent > 0
+    ? metrics.fontBoundingBoxDescent
+    : 0
   return (size * TEXT_LINE_HEIGHT - (ascent + descent)) / 2 + ascent
 }
 
@@ -122,7 +126,10 @@ export function measureTextBlock(ctx: CanvasRenderingContext2D, text: string, si
   for (const line of lines)
     width = Math.max(width, ctx.measureText(line).width)
   ctx.restore()
-  return { width: Math.ceil(width), height: Math.ceil(lines.length * size * TEXT_LINE_HEIGHT) }
+  return {
+    width: Math.ceil(width),
+    height: Math.ceil(lines.length * size * TEXT_LINE_HEIGHT),
+  }
 }
 
 /** 量尺寸用的离屏上下文（只量不画；输入框的宽高跟着它长） */
@@ -131,8 +138,12 @@ let measureCtx: CanvasRenderingContext2D | null = null
 /** 量一段文字的尺寸（自带离屏上下文，供输入框每次敲键实时跟着长） */
 export function measureTextSize(text: string, size: number): Size {
   measureCtx ??= document.createElement('canvas').getContext('2d')
-  if (!measureCtx)
-    return { width: 0, height: Math.ceil(size * TEXT_LINE_HEIGHT) }
+  if (!measureCtx) {
+    return {
+      width: 0,
+      height: Math.ceil(size * TEXT_LINE_HEIGHT),
+    }
+  }
   return measureTextBlock(measureCtx, text, size)
 }
 
@@ -209,8 +220,14 @@ function drawMosaic(ctx: CanvasRenderingContext2D, annotation: MosaicLike, origi
   const sw = cols * block
   const sh = rows * block
   // 源可能有一圈落在画布外（贴着边、或者导出侧那块 canvas 只有选区那么大）
-  const from = { x: Math.max(sx, 0), y: Math.max(sy, 0) }
-  const to = { x: Math.min(sx + sw, source.width), y: Math.min(sy + sh, source.height) }
+  const from = {
+    x: Math.max(sx, 0),
+    y: Math.max(sy, 0),
+  }
+  const to = {
+    x: Math.min(sx + sw, source.width),
+    y: Math.min(sy + sh, source.height),
+  }
   if (to.x <= from.x || to.y <= from.y)
     return
 
@@ -297,7 +314,9 @@ export function drawAnnotation(ctx: CanvasRenderingContext2D, annotation: Annota
         break
       }
       // 荧光笔是「铺一层色」，不透明度压在整条笔画上（不是逐段叠加，免得重叠处发黑）
-      ctx.globalAlpha = annotation.tool === 'highlight' ? HIGHLIGHT_ALPHA : 1
+      ctx.globalAlpha = annotation.tool === 'highlight'
+        ? HIGHLIGHT_ALPHA
+        : 1
       ctx.strokeStyle = annotation.color
       ctx.lineWidth = annotation.width
       ctx.lineJoin = 'round'

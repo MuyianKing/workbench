@@ -11,7 +11,12 @@ import { compareKbRel, isInsideKbRoot, KB_DATA_DIR, KB_MANIFEST_REL, KB_RAW_DIR,
 
 /** 造一条扫描清单：rel 之外都有说得过去的默认值 */
 function entry(rel: string, mtimeMs = 1000, isDir = false): KbScanEntry {
-  return { rel, name: rel.split('/').pop() ?? rel, isDir, mtimeMs }
+  return {
+    rel,
+    name: rel.split('/').pop() ?? rel,
+    isDir,
+    mtimeMs,
+  }
 }
 
 /** 造一条条目元数据：title 之外都有默认值 */
@@ -112,7 +117,11 @@ describe('清单拆分', () => {
   })
 
   it('compareKbRel 按中文与数字排', () => {
-    const items = [entry('data/第10篇.md'), entry('data/第2篇.md'), entry('data/按钮.md')]
+    const items = [
+      entry('data/第10篇.md'),
+      entry('data/第2篇.md'),
+      entry('data/按钮.md'),
+    ]
     expect([...items].sort(compareKbRel).map(item => item.rel)).toEqual([
       'data/按钮.md',
       'data/第2篇.md',
@@ -123,28 +132,46 @@ describe('清单拆分', () => {
 
 describe('matchKbRawStatus', () => {
   it('没有条目指向 = 未入库', () => {
-    const items = matchKbRawStatus([entry(`${KB_RAW_DIR}/新的.md`, 5000)], [])
+    const items = matchKbRawStatus([
+      entry(`${KB_RAW_DIR}/新的.md`, 5000),
+    ], [])
     expect(items[0].status).toBe('pending')
     expect(items[0].entryRels).toEqual([])
   })
 
   it('原始文件比条目新 = 有更新；条目更新（或同刻）= 已入库', () => {
-    const entries = [meta({ rel: `${KB_DATA_DIR}/button.md`, source: `${KB_RAW_DIR}/mu-ui/button.md`, mtimeMs: 2000 })]
-    expect(matchKbRawStatus([entry(`${KB_RAW_DIR}/mu-ui/button.md`, 3000)], entries)[0].status).toBe('stale')
-    expect(matchKbRawStatus([entry(`${KB_RAW_DIR}/mu-ui/button.md`, 2000)], entries)[0].status).toBe('synced')
-    expect(matchKbRawStatus([entry(`${KB_RAW_DIR}/mu-ui/button.md`, 1000)], entries)[0].status).toBe('synced')
+    const entries = [
+      meta({ rel: `${KB_DATA_DIR}/button.md`, source: `${KB_RAW_DIR}/mu-ui/button.md`, mtimeMs: 2000 }),
+    ]
+    expect(matchKbRawStatus([
+      entry(`${KB_RAW_DIR}/mu-ui/button.md`, 3000),
+    ], entries)[0].status).toBe('stale')
+    expect(matchKbRawStatus([
+      entry(`${KB_RAW_DIR}/mu-ui/button.md`, 2000),
+    ], entries)[0].status).toBe('synced')
+    expect(matchKbRawStatus([
+      entry(`${KB_RAW_DIR}/mu-ui/button.md`, 1000),
+    ], entries)[0].status).toBe('synced')
   })
 
   it('source 不带 raw/ 前缀也认；内层路径大小写不敏感；反斜杠归一', () => {
-    const entries = [meta({ rel: `${KB_DATA_DIR}/b.md`, source: 'mu-ui\\Button.md', mtimeMs: 2000 })]
-    const items = matchKbRawStatus([entry(`${KB_RAW_DIR}/mu-ui/button.md`, 1000)], entries)
+    const entries = [
+      meta({ rel: `${KB_DATA_DIR}/b.md`, source: 'mu-ui\\Button.md', mtimeMs: 2000 }),
+    ]
+    const items = matchKbRawStatus([
+      entry(`${KB_RAW_DIR}/mu-ui/button.md`, 1000),
+    ], entries)
     expect(items[0].status).toBe('synced')
     expect(items[0].entryRels).toEqual([`${KB_DATA_DIR}/b.md`])
   })
 
   it('知识库名大小写敏感：Mu-UI 与 mu-ui 是两个知识库，配不上', () => {
-    const entries = [meta({ rel: `${KB_DATA_DIR}/b.md`, source: `${KB_RAW_DIR}/Mu-UI/button.md`, mtimeMs: 2000 })]
-    expect(matchKbRawStatus([entry(`${KB_RAW_DIR}/mu-ui/button.md`, 1000)], entries)[0].status).toBe('pending')
+    const entries = [
+      meta({ rel: `${KB_DATA_DIR}/b.md`, source: `${KB_RAW_DIR}/Mu-UI/button.md`, mtimeMs: 2000 }),
+    ]
+    expect(matchKbRawStatus([
+      entry(`${KB_RAW_DIR}/mu-ui/button.md`, 1000),
+    ], entries)[0].status).toBe('pending')
   })
 
   it('一拆多时取最新的那份条目比；entryRels 按修改时间新的在前', () => {
@@ -152,15 +179,21 @@ describe('matchKbRawStatus', () => {
       meta({ rel: `${KB_DATA_DIR}/旧.md`, source: `${KB_RAW_DIR}/mu-ui/a.md`, mtimeMs: 1500 }),
       meta({ rel: `${KB_DATA_DIR}/新.md`, source: `${KB_RAW_DIR}/mu-ui/a.md`, mtimeMs: 4000 }),
     ]
-    const items = matchKbRawStatus([entry(`${KB_RAW_DIR}/mu-ui/a.md`, 3000)], entries)
+    const items = matchKbRawStatus([
+      entry(`${KB_RAW_DIR}/mu-ui/a.md`, 3000),
+    ], entries)
     // 最新的条目（4000）比原始文件（3000）新，所以已入库
     expect(items[0].status).toBe('synced')
     expect(items[0].entryRels).toEqual([`${KB_DATA_DIR}/新.md`, `${KB_DATA_DIR}/旧.md`])
   })
 
   it('source 是链接之类的值时参与不了判定，条目不算丢', () => {
-    const entries = [meta({ rel: `${KB_DATA_DIR}/外链.md`, source: 'https://example.com/a' })]
-    const items = matchKbRawStatus([entry(`${KB_RAW_DIR}/mu-ui/a.md`)], entries)
+    const entries = [
+      meta({ rel: `${KB_DATA_DIR}/外链.md`, source: 'https://example.com/a' }),
+    ]
+    const items = matchKbRawStatus([
+      entry(`${KB_RAW_DIR}/mu-ui/a.md`),
+    ], entries)
     expect(items[0].status).toBe('pending')
   })
 })
@@ -173,10 +206,20 @@ describe('统计', () => {
         entry(`${KB_RAW_DIR}/mu-ui/b.md`, 3000),
         entry(`${KB_RAW_DIR}/mu-ui/c.md`),
       ],
-      [meta({ source: `${KB_RAW_DIR}/mu-ui/b.md`, mtimeMs: 1000 })],
+      [
+        meta({ source: `${KB_RAW_DIR}/mu-ui/b.md`, mtimeMs: 1000 }),
+      ],
     )
-    const stats = kbStats([meta({}), meta({})], raw)
-    expect(stats).toEqual({ entries: 2, raws: 3, pending: 2, stale: 1 })
+    const stats = kbStats([
+      meta({}),
+      meta({}),
+    ], raw)
+    expect(stats).toEqual({
+      entries: 2,
+      raws: 3,
+      pending: 2,
+      stale: 1,
+    })
   })
 })
 
@@ -205,8 +248,17 @@ describe('清单（raw/kb.json）', () => {
       ])
     // 同名（忽略大小写）去重，保留先出现的；没有名字的条目丢掉
     expect(parseKbManifest('{"kbs":[{"name":"mu-ui"},{"name":"MU-UI"},{"name":""},{"name":"a/b"}]}'))
-      .toEqual([{ name: 'mu-ui', created: '' }])
-    for (const bad of ['', '   ', 'not json', '[]', '"str"', '{"kbs":"x"}']) {
+      .toEqual([
+        { name: 'mu-ui', created: '' },
+      ])
+    for (const bad of [
+      '',
+      '   ',
+      'not json',
+      '[]',
+      '"str"',
+      '{"kbs":"x"}',
+    ]) {
       expect(parseKbManifest(bad)).toBeNull()
     }
     // 形状对但没有一条有效：回空清单，不是 null（文件在、就是空的）
@@ -219,7 +271,13 @@ describe('清单（raw/kb.json）', () => {
       { name: '', created: '' },
       { name: '日志', created: 'x' },
     ])
-    expect(text).toBe(`${JSON.stringify({ version: 1, kbs: [{ name: 'mu-ui', created: '2026-11-14' }, { name: '日志', created: 'x' }] }, null, 2)}\n`)
+    expect(text).toBe(`${JSON.stringify({
+      version: 1,
+      kbs: [
+        { name: 'mu-ui', created: '2026-11-14' },
+        { name: '日志', created: 'x' },
+      ],
+    }, null, 2)}\n`)
     expect(parseKbManifest(text)).toEqual([
       { name: 'mu-ui', created: '2026-11-14' },
       { name: '日志', created: 'x' },
@@ -238,7 +296,16 @@ describe('知识库名与关联', () => {
     expect(sanitizeKbName('  mu-ui  ')).toBe('mu-ui')
     expect(sanitizeKbName('组件库 v2')).toBe('组件库 v2')
     expect(sanitizeKbName('.hidden')).toBe('.hidden')
-    for (const bad of ['', '   ', '.', '..', 'a/b', 'a\\b', 42, null]) {
+    for (const bad of [
+      '',
+      '   ',
+      '.',
+      '..',
+      'a/b',
+      'a\\b',
+      42,
+      null,
+    ]) {
       expect(sanitizeKbName(bad as unknown as string)).toBe('')
     }
     expect(sanitizeKbName('x'.repeat(80))).toHaveLength(60)
@@ -318,10 +385,17 @@ describe('知识库名与关联', () => {
       ],
     )
     const dangling = [
-      { source: 'mu-ui', rel: `${KB_RAW_DIR}/mu-ui/没了.md`, entryRels: [`${KB_DATA_DIR}/old.md`] },
+      {
+        source: 'mu-ui',
+        rel: `${KB_RAW_DIR}/mu-ui/没了.md`,
+        entryRels: [`${KB_DATA_DIR}/old.md`],
+      },
     ]
     const rows = kbLibraryRows(
-      [{ name: 'mu-ui', created: '2026-11-14' }, { name: 'workbench', created: '' }],
+      [
+        { name: 'mu-ui', created: '2026-11-14' },
+        { name: 'workbench', created: '' },
+      ],
       [
         { root: 'E:/kb', name: 'mu-ui', dir: 'D:/work/mu-ui' },
         { root: 'E:/kb', name: '别的', dir: 'D:/other' },
@@ -347,8 +421,22 @@ describe('知识库名与关联', () => {
         rawItem('raw/mu-ui/子目录/avatar.md', 'stale'),
       ],
       [
-        { name: 'mu-ui', dir: 'D:/work/mu-ui', files: 2, pending: 0, stale: 1, deleted: 0 },
-        { name: '空库', dir: '', files: 0, pending: 0, stale: 0, deleted: 0 },
+        {
+          name: 'mu-ui',
+          dir: 'D:/work/mu-ui',
+          files: 2,
+          pending: 0,
+          stale: 1,
+          deleted: 0,
+        },
+        {
+          name: '空库',
+          dir: '',
+          files: 0,
+          pending: 0,
+          stale: 0,
+          deleted: 0,
+        },
       ],
     )
 
@@ -360,7 +448,18 @@ describe('知识库名与关联', () => {
   })
 
   it('kbTreeFolderIds 只收目录、逐层都算；空清单回空树', () => {
-    const tree = kbRawTree([rawItem('raw/mu-ui/嵌套/button.md')], [{ name: 'mu-ui', dir: '', files: 1, pending: 0, stale: 0, deleted: 0 }])
+    const tree = kbRawTree([
+      rawItem('raw/mu-ui/嵌套/button.md'),
+    ], [
+      {
+        name: 'mu-ui',
+        dir: '',
+        files: 1,
+        pending: 0,
+        stale: 0,
+        deleted: 0,
+      },
+    ])
     expect(kbTreeFolderIds(tree)).toEqual(['mu-ui', 'mu-ui/嵌套'])
     expect(kbRawTree([])).toEqual([])
   })
@@ -376,28 +475,44 @@ describe('失联条目', () => {
       meta({ rel: `${KB_DATA_DIR}/01-主题/外.md`, source: 'https://example.com/x' }),
     ]
     // 「在.md」还在清单里：不算失联
-    const present = matchKbRawStatus([entry(`${KB_RAW_DIR}/mu-ui/在.md`)], entries)
+    const present = matchKbRawStatus([
+      entry(`${KB_RAW_DIR}/mu-ui/在.md`),
+    ], entries)
 
     const groups = kbDanglingGroups(entries, present, ['mu-ui', '别的库'])
     expect(groups.map(group => [group.rel, group.entryRels])).toEqual([
-      [`${KB_RAW_DIR}/mu-ui/a.md`, [`${KB_DATA_DIR}/01-主题/a.md`, `${KB_DATA_DIR}/01-主题/a2.md`]],
-      [`${KB_RAW_DIR}/mu-ui/b.md`, [`${KB_DATA_DIR}/01-主题/b.md`]],
+      [
+        `${KB_RAW_DIR}/mu-ui/a.md`,
+        [`${KB_DATA_DIR}/01-主题/a.md`, `${KB_DATA_DIR}/01-主题/a2.md`],
+      ],
+      [
+        `${KB_RAW_DIR}/mu-ui/b.md`,
+        [`${KB_DATA_DIR}/01-主题/b.md`],
+      ],
     ])
   })
 
   it('知识库名不在清单里：不判定失联（不给删除入口）', () => {
-    const entries = [meta({ rel: `${KB_DATA_DIR}/a.md`, source: `${KB_RAW_DIR}/mu-ui/a.md` })]
+    const entries = [
+      meta({ rel: `${KB_DATA_DIR}/a.md`, source: `${KB_RAW_DIR}/mu-ui/a.md` }),
+    ]
     expect(kbDanglingGroups(entries, [], ['别的库'])).toEqual([])
   })
 
   it('知识库名精确：条目写 Mu-UI、清单里是 mu-ui 不算失联', () => {
-    const entries = [meta({ rel: `${KB_DATA_DIR}/a.md`, source: `${KB_RAW_DIR}/Mu-UI/a.md` })]
+    const entries = [
+      meta({ rel: `${KB_DATA_DIR}/a.md`, source: `${KB_RAW_DIR}/Mu-UI/a.md` }),
+    ]
     expect(kbDanglingGroups(entries, [], ['mu-ui'])).toEqual([])
   })
 
   it('文件还在时不算失联', () => {
-    const entries = [meta({ rel: `${KB_DATA_DIR}/a.md`, source: `${KB_RAW_DIR}/mu-ui/a.md` })]
-    const present = matchKbRawStatus([entry(`${KB_RAW_DIR}/mu-ui/a.md`)], entries)
+    const entries = [
+      meta({ rel: `${KB_DATA_DIR}/a.md`, source: `${KB_RAW_DIR}/mu-ui/a.md` }),
+    ]
+    const present = matchKbRawStatus([
+      entry(`${KB_RAW_DIR}/mu-ui/a.md`),
+    ], entries)
     expect(kbDanglingGroups(entries, present, ['mu-ui'])).toEqual([])
   })
 })
@@ -406,36 +521,74 @@ describe('内容指纹', () => {
   it('一致 = 已入库、不同 = 有更新（即使 mtime 没变）；缺哈希回落 mtime', () => {
     const file = entry(`${KB_RAW_DIR}/mu-ui/a.md`, 5000)
     const entryWith = (hash: string, mtimeMs = 1000): KbEntryMeta =>
-      meta({ rel: `${KB_DATA_DIR}/a.md`, source: `${KB_RAW_DIR}/mu-ui/a.md`, sourceHash: hash, mtimeMs })
+      meta({
+        rel: `${KB_DATA_DIR}/a.md`,
+        source: `${KB_RAW_DIR}/mu-ui/a.md`,
+        sourceHash: hash,
+        mtimeMs,
+      })
 
-    expect(matchKbRawStatus([file], [entryWith('abc')], { [`${KB_RAW_DIR}/mu-ui/a.md`]: 'abc' })[0].status)
+    expect(matchKbRawStatus([file], [
+      entryWith('abc'),
+    ], { [`${KB_RAW_DIR}/mu-ui/a.md`]: 'abc' })[0].status)
       .toBe('synced')
-    expect(matchKbRawStatus([file], [entryWith('abc')], { [`${KB_RAW_DIR}/mu-ui/a.md`]: 'def' })[0].status)
+    expect(matchKbRawStatus([file], [
+      entryWith('abc'),
+    ], { [`${KB_RAW_DIR}/mu-ui/a.md`]: 'def' })[0].status)
       .toBe('stale')
     // 旧条目没有 source_hash：回落 mtime（原始文件更新 → 有更新）
-    expect(matchKbRawStatus([file], [entryWith('')])[0].status).toBe('stale')
+    expect(matchKbRawStatus([file], [
+      entryWith(''),
+    ])[0].status).toBe('stale')
     // 这一轮没算出哈希（读不到）：同样回落 mtime
-    expect(matchKbRawStatus([file], [entryWith('abc')], {})[0].status).toBe('stale')
+    expect(matchKbRawStatus([file], [
+      entryWith('abc'),
+    ], {})[0].status).toBe('stale')
     // 只有 mtime 变化、内容一致：仍是已入库
-    expect(matchKbRawStatus([{ ...file, mtimeMs: 9000 }], [entryWith('abc')], { [`${KB_RAW_DIR}/mu-ui/a.md`]: 'abc' })[0].status)
+    expect(matchKbRawStatus([
+      { ...file, mtimeMs: 9000 },
+    ], [
+      entryWith('abc'),
+    ], { [`${KB_RAW_DIR}/mu-ui/a.md`]: 'abc' })[0].status)
       .toBe('synced')
   })
 
   it('有关联时以本地为准：本地内容变了 = 有更新（raw 副本还旧着也算）；本地缺失回落 raw', () => {
     const file = entry(`${KB_RAW_DIR}/b/b.md`, 5000)
-    const entries = [meta({ rel: `${KB_DATA_DIR}/b.md`, source: `${KB_RAW_DIR}/b/b.md`, sourceHash: 'abc', mtimeMs: 1000 })]
-    const local = (hash: string): KbLocalFile => ({ name: 'b', rel: 'b.md', mtimeMs: 9000, hash, abs: 'F:/src/b.md' })
+    const entries = [
+      meta({
+        rel: `${KB_DATA_DIR}/b.md`,
+        source: `${KB_RAW_DIR}/b/b.md`,
+        sourceHash: 'abc',
+        mtimeMs: 1000,
+      }),
+    ]
+    const local = (hash: string): KbLocalFile => ({
+      name: 'b',
+      rel: 'b.md',
+      mtimeMs: 9000,
+      hash,
+      abs: 'F:/src/b.md',
+    })
 
     // 本地改了（≠ source_hash）：有更新 —— 即使仓库副本还等于已洗内容
-    expect(matchKbRawStatus([file], entries, { [`${KB_RAW_DIR}/b/b.md`]: 'abc' }, [local('def')])[0].status).toBe('stale')
+    expect(matchKbRawStatus([file], entries, { [`${KB_RAW_DIR}/b/b.md`]: 'abc' }, [
+      local('def'),
+    ])[0].status).toBe('stale')
     // 本地 == source_hash：已入库
-    expect(matchKbRawStatus([file], entries, {}, [local('abc')])[0].status).toBe('synced')
+    expect(matchKbRawStatus([file], entries, {}, [
+      local('abc'),
+    ])[0].status).toBe('synced')
     // 本地没有这份：回落仓库副本的哈希
     expect(matchKbRawStatus([file], entries, { [`${KB_RAW_DIR}/b/b.md`]: 'abc' }, [])[0].status).toBe('synced')
     // 本地指纹这轮没算出来（空串）：同样回落
-    expect(matchKbRawStatus([file], entries, { [`${KB_RAW_DIR}/b/b.md`]: 'abc' }, [local('')])[0].status).toBe('synced')
+    expect(matchKbRawStatus([file], entries, { [`${KB_RAW_DIR}/b/b.md`]: 'abc' }, [
+      local(''),
+    ])[0].status).toBe('synced')
     // 没条目指向：照旧未入库（本地为准不改变这条）
-    expect(matchKbRawStatus([file], [], {}, [local('abc')])[0].status).toBe('pending')
+    expect(matchKbRawStatus([file], [], {}, [
+      local('abc'),
+    ])[0].status).toBe('pending')
   })
 
   it('只对有条目指向的文件算指纹；未入库的不参与', () => {
@@ -443,7 +596,9 @@ describe('内容指纹', () => {
       entry(`${KB_RAW_DIR}/mu-ui/a.md`),
       entry(`${KB_RAW_DIR}/mu-ui/新.md`),
     ]
-    const entries = [meta({ source: `${KB_RAW_DIR}/mu-ui/a.md` })]
+    const entries = [
+      meta({ source: `${KB_RAW_DIR}/mu-ui/a.md` }),
+    ]
     expect(kbRawReferencedRels(files, entries)).toEqual([`${KB_RAW_DIR}/mu-ui/a.md`])
   })
 })
@@ -466,10 +621,23 @@ describe('kbRawViewKind / kbRawStatusText', () => {
     expect(kbRawViewKind('button.md')).toBe('markdown')
     expect(kbRawViewKind('notes.markdown')).toBe('markdown')
     expect(kbRawViewKind('随手记.TXT')).toBe('text')
-    for (const name of ['data.json', '结果.csv', 'config.yml', 'a.toml', 'b.log', 'c.xml']) {
+    for (const name of [
+      'data.json',
+      '结果.csv',
+      'config.yml',
+      'a.toml',
+      'b.log',
+      'c.xml',
+    ]) {
       expect(kbRawViewKind(name)).toBe('text')
     }
-    for (const name of ['资料.pdf', '说明.docx', '截图.png', 'archive.zip', '.gitignore']) {
+    for (const name of [
+      '资料.pdf',
+      '说明.docx',
+      '截图.png',
+      'archive.zip',
+      '.gitignore',
+    ]) {
       expect(kbRawViewKind(name)).toBe('external')
     }
   })

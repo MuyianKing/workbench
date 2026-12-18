@@ -74,8 +74,19 @@ const items = computed<FloatingMenuItem[]>(() => [
         },
       ]),
   props.pickedCount > 0
-    ? { name: 'multi-delete' as const, label: `删除所选 ${props.pickedCount} 封`, icon: Delete, danger: true, sep: true }
-    : { name: 'multi-pick' as const, label: '多选删除', icon: Finished, sep: true },
+    ? {
+        name: 'multi-delete' as const,
+        label: `删除所选 ${props.pickedCount} 封`,
+        icon: Delete,
+        danger: true,
+        sep: true,
+      }
+    : {
+        name: 'multi-pick' as const,
+        label: '多选删除',
+        icon: Finished,
+        sep: true,
+      },
   {
     name: 'delete' as const,
     label: '删除邮件',

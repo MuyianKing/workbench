@@ -30,7 +30,9 @@ function usageLine(
 function run(lines: string | string[]): { days: TokenDays, projects: TokenProjectDays } {
   const days: TokenDays = {}
   const projects: TokenProjectDays = {}
-  collectWorkBuddySessionText(Array.isArray(lines) ? lines.join('\n') : lines, days, projects)
+  collectWorkBuddySessionText(Array.isArray(lines)
+    ? lines.join('\n')
+    : lines, days, projects)
   return { days, projects }
 }
 
@@ -39,8 +41,12 @@ const FULL_USAGE = {
   inputTokens: 36775,
   outputTokens: 280,
   totalTokens: 37055,
-  inputTokensDetails: [{ cached_tokens: 3520 }],
-  outputTokensDetails: [{ reasoning_tokens: 243 }],
+  inputTokensDetails: [
+    { cached_tokens: 3520 },
+  ],
+  outputTokensDetails: [
+    { reasoning_tokens: 243 },
+  ],
 }
 
 describe('workBuddy 会话用量解析', () => {
@@ -66,7 +72,10 @@ describe('workBuddy 会话用量解析', () => {
   it('事件缺 cwd 时不落项目层,计数只进模型口径', () => {
     const { days, projects } = run(JSON.stringify({
       timestamp: at(),
-      providerData: { model: 'hy3', usage: { inputTokens: 10, outputTokens: 1 } },
+      providerData: {
+        model: 'hy3',
+        usage: { inputTokens: 10, outputTokens: 1 },
+      },
     }))
 
     expect(days['2026-09-10'].hy3.inputTokens).toBe(10)
@@ -88,8 +97,12 @@ describe('workBuddy 会话用量解析', () => {
 
   it('跨天的会话按各自的时间戳分桶', () => {
     const { days } = run([
-      usageLine({ inputTokens: 100, outputTokens: 10 }, { timestamp: at(10, 23, 59) }),
-      usageLine({ inputTokens: 200, outputTokens: 20 }, { timestamp: at(11, 0, 1) }),
+      usageLine({ inputTokens: 100, outputTokens: 10 }, {
+        timestamp: at(10, 23, 59),
+      }),
+      usageLine({ inputTokens: 200, outputTokens: 20 }, {
+        timestamp: at(11, 0, 1),
+      }),
     ])
 
     expect(days['2026-09-10'].hy3.inputTokens).toBe(100)
@@ -101,7 +114,10 @@ describe('workBuddy 会话用量解析', () => {
     const blank = JSON.stringify({
       timestamp: at(),
       cwd: 'E:\\muyian\\Workbench',
-      providerData: { model: '   ', usage: { inputTokens: 70, outputTokens: 7 } },
+      providerData: {
+        model: '   ',
+        usage: { inputTokens: 70, outputTokens: 7 },
+      },
     })
 
     const { days } = run([declared, blank])
@@ -119,8 +135,14 @@ describe('workBuddy 会话用量解析', () => {
       requests: 2,
       inputTokens: 900,
       outputTokens: 60,
-      inputTokensDetails: [{ cached_tokens: 300 }, { cached_tokens: 200 }],
-      outputTokensDetails: [{ reasoning_tokens: 15 }, { reasoning_tokens: 5 }],
+      inputTokensDetails: [
+        { cached_tokens: 300 },
+        { cached_tokens: 200 },
+      ],
+      outputTokensDetails: [
+        { reasoning_tokens: 15 },
+        { reasoning_tokens: 5 },
+      ],
     }))
 
     const counters = days['2026-09-10'].hy3
@@ -142,14 +164,30 @@ describe('workBuddy 会话用量解析', () => {
   it('坏行直接跳过：坏 JSON、缺时间戳、缺 usage、非法的 details', () => {
     const { days } = run([
       'garbage line not json',
-      JSON.stringify({ providerData: { model: 'hy3', usage: { inputTokens: 100 } } }),
-      JSON.stringify({ timestamp: at(), providerData: { model: 'hy3' } }),
-      JSON.stringify({ timestamp: 'oops', providerData: { model: 'hy3', usage: { inputTokens: 100 } } }),
+      JSON.stringify({
+        providerData: {
+          model: 'hy3',
+          usage: { inputTokens: 100 },
+        },
+      }),
+      JSON.stringify({
+        timestamp: at(),
+        providerData: { model: 'hy3' },
+      }),
+      JSON.stringify({
+        timestamp: 'oops',
+        providerData: {
+          model: 'hy3',
+          usage: { inputTokens: 100 },
+        },
+      }),
       usageLine({
         inputTokens: 50,
         outputTokens: 5,
         inputTokensDetails: 'nope',
-        outputTokensDetails: [{ reasoning_tokens: 'oops' }],
+        outputTokensDetails: [
+          { reasoning_tokens: 'oops' },
+        ],
       }),
     ])
 

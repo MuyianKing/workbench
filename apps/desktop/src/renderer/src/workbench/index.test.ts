@@ -30,7 +30,9 @@ beforeAll(() => {
         switch (command) {
           // 设置里已经填了仓库地址：此时该不该同步，只看有没有登录
           case 'data_load':
-            return Promise.resolve({ settings: { tokenSyncRepo: REPO } })
+            return Promise.resolve({
+              settings: { tokenSyncRepo: REPO },
+            })
           case 'theme_load':
             return Promise.resolve(null)
           case 'token_device':

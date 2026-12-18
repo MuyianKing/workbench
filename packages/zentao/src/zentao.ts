@@ -70,7 +70,10 @@ export function diffZentaoBugs(previous: readonly number[] | null, bugs: readonl
     if (previous !== null && !previousIds.has(bug.id))
       added.push(bug)
   }
-  return { ids: [...currentIds], added }
+  return {
+    ids: [...currentIds],
+    added,
+  }
 }
 
 /** 未读 Bug 编号的上限：角标只显示数，个人待办攒不到这个数，只防手改数据文件塞进一大坨 */
@@ -128,7 +131,9 @@ function integerOf(value: unknown, field: string, min: number): number {
 
 /** ID 只额外接受十进制数字字符串，不做对象 / 布尔 / 科学计数法的隐式转换。 */
 function idOf(value: unknown): number {
-  const id = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value
+  const id = typeof value === 'string' && /^\d+$/.test(value)
+    ? Number(value)
+    : value
   return integerOf(id, 'ID', 1)
 }
 
@@ -140,8 +145,12 @@ function textOf(value: unknown, field: string): string {
 
 /** PHP 的 NULL / 空字符串与未设置值按 null；异常的可选数字也不让列表失败。 */
 function nullableNumber(value: unknown): number | null {
-  const number = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value
-  return typeof number === 'number' && Number.isSafeInteger(number) && number >= 0 ? number : null
+  const number = typeof value === 'string' && /^\d+$/.test(value)
+    ? Number(value)
+    : value
+  return typeof number === 'number' && Number.isSafeInteger(number) && number >= 0
+    ? number
+    : null
 }
 
 /**
@@ -177,7 +186,7 @@ async function readAllPages(
     }
     const rows: unknown = raw[field]
     if (!Array.isArray(rows))
-      throw new Error(`禅道 ${field} 必须为数组`)
+      throw new TypeError(`禅道 ${field} 必须为数组`)
     const expected = Math.min(limit, total - (page - 1) * limit)
     if (rows.length !== expected)
       throw new Error('禅道分页长度与 total / limit 不一致（短页或多余数据）')
@@ -208,7 +217,9 @@ export async function fetchZentaoBugs(
       const product = recordOf(row)
       const id = idOf(product.id)
       const raw = product.name
-      const name = typeof raw === 'string' && raw.trim() ? raw : null
+      const name = typeof raw === 'string' && raw.trim()
+        ? raw
+        : null
       if (!products.has(id))
         products.set(id, name)
     }
@@ -250,7 +261,9 @@ export async function fetchZentaoBugs(
           status,
           severity: nullableNumber(bug.severity),
           pri: nullableNumber(bug.pri),
-          openedDate: typeof bug.openedDate === 'string' ? bug.openedDate : '',
+          openedDate: typeof bug.openedDate === 'string'
+            ? bug.openedDate
+            : '',
           assignedTo: userText(bug.assignedTo),
           openedBy: userText(bug.openedBy),
         })
@@ -258,7 +271,9 @@ export async function fetchZentaoBugs(
     }
   }
   return {
-    bugs: [...bugs.values()].sort((a, b) => b.id - a.id),
+    bugs: [
+      ...bugs.values(),
+    ].sort((a, b) => b.id - a.id),
     productCount: products.size,
     checkedAt: new Date().toISOString(),
   }

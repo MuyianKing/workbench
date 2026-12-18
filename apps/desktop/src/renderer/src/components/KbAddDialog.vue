@@ -96,7 +96,10 @@ function startConfirm(): void {
 function submit(): void {
   if (!canSubmit.value)
     return
-  emit('submit', { name: form.name.trim(), dir: form.dir.trim() })
+  emit('submit', {
+    name: form.name.trim(),
+    dir: form.dir.trim(),
+  })
 }
 </script>
 

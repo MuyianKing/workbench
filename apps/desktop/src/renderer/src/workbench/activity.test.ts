@@ -25,7 +25,9 @@ const ACCOUNT: AccountProfile = {
 const REMOTE_SHARD = {
   version: 1,
   device: 'dev-remote',
-  activity: { [REMOTE_DAY]: { run: 5, note: 1 } },
+  activity: {
+    [REMOTE_DAY]: { run: 5, note: 1 },
+  },
 }
 
 /** 推上去的分片 */
@@ -39,7 +41,9 @@ beforeAll(() => {
       invoke: (command: string, args?: Record<string, unknown>): Promise<unknown> => {
         switch (command) {
           case 'data_load':
-            return Promise.resolve({ settings: { tokenSyncRepo: REPO } })
+            return Promise.resolve({
+              settings: { tokenSyncRepo: REPO },
+            })
           case 'theme_load':
             return Promise.resolve(null)
           case 'token_device':

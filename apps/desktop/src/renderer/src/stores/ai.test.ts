@@ -34,16 +34,18 @@ function fakeProvider(overrides: Partial<AiProvider> = {}): AiProvider {
     apiFormat: 'openai',
     preset: '',
     enabled: true,
-    models: [{
-      id: 'm',
-      enabled: true,
-      name: '测试模型',
-      contextWindow: 0,
-      maxTokens: 0,
-      reasoning: false,
-      levels: ['off'],
-      imageInput: false,
-    }],
+    models: [
+      {
+        id: 'm',
+        enabled: true,
+        name: '测试模型',
+        contextWindow: 0,
+        maxTokens: 0,
+        reasoning: false,
+        levels: ['off'],
+        imageInput: false,
+      },
+    ],
     ...overrides,
   }
 }
@@ -51,7 +53,10 @@ function fakeProvider(overrides: Partial<AiProvider> = {}): AiProvider {
 beforeEach(() => {
   settingsData = structuredClone(DEFAULT_SETTINGS)
   updateSettingsSpy = vi.fn(async (patch: Partial<AppSettings>) => {
-    settingsData = { ...settingsData, ...patch }
+    settingsData = {
+      ...settingsData,
+      ...patch,
+    }
     return { ok: true, data: settingsData }
   })
 
@@ -74,8 +79,13 @@ beforeEach(() => {
   ;(globalThis as { document?: unknown }).document = {
     documentElement: {
       dataset: {},
-      classList: { toggle: () => {} },
-      style: { setProperty: () => {}, removeProperty: () => {} },
+      classList: {
+        toggle: () => {},
+      },
+      style: {
+        setProperty: () => {},
+        removeProperty: () => {},
+      },
     },
   }
 
@@ -91,7 +101,9 @@ describe('环境缺哪一样：级联顺序固定为 Node → Pi → 模型 → 
   it('按这个顺序报第一个缺的，四样齐了就是 null', () => {
     const store = useAiStore()
     const settingsStore = useSettingsStore()
-    settingsStore.settings.aiProviders = [fakeProvider()]
+    settingsStore.settings.aiProviders = [
+      fakeProvider(),
+    ]
     settingsStore.settings.aiDefaultProvider = 'p'
     settingsStore.settings.aiDefaultModel = 'm'
     store.nodeVersion = '22.19.0'
@@ -128,13 +140,17 @@ describe('流式 / 思考两段收尾', () => {
     run.streamBuffer = '已经吐出来的半句'
     run.streamText = '已经吐出来的半句'
     state.endStream(run, true)
-    expect(run.lines).toEqual([{ kind: 'text', text: '已经吐出来的半句' }])
+    expect(run.lines).toEqual([
+      { kind: 'text', text: '已经吐出来的半句' },
+    ])
     expect(run.streamText).toBe('')
     expect(run.streamBuffer).toBe('')
 
     run.streamBuffer = '不要了'
     state.endStream(run, false)
-    expect(run.lines).toEqual([{ kind: 'text', text: '已经吐出来的半句' }])
+    expect(run.lines).toEqual([
+      { kind: 'text', text: '已经吐出来的半句' },
+    ])
   })
 
   it('endThink 以 thinking_end 给的整块为准，并清掉 thinking 标记', () => {
@@ -145,7 +161,9 @@ describe('流式 / 思考两段收尾', () => {
     run.thinkBuffer = '过程版'
 
     state.endThink(run, '权威版', true)
-    expect(run.lines).toEqual([{ kind: 'thinking', text: '权威版' }])
+    expect(run.lines).toEqual([
+      { kind: 'thinking', text: '权威版' },
+    ])
     expect(run.thinking).toBe(false)
     expect(run.thinkText).toBe('')
   })
@@ -193,7 +211,9 @@ describe('保存服务：四道校验不过时一个字节都不落盘', () => {
     expect(await store.saveProvider({ ...base, apiFormat: '' })).toBe(false)
     expect(await store.saveProvider({
       ...base,
-      models: [{ ...base.models[0], enabled: false }],
+      models: [
+        { ...base.models[0], enabled: false },
+      ],
     })).toBe(false)
 
     expect(updateSettingsSpy).not.toHaveBeenCalled()
@@ -213,7 +233,9 @@ describe('起始屏上的选择写进设置默认', () => {
   it('挑一个不在清单里的模型：返回 false，不写设置', async () => {
     const store = useAiStore()
     const settingsStore = useSettingsStore()
-    settingsStore.settings.aiProviders = [fakeProvider()]
+    settingsStore.settings.aiProviders = [
+      fakeProvider(),
+    ]
 
     expect(await store.setChoice('不存在/模型')).toBe(false)
     expect(updateSettingsSpy).not.toHaveBeenCalled()

@@ -66,7 +66,9 @@ export async function installGlobalTool(tool: InstallableGlobalTool): Promise<Re
   catch (error) {
     // 超时或被中断：把还挂着的安装进程按树收掉，别留在后台
     void abortDetached(sessionId)
-    return fail(error instanceof Error ? error.message : '安装失败')
+    return fail(error instanceof Error
+      ? error.message
+      : '安装失败')
   }
 
   return ok(lastOutput)
@@ -89,7 +91,9 @@ export async function installPackageManager(
   }
   catch (error) {
     // 装完了却探测不了：如实说「探测失败」，别当成「还是没装上」
-    return fail(error instanceof Error ? error.message : '安装后探测失败')
+    return fail(error instanceof Error
+      ? error.message
+      : '安装后探测失败')
   }
   if (status[pm])
     return ok(status)

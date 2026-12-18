@@ -96,7 +96,9 @@ export const useCatalogStore = defineStore('catalog', () => {
       // 界面用首字母兜底，不值得为它弹一个提示。空串表示「问过了，别再问」
       quickIcons.value = {
         ...quickIcons.value,
-        [target]: result.ok && result.data ? result.data : '',
+        [target]: result.ok && result.data
+          ? result.data
+          : '',
       }
     }
     finally {
@@ -155,7 +157,9 @@ export const useCatalogStore = defineStore('catalog', () => {
     }
 
     quickApps.value = quickApps.value.filter(item => item.id !== id)
-    notifySuccess(entry ? `已移除 ${entry.name}` : '已移除')
+    notifySuccess(entry
+      ? `已移除 ${entry.name}`
+      : '已移除')
   }
 
   /** 拖动排序：先本地生效再落盘，失败整份回滚（与分组排序同一套） */
@@ -281,7 +285,9 @@ export const useCatalogStore = defineStore('catalog', () => {
     commands.value = commands.value.filter(item => item.id !== id)
     terminal.forgetRuntime(id)
     terminal.dropTerminalsOf(id)
-    notifySuccess(entry ? `已删除 ${entry.name}` : '已删除')
+    notifySuccess(entry
+      ? `已删除 ${entry.name}`
+      : '已删除')
   }
 
   /** 一条命令在「检测 / 停止」眼里的样子（与项目的差别只有这四句文案） */
@@ -326,7 +332,10 @@ export const useCatalogStore = defineStore('catalog', () => {
     if (!entry)
       return false
 
-    const result = await terminal.detectTarget({ ...targetOf(entry), port: entry.port }, options)
+    const result = await terminal.detectTarget({
+      ...targetOf(entry),
+      port: entry.port,
+    }, options)
     return result.running
   }
 

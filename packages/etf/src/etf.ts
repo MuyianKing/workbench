@@ -25,29 +25,144 @@ export interface EtfTarget {
  * 换名单只改这里；解析与收敛都按 `etfTargetOf` 过滤，不在此列的代码进不了缓存。
  */
 export const ETF_TARGETS: readonly EtfTarget[] = [
-  { code: '510300', name: '沪深300ETF 华泰柏瑞', market: 'sh', category: '沪深300' },
-  { code: '510310', name: '沪深300ETF 易方达', market: 'sh', category: '沪深300' },
-  { code: '510330', name: '沪深300ETF 华夏', market: 'sh', category: '沪深300' },
-  { code: '159919', name: '沪深300ETF 嘉实', market: 'sz', category: '沪深300' },
-  { code: '510050', name: '上证50ETF 华夏', market: 'sh', category: '上证50' },
-  { code: '510100', name: '上证50ETF 易方达', market: 'sh', category: '上证50' },
-  { code: '510500', name: '中证500ETF 南方', market: 'sh', category: '中证500' },
-  { code: '512500', name: '中证500ETF 华夏', market: 'sh', category: '中证500' },
-  { code: '159922', name: '中证500ETF 嘉实', market: 'sz', category: '中证500' },
-  { code: '512100', name: '中证1000ETF 南方', market: 'sh', category: '中证1000' },
-  { code: '159845', name: '中证1000ETF 华夏', market: 'sz', category: '中证1000' },
-  { code: '560010', name: '中证1000ETF 广发', market: 'sh', category: '中证1000' },
-  { code: '159629', name: '中证1000ETF 富国', market: 'sz', category: '中证1000' },
-  { code: '159915', name: '创业板ETF 易方达', market: 'sz', category: '创业板' },
-  { code: '159952', name: '创业板ETF 广发', market: 'sz', category: '创业板' },
-  { code: '159977', name: '创业板ETF 天弘', market: 'sz', category: '创业板' },
-  { code: '588080', name: '科创板50ETF 易方达', market: 'sh', category: '科创板50' },
-  { code: '588050', name: '科创板50ETF 工银', market: 'sh', category: '科创板50' },
-  { code: '510180', name: '上证180ETF 华安', market: 'sh', category: '上证180' },
-  { code: '510230', name: '上证180金融ETF 国泰', market: 'sh', category: '上证180金融' },
-  { code: '159901', name: '深证100ETF 易方达', market: 'sz', category: '深证100' },
-  { code: '515800', name: '中证800ETF 汇添富', market: 'sh', category: '中证800' },
-  { code: '560050', name: 'MSCI中国A50ETF 汇添富', market: 'sh', category: 'MSCI中国A50' },
+  {
+    code: '510300',
+    name: '沪深300ETF 华泰柏瑞',
+    market: 'sh',
+    category: '沪深300',
+  },
+  {
+    code: '510310',
+    name: '沪深300ETF 易方达',
+    market: 'sh',
+    category: '沪深300',
+  },
+  {
+    code: '510330',
+    name: '沪深300ETF 华夏',
+    market: 'sh',
+    category: '沪深300',
+  },
+  {
+    code: '159919',
+    name: '沪深300ETF 嘉实',
+    market: 'sz',
+    category: '沪深300',
+  },
+  {
+    code: '510050',
+    name: '上证50ETF 华夏',
+    market: 'sh',
+    category: '上证50',
+  },
+  {
+    code: '510100',
+    name: '上证50ETF 易方达',
+    market: 'sh',
+    category: '上证50',
+  },
+  {
+    code: '510500',
+    name: '中证500ETF 南方',
+    market: 'sh',
+    category: '中证500',
+  },
+  {
+    code: '512500',
+    name: '中证500ETF 华夏',
+    market: 'sh',
+    category: '中证500',
+  },
+  {
+    code: '159922',
+    name: '中证500ETF 嘉实',
+    market: 'sz',
+    category: '中证500',
+  },
+  {
+    code: '512100',
+    name: '中证1000ETF 南方',
+    market: 'sh',
+    category: '中证1000',
+  },
+  {
+    code: '159845',
+    name: '中证1000ETF 华夏',
+    market: 'sz',
+    category: '中证1000',
+  },
+  {
+    code: '560010',
+    name: '中证1000ETF 广发',
+    market: 'sh',
+    category: '中证1000',
+  },
+  {
+    code: '159629',
+    name: '中证1000ETF 富国',
+    market: 'sz',
+    category: '中证1000',
+  },
+  {
+    code: '159915',
+    name: '创业板ETF 易方达',
+    market: 'sz',
+    category: '创业板',
+  },
+  {
+    code: '159952',
+    name: '创业板ETF 广发',
+    market: 'sz',
+    category: '创业板',
+  },
+  {
+    code: '159977',
+    name: '创业板ETF 天弘',
+    market: 'sz',
+    category: '创业板',
+  },
+  {
+    code: '588080',
+    name: '科创板50ETF 易方达',
+    market: 'sh',
+    category: '科创板50',
+  },
+  {
+    code: '588050',
+    name: '科创板50ETF 工银',
+    market: 'sh',
+    category: '科创板50',
+  },
+  {
+    code: '510180',
+    name: '上证180ETF 华安',
+    market: 'sh',
+    category: '上证180',
+  },
+  {
+    code: '510230',
+    name: '上证180金融ETF 国泰',
+    market: 'sh',
+    category: '上证180金融',
+  },
+  {
+    code: '159901',
+    name: '深证100ETF 易方达',
+    market: 'sz',
+    category: '深证100',
+  },
+  {
+    code: '515800',
+    name: '中证800ETF 汇添富',
+    market: 'sh',
+    category: '中证800',
+  },
+  {
+    code: '560050',
+    name: 'MSCI中国A50ETF 汇添富',
+    market: 'sh',
+    category: 'MSCI中国A50',
+  },
 ]
 
 const TARGET_BY_CODE: ReadonlyMap<string, EtfTarget> = new Map(ETF_TARGETS.map(item => [item.code, item]))
@@ -74,7 +189,12 @@ export interface EtfCache {
 }
 
 export function emptyEtfCache(): EtfCache {
-  return { version: 1, shares: {}, nav: {}, sseDone: '' }
+  return {
+    version: 1,
+    shares: {},
+    nav: {},
+    sseDone: '',
+  }
 }
 
 /** 日期键的硬校验：8 位数字且落在合理年份（回填窗口之外的一律不认） */
@@ -255,7 +375,9 @@ function szseFieldOf(key: string): 'code' | 'share' | 'date' | null {
  * 要乘回 10000 才是份；带「份」字样的旧键本来就已经是份。
  */
 function szseShareScale(key: string): number {
-  return key === 'current_size' || key.includes('万份') ? 1e4 : 1
+  return key === 'current_size' || key.includes('万份')
+    ? 1e4
+    : 1
 }
 
 /** 页数：可能挂在 Sheet 顶层（旧样本），也可能在 `metadata` 里（现在的回包是后者） */
@@ -328,7 +450,11 @@ export function parseSzseShares(body: string): SzseParseResult | null {
     days[date] = day
   }
 
-  return { days, pages: szsePageCount(sheet ?? {}), rows: rows.length }
+  return {
+    days,
+    pages: szsePageCount(sheet ?? {}),
+    rows: rows.length,
+  }
 }
 
 /**
@@ -379,7 +505,9 @@ function utc8DateKey(ms: number): string {
   const month = String(shifted.getUTCMonth() + 1).padStart(2, '0')
   const day = String(shifted.getUTCDate()).padStart(2, '0')
   const key = `${shifted.getUTCFullYear()}${month}${day}`
-  return isDateKey(key) ? key : ''
+  return isDateKey(key)
+    ? key
+    : ''
 }
 
 function keyToDate(key: string): Date {
@@ -403,7 +531,9 @@ export function backfillFrom(now: Date): string {
  */
 export function planSseDates(cache: EtfCache, now: Date): string[] {
   const today = dateKey(now)
-  let cursor = isDateKey(cache.sseDone) ? nextDayKey(cache.sseDone) : backfillFrom(now)
+  let cursor = isDateKey(cache.sseDone)
+    ? nextDayKey(cache.sseDone)
+    : backfillFrom(now)
   const dates: string[] = []
   while (cursor <= today) {
     const weekday = keyToDate(cursor).getDay()
@@ -433,7 +563,9 @@ export function planSzseRanges(from: string, to: string): { start: string, end: 
   while (start <= to) {
     const endDate = keyToDate(start)
     endDate.setDate(endDate.getDate() + 149)
-    const end = dateKey(endDate) > to ? to : dateKey(endDate)
+    const end = dateKey(endDate) > to
+      ? to
+      : dateKey(endDate)
     ranges.push({ start, end })
     start = nextDayKey(end)
   }
@@ -547,7 +679,9 @@ export function buildOverview(cache: EtfCache): EtfOverview {
       const date = days[i]
       while (navCursor + 1 < navDates.length && navDates[navCursor + 1] <= date)
         navCursor++
-      const nav = navCursor >= 0 ? navs[navDates[navCursor]] : undefined
+      const nav = navCursor >= 0
+        ? navs[navDates[navCursor]]
+        : undefined
       const share = cache.shares[date]?.[target.code]
       if (share !== undefined) {
         if (prevShare !== null && nav !== undefined) {
@@ -579,7 +713,9 @@ export function buildOverview(cache: EtfCache): EtfOverview {
     netsByCode[target.code] = nets
   }
 
-  const lastDay = days.length > 0 ? days[days.length - 1] : null
+  const lastDay = days.length > 0
+    ? days[days.length - 1]
+    : null
   const weekDates = days.slice(-5)
   const monthDates = days.slice(-21)
   const sumNets = (nets: Record<string, number>, dates: string[]): number =>
@@ -589,15 +725,21 @@ export function buildOverview(cache: EtfCache): EtfOverview {
     const nets = netsByCode[target.code]
     const share = lastDay ? cache.shares[lastDay]?.[target.code] : undefined
     const navDates = Object.keys(cache.nav[target.code] ?? {}).sort()
-    const lastNav = navDates.length > 0 ? cache.nav[target.code][navDates[navDates.length - 1]] : 0
+    const lastNav = navDates.length > 0
+      ? cache.nav[target.code][navDates[navDates.length - 1]]
+      : 0
     return {
       code: target.code,
       name: target.name,
       market: target.market,
       category: target.category,
-      lastShareYi: share !== undefined ? share / 1e8 : 0,
+      lastShareYi: share !== undefined
+        ? share / 1e8
+        : 0,
       lastNav,
-      todayYi: (lastDay ? nets[lastDay] ?? 0 : 0) / 1e8,
+      todayYi: (lastDay
+        ? nets[lastDay] ?? 0
+        : 0) / 1e8,
       weekYi: sumNets(nets, weekDates) / 1e8,
       monthYi: sumNets(nets, monthDates) / 1e8,
     }
@@ -625,14 +767,18 @@ export function buildOverview(cache: EtfCache): EtfOverview {
   }
 
   const windowTotal = (count: number): number => flows.slice(-count).reduce((sum, flow) => sum + flow.total, 0)
-  const year = lastDay ? lastDay.slice(0, 4) : ''
+  const year = lastDay
+    ? lastDay.slice(0, 4)
+    : ''
 
   return {
     dataAsOf: lastDay ?? '',
     days: flows,
     scaleSeries,
     etfs,
-    categories: [...categories.values()].sort((a, b) => b.monthYi - a.monthYi),
+    categories: [
+      ...categories.values(),
+    ].sort((a, b) => b.monthYi - a.monthYi),
     totals: {
       todayYi: windowTotal(1) / 1e8,
       weekYi: windowTotal(5) / 1e8,
@@ -640,7 +786,9 @@ export function buildOverview(cache: EtfCache): EtfOverview {
       halfYearYi: windowTotal(120) / 1e8,
       yearYi: windowTotal(242) / 1e8,
       ytdYi: flows.filter(flow => flow.date.startsWith(year)).reduce((sum, flow) => sum + flow.total, 0) / 1e8,
-      scaleYi: scaleSeries.length > 0 ? scaleSeries[scaleSeries.length - 1] / 1e8 : 0,
+      scaleYi: scaleSeries.length > 0
+        ? scaleSeries[scaleSeries.length - 1] / 1e8
+        : 0,
     },
   }
 }
@@ -652,18 +800,26 @@ export function formatYi(yuan: number, signed = false): string {
   const yi = yuan / 1e8
   if (!Number.isFinite(yi))
     return '—'
-  const text = Math.abs(yi) >= 100 ? yi.toFixed(0) : yi.toFixed(2)
+  const text = Math.abs(yi) >= 100
+    ? yi.toFixed(0)
+    : yi.toFixed(2)
   if (!signed)
     return text
-  return yi > 0 ? `+${text}` : text
+  return yi > 0
+    ? `+${text}`
+    : text
 }
 
 /** 已经折成亿元的数值 → 展示串（口径与 `formatYi` 一致：过百取整、带符号时正数补加号） */
 export function formatYiNumber(yi: number, signed = false): string {
   if (!Number.isFinite(yi))
     return '—'
-  const text = Math.abs(yi) >= 100 ? yi.toFixed(0) : yi.toFixed(2)
-  return signed && yi > 0 ? `+${text}` : text
+  const text = Math.abs(yi) >= 100
+    ? yi.toFixed(0)
+    : yi.toFixed(2)
+  return signed && yi > 0
+    ? `+${text}`
+    : text
 }
 
 /** `YYYYMMDD` 日期键 → `MM-DD`（`withYear` 时 `YYYY-MM-DD`） */

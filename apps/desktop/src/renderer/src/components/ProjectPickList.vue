@@ -22,7 +22,9 @@ function toggle(id: string): void {
 /** 标识色的取用口径在 packages/core/src/project-color.ts，这里只管画出来 */
 function colorVarOf(project: Project): string {
   const color = sanitizeProjectColor(project.color)
-  return color ? projectColorVar(color) : 'var(--border-strong)'
+  return color
+    ? projectColorVar(color)
+    : 'var(--border-strong)'
 }
 </script>
 

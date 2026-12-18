@@ -95,7 +95,9 @@ const selected = ref<string[]>([])
 const assets = computed(() => result.value?.assets ?? [])
 const unused = computed(() => unusedImages(assets.value))
 const visible = computed(() =>
-  onlyUnused.value === 'unused' ? unused.value : assets.value,
+  onlyUnused.value === 'unused'
+    ? unused.value
+    : assets.value,
 )
 const selectedAssets = computed(() =>
   assets.value.filter(asset => selected.value.includes(asset.path)),
@@ -103,7 +105,9 @@ const selectedAssets = computed(() =>
 const selectedBytes = computed(() => totalImageBytes(selectedAssets.value))
 const unusedBytes = computed(() => totalImageBytes(unused.value))
 const scannedText = computed(() =>
-  result.value ? formatRelative(result.value.at, Date.now()) : '',
+  result.value
+    ? formatRelative(result.value.at, Date.now())
+    : '',
 )
 
 /** 有 origin 才谈得上「迁移旧图到共享层」；本机笔记本来就没有共享层，不显示这个按钮 */
@@ -117,7 +121,12 @@ const migrationCandidates = computed(() => {
   const newDir = imageOriginScopeDir('images', props.origin)
   if (!newDir)
     return []
-  return planImageMigration({ images: scan.legacy, texts: scan.texts, oldDir: scan.oldDir, newDir })
+  return planImageMigration({
+    images: scan.legacy,
+    texts: scan.texts,
+    oldDir: scan.oldDir,
+    newDir,
+  })
 })
 
 /** 没配图片仓库时，空态里「设置 → 笔记图片」那一下直接开设置并带到那一栏 */
@@ -196,9 +205,15 @@ async function scan(): Promise<void> {
       return
     }
     // 旧层拉不下来不算整体失败：共享层的图照常能管，只是这一轮迁不了老图（提示一句即可）
-    const legacyFiles = legacy?.ok && legacy.data ? legacy.data.files : []
-    const legacyDir = legacy?.ok && legacy.data ? legacy.data.dir : ''
-    const legacyError = legacy && !legacy.ok ? (legacy.error ?? '') : ''
+    const legacyFiles = legacy?.ok && legacy.data
+      ? legacy.data.files
+      : []
+    const legacyDir = legacy?.ok && legacy.data
+      ? legacy.data.dir
+      : ''
+    const legacyError = legacy && !legacy.ok
+      ? (legacy.error ?? '')
+      : ''
     // 正文读不出来不算失败：那样一张图都数不出来，界面上会显示成「全都未引用」——
     // 这正是最危险的错法，所以这里当作整体失败，宁可什么都不列
     if (!texts.ok || !texts.data) {
@@ -209,7 +224,10 @@ async function scan(): Promise<void> {
     // 并集去重（按仓库相对路径）：旧层与共享层不会重叠，但同一层被 repeated 扫到时只留一张
     const seen = new Set<string>()
     const merged: typeof current.data.files = []
-    for (const file of [...current.data.files, ...legacyFiles]) {
+    for (const file of [
+      ...current.data.files,
+      ...legacyFiles,
+    ]) {
       if (seen.has(file.path))
         continue
       seen.add(file.path)

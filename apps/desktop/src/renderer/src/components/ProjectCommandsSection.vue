@@ -18,8 +18,12 @@ const store = useProjectsStore()
 const terminal = useTerminalStore()
 
 const project = computed(() => store.drawerProject)
-const runtime = computed(() => (project.value ? terminal.runtimeOf(project.value.id) : null))
-const pathValid = computed(() => (project.value ? store.isPathValid(project.value.id) : true))
+const runtime = computed(() => (project.value
+  ? terminal.runtimeOf(project.value.id)
+  : null))
+const pathValid = computed(() => (project.value
+  ? store.isPathValid(project.value.id)
+  : true))
 const isBusy = computed(() => isBusyStatus(runtime.value?.status ?? 'idle'))
 const isRunning = computed(() => runtime.value?.status === 'running')
 
@@ -36,7 +40,9 @@ watch(
     }
     const result = await window.workbench.scanProject(current.path)
     const scan = result.ok ? result.data : undefined
-    allScripts.value = scan?.ok ? scan.allScripts : []
+    allScripts.value = scan?.ok
+      ? scan.allScripts
+      : []
     // 顺手升级存量项目：补类型 / 框架，Java 项目如果还没配任何命令，挂上识别到的启动 / 打包
     if (scan && project.value?.id === id)
       store.applyScan(id, scan)
@@ -50,7 +56,10 @@ interface CommandOption { value: string, label: string }
 const customs = computed(() => project.value?.scripts.custom ?? [])
 
 function customOptions(): CommandOption[] {
-  return customs.value.map((entry, index) => ({ value: customRef(index), label: `自定义：${entry.name}` }))
+  return customs.value.map((entry, index) => ({
+    value: customRef(index),
+    label: `自定义：${entry.name}`,
+  }))
 }
 
 const serveOptions = computed<CommandOption[]>(() => {
@@ -84,7 +93,9 @@ const defaultBuildOptions = computed<CommandOption[]>(() =>
 const portInput = computed({
   get: () => {
     const value = project.value?.portOverride
-    return value ? String(value) : ''
+    return value
+      ? String(value)
+      : ''
   },
   set: (raw: string) => {
     const current = project.value
@@ -108,8 +119,11 @@ const portHint = computed(() => {
     return ''
   const live = runtime.value?.port
   const override = current.portOverride
-  if (live)
-    return override && override !== live ? `当前运行 :${live}（配置为 :${override}）` : `当前运行 :${live}`
+  if (live) {
+    return override && override !== live
+      ? `当前运行 :${live}（配置为 :${override}）`
+      : `当前运行 :${live}`
+  }
   if (override)
     return `将按 :${override} 打开浏览器 / 检测运行状态 / 启动前查占用`
   if (current.port)
@@ -138,7 +152,10 @@ function addCustom(): void {
   }
 
   // 整个数组替换：scripts 是嵌套对象，直接 push 也能被 watch 捕获，但显式赋值更直观
-  current.scripts.custom = [...customs.value, { name, command }]
+  current.scripts.custom = [
+    ...customs.value,
+    { name, command },
+  ]
   customDraft.value = { name: '', command: '' }
 }
 
@@ -172,7 +189,9 @@ async function browseServe(): Promise<void> {
 
   const path = scriptPathFor(picked, current.path)
   const { name, command } = scriptCommandFor(path)
-  const list = [...(current.scripts.custom ?? [])]
+  const list = [
+    ...(current.scripts.custom ?? []),
+  ]
 
   // 同一条命令已经在列表里就复用，避免重复点「浏览」堆出一串一样的条目
   let index = list.findIndex(item => item.command === command)

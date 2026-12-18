@@ -42,7 +42,9 @@ export interface TickMark {
  * 宁可让它看起来「没动静」，也不要为了好看虚报一格。
  */
 export function tickMarks(totalRatio: number | null, downShare: number): TickMark[] {
-  const ratio = totalRatio === null ? 0 : Math.min(1, Math.max(0, totalRatio))
+  const ratio = totalRatio === null
+    ? 0
+    : Math.min(1, Math.max(0, totalRatio))
   const lit = Math.round(TICK_COUNT * ratio)
   const share = Math.min(1, Math.max(0, downShare))
   const downTicks = Math.round(lit * share)
@@ -54,7 +56,11 @@ export function tickMarks(totalRatio: number | null, downShare: number): TickMar
     const deg = -90 + (360 / TICK_COUNT) * index
     const inner = polar(center, center, TICK_RADIUS, deg)
     const outer = polar(center, center, TICK_RADIUS + TICK_LENGTH, deg)
-    const state: TickMark['state'] = index >= lit ? 'off' : index < downTicks ? 'down' : 'up'
+    const state: TickMark['state'] = index >= lit
+      ? 'off'
+      : index < downTicks
+        ? 'down'
+        : 'up'
     marks.push({
       x1: round(inner.x),
       y1: round(inner.y),

@@ -46,9 +46,15 @@ function validatePort(_rule: unknown, value: string, callback: (error?: Error) =
 }
 
 const rules: FormRules = {
-  name: [{ required: true, message: '请填写名称', trigger: 'blur' }],
-  command: [{ required: true, message: '请填写要执行的命令', trigger: 'blur' }],
-  port: [{ validator: validatePort, trigger: 'blur' }],
+  name: [
+    { required: true, message: '请填写名称', trigger: 'blur' },
+  ],
+  command: [
+    { required: true, message: '请填写要执行的命令', trigger: 'blur' },
+  ],
+  port: [
+    { validator: validatePort, trigger: 'blur' },
+  ],
 }
 
 /** 打开弹窗时按当前模式填值：编辑就回填已有配置，新增就是一张白纸 */
@@ -56,7 +62,9 @@ function reset(): void {
   const entry = catalog.commandEditing
   form.name = entry?.name ?? ''
   form.command = entry?.command ?? ''
-  form.port = entry?.port ? String(entry.port) : ''
+  form.port = entry?.port
+    ? String(entry.port)
+    : ''
 }
 
 watch(
@@ -75,7 +83,9 @@ async function submit(): Promise<void> {
     name: form.name.trim(),
     command: form.command.trim(),
     // 留空表示「不检测」：显式送 null，主进程才知道要把它清掉
-    port: form.port.trim() ? parsePort(form.port) : null,
+    port: form.port.trim()
+      ? parsePort(form.port)
+      : null,
   }
 
   const current = editing.value

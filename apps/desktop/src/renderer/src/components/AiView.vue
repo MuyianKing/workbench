@@ -72,7 +72,10 @@ function addImages(incoming: AiImage[]): void {
     notifyWarning(`一条消息最多贴 ${AI_IMAGE_MAX} 张图`)
     return
   }
-  images.value = [...images.value, ...incoming.slice(0, room)]
+  images.value = [
+    ...images.value,
+    ...incoming.slice(0, room),
+  ]
   if (incoming.length > room) {
     notifyWarning(`一条消息最多贴 ${AI_IMAGE_MAX} 张图，多出来的没收`)
   }
@@ -117,7 +120,9 @@ async function refreshRepo(): Promise<void> {
     return
   }
   const state = await aiRepoState(dir)
-  repoBranch.value = state.ok && state.data?.isRepo ? (state.data.branch ?? '') : ''
+  repoBranch.value = state.ok && state.data?.isRepo
+    ? (state.data.branch ?? '')
+    : ''
 }
 
 // 位置那一栏说的那个目录换了（换会话、或在起始那一屏换目录）：看那个目录的分支
@@ -181,7 +186,9 @@ function openPreview(href: string): void {
     return
 
   const target = resolveAiPreview(href, session.dir)
-  const key = target.ok ? `${target.kind}:${target.path}` : href
+  const key = target.ok
+    ? `${target.kind}:${target.path}`
+    : href
 
   const existing = previews.value.find(state => state.key === key)
   if (existing) {
@@ -194,7 +201,9 @@ function openPreview(href: string): void {
   previews.value.push({
     key,
     href,
-    name: target.ok ? fileNameOf(target.path) : href,
+    name: target.ok
+      ? fileNameOf(target.path)
+      : href,
     kind: target.ok ? target.kind : 'text',
     loading: target.ok,
     error: target.ok ? '' : target.reason,
@@ -269,7 +278,9 @@ async function loadInto(state: AiPreviewState, target: AiPreviewTarget, dir: str
 
   // markdown / html：正文里的相对图片挨个授权再回填地址（与工作区背景图同一条 asset 边界）
   const srcs: Record<string, string> = {}
-  for (const src of target.kind === 'markdown' ? markdownImages(text) : htmlImageSrcs(text)) {
+  for (const src of target.kind === 'markdown'
+    ? markdownImages(text)
+    : htmlImageSrcs(text)) {
     const image = resolveAiPreview(src, dir)
     if (!image.ok || image.kind !== 'image')
       continue
@@ -314,7 +325,9 @@ function toggleTree(): void {
 
 /** 哪几个会话在跑：左栏在那些行上点一颗小圆点（几个会话可以同时在跑） */
 const runningIds = computed(() =>
-  [...ai.runs.entries()].filter(([, run]) => run.running).map(([id]) => id),
+  [
+    ...ai.runs.entries(),
+  ].filter(([, run]) => run.running).map(([id]) => id),
 )
 </script>
 

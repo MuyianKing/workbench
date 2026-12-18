@@ -29,9 +29,24 @@ const emit = defineEmits<{
 
 /** 三项固定不变：打开 / 定位 / 复制，中间隔一道线把「打开」与另两项分开 */
 const items: FloatingMenuItem[] = [
-  { name: 'open-default', label: '用默认程序打开', icon: TopRight as Component, sep: false },
-  { name: 'reveal', label: '在资源管理器中显示', icon: FolderOpened as Component, sep: true },
-  { name: 'copy-path', label: '复制路径', icon: CopyDocument as Component, sep: false },
+  {
+    name: 'open-default',
+    label: '用默认程序打开',
+    icon: TopRight as Component,
+    sep: false,
+  },
+  {
+    name: 'reveal',
+    label: '在资源管理器中显示',
+    icon: FolderOpened as Component,
+    sep: true,
+  },
+  {
+    name: 'copy-path',
+    label: '复制路径',
+    icon: CopyDocument as Component,
+    sep: false,
+  },
 ]
 </script>
 

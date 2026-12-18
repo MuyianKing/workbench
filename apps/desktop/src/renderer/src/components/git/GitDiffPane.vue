@@ -63,7 +63,9 @@ const newVersion = computed(() => {
       : { hash: store.compare.target, time: 0 }
   }
   const detail = store.detail
-  return detail ? { hash: detail.hash, time: detail.time } : null
+  return detail
+    ? { hash: detail.hash, time: detail.time }
+    : null
 })
 
 /** 提交说明的正文部分（去掉第一行标题）：标题已经单独显示了，正文块里不重复 */

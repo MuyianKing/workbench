@@ -81,15 +81,22 @@ const dialog = reactive({
 })
 
 const dialogTitle = computed(() => {
-  if (dialog.mode === 'rename')
-    return dialog.kind === 'folder' ? '重命名文件夹' : '重命名笔记'
-  return dialog.kind === 'folder' ? '新建文件夹' : '新建笔记'
+  if (dialog.mode === 'rename') {
+    return dialog.kind === 'folder'
+      ? '重命名文件夹'
+      : '重命名笔记'
+  }
+  return dialog.kind === 'folder'
+    ? '新建文件夹'
+    : '新建笔记'
 })
 
 const dialogDefaultName = computed(() => {
   if (dialog.mode === 'rename')
     return findNoteNode(store.nodes, dialog.targetRel)?.name ?? ''
-  return dialog.kind === 'folder' ? '新建文件夹' : '新建笔记'
+  return dialog.kind === 'folder'
+    ? '新建文件夹'
+    : '新建笔记'
 })
 
 /** 正在扫盘：右栏据此说一句「正在读取」，而不是显示成「这个文件夹里什么都没有」 */
@@ -113,7 +120,9 @@ const savedText = computed(() => {
   if (!store.active)
     return ''
   const at = store.savedAt || store.active.mtimeMs
-  return at ? `已保存 · ${formatTimestamp(at)}` : '已保存'
+  return at
+    ? `已保存 · ${formatTimestamp(at)}`
+    : '已保存'
 })
 
 /** 两栏的宽度：左栏是主题里存的那个值，分隔条按它定位 */
@@ -250,7 +259,9 @@ async function submitName(name: string): Promise<void> {
 
   const created = await store.create({ parentRel: dialog.parentRel, kind: dialog.kind, name })
   if (created) {
-    ElMessage.success(dialog.kind === 'folder' ? '已新建文件夹' : '已新建笔记')
+    ElMessage.success(dialog.kind === 'folder'
+      ? '已新建文件夹'
+      : '已新建笔记')
     scheduleAutoSync()
   }
 }
@@ -593,7 +604,9 @@ function syncDoneText(summary: NoteSyncSummary): string {
     parts.push(`提交 ${summary.files} 个文件`)
   if (summary.received)
     parts.push('拉回了远端的改动')
-  return parts.length ? `已同步（${parts.join('、')}）` : '已同步，两边都没有新改动'
+  return parts.length
+    ? `已同步（${parts.join('、')}）`
+    : '已同步，两边都没有新改动'
 }
 
 /**

@@ -30,7 +30,9 @@ const STRATEGIES = [
   { label: '覆盖本机', value: 'overwrite' },
 ]
 
-const title = computed(() => `TBuddy 账号${props.mode === 'export' ? '导出' : '导入'}`)
+const title = computed(() => `TBuddy 账号${props.mode === 'export'
+  ? '导出'
+  : '导入'}`)
 const payload = ref('')
 const busy = ref(false)
 const strategy = ref<'skip' | 'overwrite'>('skip')

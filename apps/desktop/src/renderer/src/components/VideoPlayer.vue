@@ -210,7 +210,9 @@ watch(
       return
     }
 
-    const time = Number.isFinite(video.currentTime) ? video.currentTime : 0
+    const time = Number.isFinite(video.currentTime)
+      ? video.currentTime
+      : 0
     const playing = !video.paused
     video.pause()
     clearUpNext()
@@ -316,7 +318,13 @@ function releaseScreenFocus(): void {
 // ---------- 快捷键 ----------
 
 /** 这五个键在「有视频可播、内嵌着」时归播放器管 */
-const HANDLED_KEYS = new Set(['Space', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'])
+const HANDLED_KEYS = new Set([
+  'Space',
+  'ArrowLeft',
+  'ArrowRight',
+  'ArrowUp',
+  'ArrowDown',
+])
 
 /** 焦点落在文本框里时一个键都不拦（Vditor 是 contenteditable，笔记里打字靠它挡住） */
 function typingOn(event: KeyboardEvent): boolean {
@@ -395,7 +403,11 @@ function bindKeys(bind: boolean): void {
 }
 
 watch(
-  [inline, floating, () => store.detached],
+  [
+    inline,
+    floating,
+    () => store.detached,
+  ],
   ([nextInline, nextFloating, nextDetached]) =>
     bindKeys(!nextDetached && (nextInline || nextFloating)),
   { immediate: true },

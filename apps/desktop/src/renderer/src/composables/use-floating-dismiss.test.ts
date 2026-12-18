@@ -31,7 +31,9 @@ function stubWindow(): {
 
   return {
     dispatch: (type, event = {}) => {
-      for (const handler of [...(listeners.get(type) ?? [])]) handler(event)
+      for (const handler of [
+        ...(listeners.get(type) ?? []),
+      ]) handler(event)
     },
     counts: () => Object.fromEntries([...listeners].map(([type, group]) => [type, group.size])),
   }
@@ -43,7 +45,9 @@ const OUTSIDE = { tag: 'outside' }
 
 /** 面板桩：只用到 `contains` */
 function panelContaining(element: unknown): HTMLElement {
-  return { contains: (target: unknown) => target === element } as unknown as HTMLElement
+  return {
+    contains: (target: unknown) => target === element,
+  } as unknown as HTMLElement
 }
 
 describe('attachFloatingDismiss', () => {
@@ -55,7 +59,10 @@ describe('attachFloatingDismiss', () => {
     const { dispatch } = stubWindow()
     const onDismiss = vi.fn()
 
-    attachFloatingDismiss({ panel: () => panelContaining(INSIDE), onDismiss })
+    attachFloatingDismiss({
+      panel: () => panelContaining(INSIDE),
+      onDismiss,
+    })
     dispatch('pointerdown', { button: 0, target: OUTSIDE })
 
     expect(onDismiss).toHaveBeenCalledTimes(1)
@@ -66,7 +73,10 @@ describe('attachFloatingDismiss', () => {
     const { dispatch } = stubWindow()
     const onDismiss = vi.fn()
 
-    attachFloatingDismiss({ panel: () => panelContaining(INSIDE), onDismiss })
+    attachFloatingDismiss({
+      panel: () => panelContaining(INSIDE),
+      onDismiss,
+    })
     dispatch('pointerdown', { button: 0, target: INSIDE })
 
     expect(onDismiss).not.toHaveBeenCalled()
@@ -80,7 +90,10 @@ describe('attachFloatingDismiss', () => {
     const { dispatch } = stubWindow()
     const onDismiss = vi.fn()
 
-    attachFloatingDismiss({ panel: () => panelContaining(INSIDE), onDismiss })
+    attachFloatingDismiss({
+      panel: () => panelContaining(INSIDE),
+      onDismiss,
+    })
     dispatch('pointerdown', { button: 2, target: OUTSIDE })
     expect(onDismiss).not.toHaveBeenCalled()
 
@@ -92,7 +105,10 @@ describe('attachFloatingDismiss', () => {
     const { dispatch } = stubWindow()
     const onDismiss = vi.fn()
 
-    attachFloatingDismiss({ panel: () => panelContaining(INSIDE), onDismiss })
+    attachFloatingDismiss({
+      panel: () => panelContaining(INSIDE),
+      onDismiss,
+    })
     dispatch('contextmenu', { target: INSIDE })
 
     expect(onDismiss).not.toHaveBeenCalled()
@@ -102,7 +118,10 @@ describe('attachFloatingDismiss', () => {
     const { dispatch } = stubWindow()
     const onDismiss = vi.fn()
 
-    attachFloatingDismiss({ panel: () => panelContaining(INSIDE), onDismiss })
+    attachFloatingDismiss({
+      panel: () => panelContaining(INSIDE),
+      onDismiss,
+    })
     dispatch('keydown', { key: 'a' })
     expect(onDismiss).not.toHaveBeenCalled()
 
@@ -114,7 +133,10 @@ describe('attachFloatingDismiss', () => {
     const { dispatch } = stubWindow()
     const onDismiss = vi.fn()
 
-    attachFloatingDismiss({ panel: () => null, onDismiss })
+    attachFloatingDismiss({
+      panel: () => null,
+      onDismiss,
+    })
     dispatch('wheel', {})
     dispatch('resize', {})
     dispatch('blur', {})
@@ -127,7 +149,10 @@ describe('attachFloatingDismiss', () => {
     const { dispatch } = stubWindow()
     const onDismiss = vi.fn()
 
-    attachFloatingDismiss({ panel: () => panelContaining(INSIDE), onDismiss })
+    attachFloatingDismiss({
+      panel: () => panelContaining(INSIDE),
+      onDismiss,
+    })
     dispatch('wheel', { target: INSIDE })
 
     expect(onDismiss).not.toHaveBeenCalled()
@@ -138,7 +163,10 @@ describe('attachFloatingDismiss', () => {
     const { dispatch } = stubWindow()
     const onDismiss = vi.fn()
 
-    attachFloatingDismiss({ panel: () => null, onDismiss })
+    attachFloatingDismiss({
+      panel: () => null,
+      onDismiss,
+    })
     dispatch('pointerdown', { button: 0, target: OUTSIDE })
 
     expect(onDismiss).toHaveBeenCalledTimes(1)
@@ -148,7 +176,10 @@ describe('attachFloatingDismiss', () => {
     const { dispatch, counts } = stubWindow()
     const onDismiss = vi.fn()
 
-    const stop = attachFloatingDismiss({ panel: () => null, onDismiss })
+    const stop = attachFloatingDismiss({
+      panel: () => null,
+      onDismiss,
+    })
     stop()
     dispatch('pointerdown', { button: 0, target: OUTSIDE })
 

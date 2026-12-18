@@ -18,7 +18,9 @@ export function sanitizeGitRepoRoot(raw: unknown): string {
   if (!trimmed)
     return ''
   const cut = trimmed.replace(/[\\/]+$/, '')
-  return /^[a-z]:$/i.test(cut) ? `${cut}\\` : cut
+  return /^[a-z]:$/i.test(cut)
+    ? `${cut}\\`
+    : cut
 }
 
 /** 收敛一份「打开过的仓库」清单：空的、重复的、超过上限的都丢掉 */
@@ -50,5 +52,8 @@ export function pushRepoHistory(history: unknown, root: unknown): string[] {
   const target = sanitizeGitRepoRoot(root)
   if (!target)
     return sanitizeRepoHistory(history)
-  return sanitizeRepoHistory([target, ...sanitizeRepoHistory(history)])
+  return sanitizeRepoHistory([
+    target,
+    ...sanitizeRepoHistory(history),
+  ])
 }

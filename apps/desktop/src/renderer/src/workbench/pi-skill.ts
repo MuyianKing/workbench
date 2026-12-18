@@ -20,7 +20,9 @@ export interface PiSkillInstallResult {
 
 /** 列一个技能根里的技能（原始记录：id + 文件数 + SKILL.md 原文） */
 export async function piSkillList(root: string): Promise<Result<unknown>> {
-  return guard(invoke<unknown>('pi_skill_list', { root: root.trim() }), '读取技能列表失败')
+  return guard(invoke<unknown>('pi_skill_list', {
+    root: root.trim(),
+  }), '读取技能列表失败')
 }
 
 /** 装一个本地 zip（同名先报错；确认过再带 `overwrite` 重调） */
@@ -39,7 +41,9 @@ export async function piSkillInstallZip(
     }),
     '装技能失败',
   )
-  return result.ok ? readInstall(result.data) : fail(result.error ?? '装技能失败')
+  return result.ok
+    ? readInstall(result.data)
+    : fail(result.error ?? '装技能失败')
 }
 
 /** 装一个本机文件夹（那个文件夹本身就是一个技能：根上要有 SKILL.md） */
@@ -58,7 +62,9 @@ export async function piSkillInstallDir(
     }),
     '装技能失败',
   )
-  return result.ok ? readInstall(result.data) : fail(result.error ?? '装技能失败')
+  return result.ok
+    ? readInstall(result.data)
+    : fail(result.error ?? '装技能失败')
 }
 
 /** 从用户粘的地址装（GET 一次、跟随跳转；出口的边界见 apps/desktop/src/renderer/src/types.ts 那一段） */
@@ -77,23 +83,37 @@ export async function piSkillInstallUrl(
     }),
     '装技能失败',
   )
-  return result.ok ? readInstall(result.data) : fail(result.error ?? '装技能失败')
+  return result.ok
+    ? readInstall(result.data)
+    : fail(result.error ?? '装技能失败')
 }
 
 /** 卸掉一个技能（删掉那个技能目录整棵） */
 export async function piSkillRemove(root: string, id: string): Promise<Result<null>> {
   const result = await guard(
-    invoke<null>('pi_skill_remove', { root: root.trim(), id: id.trim() }),
+    invoke<null>('pi_skill_remove', {
+      root: root.trim(),
+      id: id.trim(),
+    }),
     '卸掉技能失败',
   )
-  return result.ok ? ok(null) : fail(result.error ?? '卸掉技能失败')
+  return result.ok
+    ? ok(null)
+    : fail(result.error ?? '卸掉技能失败')
 }
 
 /** 安装回执的形状收敛：没有技能名就没法告诉用户装了什么，当失败报出来 */
 function readInstall(raw: unknown): Result<PiSkillInstallResult> {
   const data = (raw ?? {}) as { id?: unknown, files?: unknown }
-  const id = typeof data.id === 'string' ? data.id : ''
+  const id = typeof data.id === 'string'
+    ? data.id
+    : ''
   if (!id)
     return fail('装完了，但没拿回技能名')
-  return ok({ id, files: typeof data.files === 'number' ? data.files : 0 })
+  return ok({
+    id,
+    files: typeof data.files === 'number'
+      ? data.files
+      : 0,
+  })
 }

@@ -125,7 +125,9 @@ const cnCheckinTone = computed(() => {
   const done = cnDone.value.length
   if (done === scope.value.length)
     return 'is-ok'
-  return done > 0 ? 'is-warn' : 'is-fail'
+  return done > 0
+    ? 'is-warn'
+    : 'is-fail'
 })
 
 const catState = computed(() => {
@@ -184,7 +186,9 @@ const scopeLabel = computed(() => {
 })
 
 function grantedText(value: number | null): string {
-  return value === null ? '—' : `+${formatDecimal(value)} 积分`
+  return value === null
+    ? '—'
+    : `+${formatDecimal(value)} 积分`
 }
 
 function statusOf(task: GatewayGrowthTask): { text: string, tone: string } {
@@ -211,7 +215,9 @@ function rewardOf(task: GatewayGrowthTask): string {
     parts.push(`+${task.rewardCredit} 积分`)
   if (task.rewardEnergy)
     parts.push(`+${task.rewardEnergy} 能量`)
-  return parts.length ? parts.join(' · ') : '—'
+  return parts.length
+    ? parts.join(' · ')
+    : '—'
 }
 
 function summarize(results: GatewayActionResult[]): string {
@@ -239,7 +245,9 @@ async function loadGrants(): Promise<void> {
   grantsLoading.value = true
   try {
     const result = await window.workbench.gatewayCreditGrants(
-      selected.value === 'all' ? undefined : selected.value,
+      selected.value === 'all'
+        ? undefined
+        : selected.value,
     )
     if (seq !== grantsSeq)
       return
@@ -271,7 +279,9 @@ async function loadTasks(): Promise<void> {
   }
   taskLoading.value = true
   try {
-    const result = await window.workbench.gatewayTasks(selected.value === 'all' ? undefined : selected.value)
+    const result = await window.workbench.gatewayTasks(selected.value === 'all'
+      ? undefined
+      : selected.value)
     if (!result.ok || !result.data) {
       ElMessage.error(result.error ?? '读取成长任务失败')
       return
@@ -291,14 +301,19 @@ async function loadTasks(): Promise<void> {
 }
 
 async function switchAccount(): Promise<void> {
-  await Promise.all([loadTasks(), loadGrants()])
+  await Promise.all([
+    loadTasks(),
+    loadGrants(),
+  ])
 }
 
 async function runAction(kind: ActionKind): Promise<void> {
   if (busy.value)
     return
 
-  const uid = selected.value === 'all' ? undefined : selected.value
+  const uid = selected.value === 'all'
+    ? undefined
+    : selected.value
   running.value = kind
   try {
     if (kind === 'tasks') {
@@ -308,7 +323,11 @@ async function runAction(kind: ActionKind): Promise<void> {
         return
       }
       ElMessage.success(`成长任务流水执行完成，共增加 +${result.data.creditAdded} 积分`)
-      await Promise.all([loadActivity(), loadTasks(), loadGrants()])
+      await Promise.all([
+        loadActivity(),
+        loadTasks(),
+        loadGrants(),
+      ])
       emit('credits-refresh')
       return
     }
@@ -328,7 +347,11 @@ async function runAction(kind: ActionKind): Promise<void> {
       ElMessage.success(text)
     else
       ElMessage.warning(text)
-    await Promise.all([loadActivity(), loadTasks(), loadGrants()])
+    await Promise.all([
+      loadActivity(),
+      loadTasks(),
+      loadGrants(),
+    ])
     emit('credits-refresh')
   }
   finally {

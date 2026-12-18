@@ -33,14 +33,52 @@ const emit = defineEmits<{
 
 /** 写的那一组 / 读的那一组，中间各隔一道线；文件夹走 reveal 就是进到它里面 */
 const items = computed<FloatingMenuItem[]>(() => [
-  { name: 'new-note', label: '新建笔记', icon: Plus as Component, sep: false },
-  { name: 'new-folder', label: '新建文件夹', icon: FolderAdd as Component, sep: true },
-  { name: 'rename', label: '重命名', icon: EditPen as Component, sep: true },
-  { name: 'remove', label: '删除', icon: Delete as Component, danger: true, sep: false },
-  { name: 'reveal', label: '在资源管理器中显示', icon: FolderOpened as Component, sep: true },
-  { name: 'copy-path', label: '复制路径', icon: CopyDocument as Component, sep: false },
+  {
+    name: 'new-note',
+    label: '新建笔记',
+    icon: Plus as Component,
+    sep: false,
+  },
+  {
+    name: 'new-folder',
+    label: '新建文件夹',
+    icon: FolderAdd as Component,
+    sep: true,
+  },
+  {
+    name: 'rename',
+    label: '重命名',
+    icon: EditPen as Component,
+    sep: true,
+  },
+  {
+    name: 'remove',
+    label: '删除',
+    icon: Delete as Component,
+    danger: true,
+    sep: false,
+  },
+  {
+    name: 'reveal',
+    label: '在资源管理器中显示',
+    icon: FolderOpened as Component,
+    sep: true,
+  },
+  {
+    name: 'copy-path',
+    label: '复制路径',
+    icon: CopyDocument as Component,
+    sep: false,
+  },
   ...(props.kind === 'note'
-    ? [{ name: 'open-default', label: '用默认程序打开', icon: TopRight as Component, sep: false }]
+    ? [
+        {
+          name: 'open-default',
+          label: '用默认程序打开',
+          icon: TopRight as Component,
+          sep: false,
+        },
+      ]
     : []),
 ])
 </script>

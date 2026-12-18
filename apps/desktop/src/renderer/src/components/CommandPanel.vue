@@ -47,11 +47,19 @@ function tipOf(item: CommandEntry): string {
   const rt = terminal.runtimeOf(item.id)
   const state = commandStatusLabel(statusOf(item)) + (rt.external ? '（由 Workbench 之外启动）' : '')
   const port = portOf(item)
-  return [item.name, state, port ? `端口 ${port}` : ''].filter(Boolean).join('\n')
+  return [
+    item.name,
+    state,
+    port
+      ? `端口 ${port}`
+      : '',
+  ].filter(Boolean).join('\n')
 }
 
 function detectTip(item: CommandEntry): string {
-  return portOf(item) ? '检测运行状态（按监听端口判断）' : '没有配置监听端口，无法检测'
+  return portOf(item)
+    ? '检测运行状态（按监听端口判断）'
+    : '没有配置监听端口，无法检测'
 }
 
 async function detect(item: CommandEntry): Promise<void> {

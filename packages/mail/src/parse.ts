@@ -135,7 +135,9 @@ function favorExtendedFilenames(bytes: Uint8Array): Uint8Array {
     return bytes
   const raw = latin1FromBytes(bytes)
   const next = preferExtendedFilenames(raw)
-  return next === raw ? bytes : bytesFromLatin1(next)
+  return next === raw
+    ? bytes
+    : bytesFromLatin1(next)
 }
 
 /** 字节里有没有这一段 ASCII（快路判断，逐字节比、不建字符串） */
@@ -239,7 +241,9 @@ const HTML_TYPES = new Set(['text/html', 'application/xhtml+xml'])
 /** 文件名 → 小写扩展名（没有点、或以点开头的一律当没扩展名）。 */
 function extensionOf(name: string): string {
   const dot = name.lastIndexOf('.')
-  return dot > 0 ? name.slice(dot + 1).toLowerCase() : ''
+  return dot > 0
+    ? name.slice(dot + 1).toLowerCase()
+    : ''
 }
 
 export function attachmentKind(part: ParsedAttachment): MailAttachmentKind {
@@ -307,14 +311,20 @@ export function attachmentOpenable(part: ParsedAttachment): boolean {
 /** 附件片的标题：能在应用里打开的说清点开去哪儿，其余照旧说另存 */
 export function attachmentHint(part: ParsedAttachment): string {
   const kind = attachmentKind(part)
-  const where = kind === 'file' ? '点开另存' : kind === 'image' ? '点开看大图' : '点开在应用里看'
+  const where = kind === 'file'
+    ? '点开另存'
+    : kind === 'image'
+      ? '点开看大图'
+      : '点开在应用里看'
   return `${part.name}（${attachmentSizeText(part.base64)}），${where}`
 }
 
 /** 附件内容当文本读（markdown 预览用）：base64 → 字节 → UTF-8 文本。解不开给空串。 */
 export function attachmentText(part: ParsedAttachment): string {
   const bytes = base64ToBytes(part.base64)
-  return bytes ? new TextDecoder().decode(bytes) : ''
+  return bytes
+    ? new TextDecoder().decode(bytes)
+    : ''
 }
 
 /** 找字符集声明只读头部这一段（正好罩得住 `<head>` 里那一行 meta） */
@@ -364,7 +374,9 @@ export function attachmentHtml(part: ParsedAttachment): string {
  */
 export function attachmentBadge(part: ParsedAttachment): string {
   const extension = extensionOf(part.name)
-  return extension ? extension.slice(0, 4).toUpperCase() : 'FILE'
+  return extension
+    ? extension.slice(0, 4).toUpperCase()
+    : 'FILE'
 }
 
 /** contentId → data URL 的替换表。 */
@@ -522,7 +534,9 @@ export function displayRecipients(raw: string): string {
 /** 收件人头部 → 第一个收件人地址（发件箱里回信要发给谁）。没有收件人给空串。 */
 export function recipientAddress(raw: string): string {
   const first = splitAddressList(raw)[0]
-  return first ? senderAddress(first) : ''
+  return first
+    ? senderAddress(first)
+    : ''
 }
 
 /**
@@ -532,7 +546,9 @@ export function recipientAddress(raw: string): string {
  */
 export function recipientDisplay(raw: string): string {
   const first = splitAddressList(raw)[0]
-  return first ? displaySender(first) : ''
+  return first
+    ? displaySender(first)
+    : ''
 }
 
 function decodeName(raw: string): string {
@@ -550,7 +566,12 @@ export function displayDate(raw: string): string {
   const date = new Date(text)
   if (Number.isNaN(date.getTime()))
     return text
-  return date.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+  return date.toLocaleString('zh-CN', {
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
 }
 
 /**
@@ -584,7 +605,9 @@ export function displayListDate(raw: string, now: Date = new Date()): string {
 /** 头部日期 → 时间戳（多账户合并清单按它排序）。解析不动给 0 —— 没有日期的信排最后。 */
 export function mailTime(raw: string): number {
   const time = Date.parse(raw.trim())
-  return Number.isNaN(time) ? 0 : time
+  return Number.isNaN(time)
+    ? 0
+    : time
 }
 
 /**

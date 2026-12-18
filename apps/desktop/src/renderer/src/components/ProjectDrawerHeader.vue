@@ -20,11 +20,15 @@ const store = useProjectsStore()
 const terminal = useTerminalStore()
 
 const project = computed(() => store.drawerProject)
-const runtime = computed(() => (project.value ? terminal.runtimeOf(project.value.id) : null))
+const runtime = computed(() => (project.value
+  ? terminal.runtimeOf(project.value.id)
+  : null))
 const status = computed(() => runtime.value?.status ?? 'idle')
 const isBusy = computed(() => isBusyStatus(status.value))
 const isRunning = computed(() => status.value === 'running')
-const pathValid = computed(() => (project.value ? store.isPathValid(project.value.id) : true))
+const pathValid = computed(() => (project.value
+  ? store.isPathValid(project.value.id)
+  : true))
 const tone = computed(() => (pathValid.value ? STATUS_META[status.value].tone : 'fail'))
 
 function restart(): void {
@@ -35,8 +39,11 @@ function restart(): void {
 
 function onBuild(script?: unknown): void {
   const current = project.value
-  if (current)
-    void store.build(current.id, typeof script === 'string' ? script : undefined)
+  if (current) {
+    void store.build(current.id, typeof script === 'string'
+      ? script
+      : undefined)
+  }
 }
 
 /** 打包下拉：自定义引用显示成「自定义：名称」 */

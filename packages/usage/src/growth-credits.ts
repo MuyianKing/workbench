@@ -110,8 +110,12 @@ export function dailyCreditSeries(
   days: number = GROWTH_CREDIT_DAYS,
   now: number = Date.now() / 1000,
 ): GrowthCreditDay[] {
-  const count = Number.isFinite(days) && days > 0 ? Math.floor(days) : GROWTH_CREDIT_DAYS
-  const end = utc8DayKey(Number.isFinite(now) ? now : Date.now() / 1000)
+  const count = Number.isFinite(days) && days > 0
+    ? Math.floor(days)
+    : GROWTH_CREDIT_DAYS
+  const end = utc8DayKey(Number.isFinite(now)
+    ? now
+    : Date.now() / 1000)
   const endMs = dayMs(end)
   const startMs = endMs - (count - 1) * DAY_MS
   const start = msDayKey(startMs)
@@ -120,7 +124,9 @@ export function dailyCreditSeries(
   for (const point of points) {
     if (point.date < start || point.date > end)
       continue
-    const credit = Number.isFinite(point.credit) && point.credit > 0 ? point.credit : 0
+    const credit = Number.isFinite(point.credit) && point.credit > 0
+      ? point.credit
+      : 0
     totals.set(point.date, (totals.get(point.date) ?? 0) + credit)
   }
 
@@ -152,7 +158,10 @@ export function dailyGrowthCredits(
         continue
       if (!isGrowthPerk(grant))
         continue
-      points.push({ date: utc8DayKey(grant.createdAt), credit: grant.credit })
+      points.push({
+        date: utc8DayKey(grant.createdAt),
+        credit: grant.credit,
+      })
     }
   }
   return dailyCreditSeries(points, days, now)

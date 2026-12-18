@@ -60,12 +60,17 @@ function pickNewerNode(left: WorkLogNode, right: WorkLogNode): WorkLogNode {
     return left
   if (newerWorkLogStamp(right, left))
     return right
-  return JSON.stringify(left) >= JSON.stringify(right) ? left : right
+  return JSON.stringify(left) >= JSON.stringify(right)
+    ? left
+    : right
 }
 
 /** 节点数组 → 按 id 排序的数组（输出稳定，便于逐字节比较） */
 function sortedNodes(entries: readonly WorkLogEntry[], tombstones: readonly WorkLogTombstone[]): WorkLogNode[] {
-  return [...entries, ...tombstones].sort((left, right) => left.id.localeCompare(right.id))
+  return [
+    ...entries,
+    ...tombstones,
+  ].sort((left, right) => left.id.localeCompare(right.id))
 }
 
 /**
@@ -77,22 +82,30 @@ export function sanitizeWorkLogShard(raw: unknown): WorkLogShard | null {
     return null
 
   const input = raw as Partial<WorkLogShard>
-  const device = typeof input.device === 'string' ? input.device.trim() : ''
+  const device = typeof input.device === 'string'
+    ? input.device.trim()
+    : ''
   if (!device)
     return null
 
   const nodes = new Map<string, WorkLogNode>()
   const put = (node: WorkLogNode): void => {
     const current = nodes.get(node.id)
-    nodes.set(node.id, current ? pickNewerNode(current, node) : node)
+    nodes.set(node.id, current
+      ? pickNewerNode(current, node)
+      : node)
   }
 
-  for (const item of Array.isArray(input.entries) ? input.entries : []) {
+  for (const item of Array.isArray(input.entries)
+    ? input.entries
+    : []) {
     const entry = sanitizeWorkLogEntry(item, () => '')
     if (entry && entry.id)
       put(entry)
   }
-  for (const item of Array.isArray(input.tombstones) ? input.tombstones : []) {
+  for (const item of Array.isArray(input.tombstones)
+    ? input.tombstones
+    : []) {
     const tombstone = sanitizeWorkLogTombstone(item)
     if (tombstone)
       put(tombstone)
@@ -100,7 +113,9 @@ export function sanitizeWorkLogShard(raw: unknown): WorkLogShard | null {
 
   const entries: WorkLogEntry[] = []
   const tombstones: WorkLogTombstone[] = []
-  for (const node of [...nodes.values()].sort((left, right) => left.id.localeCompare(right.id))) {
+  for (const node of [
+    ...nodes.values(),
+  ].sort((left, right) => left.id.localeCompare(right.id))) {
     if (isTombstone(node))
       tombstones.push(node)
     else
@@ -109,12 +124,16 @@ export function sanitizeWorkLogShard(raw: unknown): WorkLogShard | null {
 
   const updatedAt = typeof input.updatedAt === 'number' && Number.isFinite(input.updatedAt) && input.updatedAt > 0
     ? Math.floor(input.updatedAt)
-    : [...nodes.values()].reduce((max, node) => Math.max(max, node.updatedAt), 0)
+    : [
+        ...nodes.values(),
+      ].reduce((max, node) => Math.max(max, node.updatedAt), 0)
 
   return {
     version: WORK_LOG_SHARD_VERSION,
     device,
-    name: typeof input.name === 'string' ? input.name.trim() : '',
+    name: typeof input.name === 'string'
+      ? input.name.trim()
+      : '',
     updatedAt,
     entries,
     tombstones,
@@ -134,7 +153,9 @@ export function mergeWorkLogShards(
   const nodes = new Map<string, WorkLogNode>()
   const put = (node: WorkLogNode): void => {
     const current = nodes.get(node.id)
-    nodes.set(node.id, current ? pickNewerNode(current, node) : node)
+    nodes.set(node.id, current
+      ? pickNewerNode(current, node)
+      : node)
   }
 
   for (const entry of local.entries) put(entry)
@@ -146,7 +167,9 @@ export function mergeWorkLogShards(
 
   const entries: WorkLogEntry[] = []
   const tombstones: WorkLogTombstone[] = []
-  for (const node of [...nodes.values()].sort((left, right) => left.id.localeCompare(right.id))) {
+  for (const node of [
+    ...nodes.values(),
+  ].sort((left, right) => left.id.localeCompare(right.id))) {
     if (isTombstone(node))
       tombstones.push(node)
     else
@@ -158,7 +181,10 @@ export function mergeWorkLogShards(
 
 /** 本机文件 → 分片：条目与墓碑都按 id 排序，`updatedAt` 取最新那个节点 */
 export function workLogShardOf(device: string, name: string, file: WorkLogFile): WorkLogShard {
-  const updatedAt = [...file.entries, ...file.tombstones]
+  const updatedAt = [
+    ...file.entries,
+    ...file.tombstones,
+  ]
     .reduce((max, node) => Math.max(max, node.updatedAt), 0)
 
   return {

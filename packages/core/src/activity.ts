@@ -116,13 +116,17 @@ export function isActivityKind(value: unknown): value is ActivityKind {
 /** 本地日期键；时间戳非法时返回空串（调用方跳过） */
 export function dayKey(value: number | Date): string {
   const day = dayjs(value)
-  return day.isValid() ? day.format('YYYY-MM-DD') : ''
+  return day.isValid()
+    ? day.format('YYYY-MM-DD')
+    : ''
 }
 
 /** 当天 00:00（本地时区） */
 export function startOfDay(value: number | Date): Date {
   const day = dayjs(value)
-  return day.isValid() ? day.startOf('day').toDate() : new Date(NaN)
+  return day.isValid()
+    ? day.startOf('day').toDate()
+    : new Date(NaN)
 }
 
 /** 所在周的周日 00:00 —— 贡献图的一列从周日开始；不用 startOf('week')，那个跟着 locale 的周起始走 */
@@ -164,7 +168,10 @@ export function bumpDay(
   if (!key)
     return breakdown
   const day = breakdown[key] ?? {}
-  return { ...breakdown, [key]: { ...day, [kind]: (day[kind] ?? 0) + 1 } }
+  return {
+    ...breakdown,
+    [key]: { ...day, [kind]: (day[kind] ?? 0) + 1 },
+  }
 }
 
 /**
@@ -176,7 +183,9 @@ export function pruneDays(
   now: number | Date,
   keepDays: number = ACTIVITY_DAYS,
 ): ActivityBreakdown {
-  const span = Number.isFinite(keepDays) && keepDays > 0 ? Math.floor(keepDays) : ACTIVITY_DAYS
+  const span = Number.isFinite(keepDays) && keepDays > 0
+    ? Math.floor(keepDays)
+    : ACTIVITY_DAYS
   const cutoff = dayKey(addDays(now, -(span - 1)))
   if (!cutoff)
     return {}
@@ -202,7 +211,9 @@ function sanitizeDayKinds(raw: unknown): ActivityDayKinds {
   // 用 Math.floor 而不是先看 Number.isFinite：NaN / Infinity 也被它挡下
   if (typeof raw === 'number') {
     const legacy = Math.floor(raw)
-    return Number.isFinite(legacy) && legacy > 0 ? { run: legacy } : {}
+    return Number.isFinite(legacy) && legacy > 0
+      ? { run: legacy }
+      : {}
   }
   if (!raw || typeof raw !== 'object' || Array.isArray(raw))
     return {}
@@ -246,7 +257,9 @@ export function sanitizeActivityShard(raw: unknown): ActivityShard | null {
     return null
 
   const value = raw as Record<string, unknown>
-  const device = typeof value.device === 'string' ? value.device.trim() : ''
+  const device = typeof value.device === 'string'
+    ? value.device.trim()
+    : ''
   if (!device)
     return null
 
@@ -317,7 +330,9 @@ export function describeDay(count: number, kinds: ActivityDayKinds): string {
     .map(kind => `${kinds[kind]} 次${ACTIVITY_KIND_LABELS[kind]}`)
   if (!parts.length)
     return '没有操作'
-  return parts.length === 1 ? parts[0] : `${count} 次操作（${parts.join(' · ')}）`
+  return parts.length === 1
+    ? parts[0]
+    : `${count} 次操作（${parts.join(' · ')}）`
 }
 
 /** 从 counts 里取某天的次数（键非法或缺失都算 0） */
@@ -326,7 +341,9 @@ function countOf(counts: ActivityCounts, date: Date): number {
   if (!key)
     return 0
   const value = counts[key]
-  return Number.isFinite(value) ? Math.floor(value) : 0
+  return Number.isFinite(value)
+    ? Math.floor(value)
+    : 0
 }
 
 /**
@@ -353,14 +370,21 @@ export function buildActivityCalendar(
     for (let d = 0; d < 7; d += 1) {
       const date = addDays(start, w * 7 + d)
       const future = date.getTime() > today.getTime()
-      const count = future ? 0 : countOf(source, date)
+      const count = future
+        ? 0
+        : countOf(source, date)
       if (count > 0) {
         total += count
         activeDays += 1
         if (count > max)
           max = count
       }
-      days.push({ date: dayKey(date), count, level: levelOf(count), future })
+      days.push({
+        date: dayKey(date),
+        count,
+        level: levelOf(count),
+        future,
+      })
     }
     weeks.push({ days })
   }
@@ -383,7 +407,9 @@ export function buildActivityCalendar(
  * 为这一个数把整张 371 格的日历铺一遍不值当（见 HomeGreeting.vue）。
  */
 export function streakOf(counts: ActivityCounts, today: Date): number {
-  let cursor = countOf(counts, today) > 0 ? today : addDays(today, -1)
+  let cursor = countOf(counts, today) > 0
+    ? today
+    : addDays(today, -1)
   let streak = 0
   while (countOf(counts, cursor) > 0) {
     streak += 1
@@ -416,6 +442,8 @@ function bestStreakIn(counts: ActivityCounts, start: Date, today: Date): number 
 export function monthLabels(weeks: ActivityWeek[]): string[] {
   return weeks.map((week) => {
     const first = week.days.find(day => day.date.endsWith('-01'))
-    return first ? `${Number(first.date.slice(5, 7))}月` : ''
+    return first
+      ? `${Number(first.date.slice(5, 7))}月`
+      : ''
   })
 }

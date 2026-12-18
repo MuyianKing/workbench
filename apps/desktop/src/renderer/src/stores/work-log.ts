@@ -56,7 +56,9 @@ export const useWorkLogStore = defineStore('workLog', () => {
       }
     }
     catch (err) {
-      error.value = err instanceof Error ? err.message : '读取工作日志失败'
+      error.value = err instanceof Error
+        ? err.message
+        : '读取工作日志失败'
     }
     finally {
       loading.value = false

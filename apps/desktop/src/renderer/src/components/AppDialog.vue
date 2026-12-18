@@ -41,7 +41,12 @@ const attrs = useAttrs()
 /** penetrable 时补上「不挡背后」那一组，其余照调用方给的透传 */
 const forwarded = computed(() =>
   props.penetrable
-    ? { ...attrs, modal: false, modalPenetrable: true, closeOnClickModal: false }
+    ? {
+        ...attrs,
+        modal: false,
+        modalPenetrable: true,
+        closeOnClickModal: false,
+      }
     : attrs,
 )
 

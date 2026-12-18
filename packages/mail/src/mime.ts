@@ -61,7 +61,9 @@ function addressList(to: string[]): string {
 function contentDisposition(name: string): string {
   const asciiFallback = name.replace(/[^\x20-\x7E]/g, '_').replace(/["\\]/g, '_')
   const encoded = Array.from(new TextEncoder().encode(name))
-    .map(byte => (byte < 0x21 || byte > 0x7E || byte === 0x25 ? `%${byte.toString(16).toUpperCase().padStart(2, '0')}` : String.fromCharCode(byte)))
+    .map(byte => (byte < 0x21 || byte > 0x7E || byte === 0x25
+      ? `%${byte.toString(16).toUpperCase().padStart(2, '0')}`
+      : String.fromCharCode(byte)))
     .join('')
   return `attachment; filename="${asciiFallback}"; filename*=utf-8''${encoded}`
 }
@@ -72,7 +74,9 @@ function rfc5322Date(): string {
 }
 
 function messageId(): string {
-  const random = typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}`
+  const random = typeof crypto !== 'undefined' && 'randomUUID' in crypto
+    ? crypto.randomUUID()
+    : `${Date.now()}`
   return `<${random.replace(/-/g, '.')}@workbench.mail>`
 }
 
@@ -139,7 +143,9 @@ function boundaryOf(tag: string): string {
 export function buildMime(input: BuildMimeInput): string {
   const textBase64 = wrappedBase64(bytesToBase64(new TextEncoder().encode(normalizeText(input.text))))
   const htmlText = (input.html ?? '').trim()
-  const htmlBase64 = htmlText ? wrappedBase64(bytesToBase64(new TextEncoder().encode(normalizeText(htmlText)))) : ''
+  const htmlBase64 = htmlText
+    ? wrappedBase64(bytesToBase64(new TextEncoder().encode(normalizeText(htmlText))))
+    : ''
   const attachments = input.attachments ?? []
   const totalBytes = textBase64.length + htmlBase64.length + attachments.reduce((sum, part) => sum + part.bytesBase64.length, 0)
   if (totalBytes > MAX_MESSAGE_BYTES) {
@@ -164,7 +170,11 @@ export function buildMime(input: BuildMimeInput): string {
 
   // 只有纯文本、没有附件：老形状，别动
   if (!htmlBase64 && attachments.length === 0) {
-    return [...headers, ...plainPart, ''].join('\r\n')
+    return [
+      ...headers,
+      ...plainPart,
+      '',
+    ].join('\r\n')
   }
 
   // 正文实体：有 HTML 就是 multipart/alternative（纯文本在前、HTML 在后，收件端挑认得的）
@@ -186,7 +196,11 @@ export function buildMime(input: BuildMimeInput): string {
   }
 
   if (attachments.length === 0) {
-    return [...headers, ...body, ''].join('\r\n')
+    return [
+      ...headers,
+      ...body,
+      '',
+    ].join('\r\n')
   }
 
   const mixedBoundary = boundaryOf('mixed')
