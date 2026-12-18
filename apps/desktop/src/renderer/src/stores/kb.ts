@@ -1,7 +1,7 @@
 import type { AiLogLine } from '@workbench/ai'
 import type { KbCleanPhase, KbDanglingGroup, KbEntryMeta, KbLibraryRow, KbManifestEntry, KbRawItem, KbRawViewKind, KbRepoState, KbScanEntry, KbSourceLink, KbStats } from '@workbench/kb'
 
-import { confirmFrame, piLaunch, writtenEntries } from '@workbench/ai'
+import { writtenEntries } from '@workbench/ai'
 import { KB_RAW_DIR, kbCleanPrompt, kbDanglingGroups, kbEntryFiles, kbLibraryRows, kbRawDisplayPath, kbRawFiles, kbRawReferencedRels, kbRawSourceNameOf, kbRawViewKind, kbSourceLinkKey, kbSourceRef, kbStats, matchKbRawStatus, normalizeKbSource, parseKbFrontmatter, parseKbManifest, sameKbRoot, sanitizeKbName, sanitizeKbSourceLinks, serializeKbManifest, todayIsoDate } from '@workbench/kb'
 
 import { noteRootName, sanitizeNoteRoot } from '@workbench/notes'
@@ -29,7 +29,7 @@ import { notifyError, notifyInfo, notifySuccess } from '@/notify'
 import { useAiStore } from '@/stores/ai'
 import { useAiSkillsStore } from '@/stores/ai-skills'
 import { useSettingsStore } from '@/stores/settings'
-import { aiAbort, aiRun, aiSend, aiSessionProcessId, aiStop } from '@/workbench/ai'
+import { abortTask, rejectConfirm, runAiTask, stopTask } from '@/workbench/ai-task'
 
 /** 清洗的范围：全库 / 某个知识库 / 某个文件（右键菜单那两条按它过滤清单） */
 export type KbCleanScope = { kind: 'all' } | { kind: 'kb', name: string } | { kind: 'file', rel: string }
@@ -651,7 +651,7 @@ export const useKbStore = defineStore('kb', () => {
     closeRaw()
     if (cleanBusy.value) {
       cleanCancelled = true
-      void aiStop(aiSessionProcessId(cleanSessionId))
+      void stopTask(cleanSessionId)
       cleanPhase.value = 'idle'
       cleanLines.value = []
       cleanError.value = ''
@@ -951,31 +951,21 @@ export const useKbStore = defineStore('kb', () => {
     cleanError.value = ''
     cleanPhase.value = 'cleaning'
 
-    const procId = aiSessionProcessId(sessionId)
-    const launch = piLaunch(
-      ai.cliPath || null,
-      { provider: ai.providerName, model: ai.runModel, thinking: ai.thinking },
-      sessionId,
-    )
-
-    // 先挂回调再起进程（事件按进程 id 路由，顺序反了会丢开头那几行），见 workbench/ai.ts
-    const result = await aiRun(
+    // 先挂回调再起进程（事件按进程 id 路由，顺序反了会丢开头那几行）；
+    // program/args、进程 id 换算、确认帧这些 AI runtime 细节都收进 ai-task 窄接口
+    const result = await runAiTask(
       {
-        sessionId: procId,
+        sessionId,
         dir,
         prompt: kbCleanPrompt({
           pending,
           stale,
           today: todayIsoDate(),
         }),
-        // 清洗这条路没有输入框：提示词由应用拼，也就没有随句贴的图
-        images: [],
-        program: launch.program,
-        args: launch.args,
+        cliPath: ai.cliPath || null,
         provider: ai.providerName,
-        // 清洗固定「完全访问」：探索目录结构要用只读命令（这版 Pi 的 read 读不了目录，
-        // 不给 bash 它连清单里的文件都找不全）；改动性的操作由提示词约束
-        permission: 'full',
+        model: ai.runModel,
+        thinking: ai.thinking,
         // 技能：只带**全局那几条**（开着的）—— 清洗在知识库自己的目录里跑，那里没有
         // 「项目技能」这回事；AI 助手页当前那个目录的项目技能不该漏到这儿来
         skills: useAiSkillsStore().globalRefs,
@@ -989,16 +979,12 @@ export const useKbStore = defineStore('kb', () => {
           if (line.kind === 'done' && !cleanCancelled)
             void finishClean(sessionId)
         },
-        // 流式增量不进清洗面板：整段到位时（message_end）自然作为一行出现
-        onDelta: () => {},
-        // 消耗只在 AI 助手页的收据上记账（清洗面板没有「用时」那一行）
-        onUsage: () => {},
         onConfirm: (confirm) => {
           if (cleanSessionId !== sessionId)
             return
           // 「完全访问」不加载权限扩展，确认帧本不该来；真来了（别的扩展源头）还是挡回去，
           // 不让一次没人答的询问把流程吊死
-          void aiSend(procId, confirmFrame(confirm.id, false))
+          void rejectConfirm(sessionId, confirm.id)
           cleanLines.value = [
             ...cleanLines.value,
             {
@@ -1036,7 +1022,7 @@ export const useKbStore = defineStore('kb', () => {
       return
     cleanPhase.value = 'indexing'
     // 一次性任务不留常驻进程：一轮跑完就收（留档在盘上，不跟着进程走）
-    await aiStop(aiSessionProcessId(sessionId))
+    await stopTask(sessionId)
 
     const current = root.value
     if (!current) {
@@ -1082,9 +1068,8 @@ export const useKbStore = defineStore('kb', () => {
       return
     cleanCancelled = true
     if (cleanPhase.value === 'cleaning') {
-      const procId = aiSessionProcessId(cleanSessionId)
-      await aiAbort(procId)
-      await aiStop(procId)
+      await abortTask(cleanSessionId)
+      await stopTask(cleanSessionId)
     }
     cleanPhase.value = 'cancelled'
     await reload()

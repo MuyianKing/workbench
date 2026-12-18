@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import type { ImageMigrationPlan, NoteKind, NoteSyncSummary } from '@workbench/notes'
-import type { NoteSyncOutcome } from '@/stores/notes'
 import { Document, EditPen, FolderOpened, Notebook, Picture, Refresh, RefreshRight } from '@element-plus/icons-vue'
 import { countNodes, findNoteNode, noteAbsPath, noteRootName, shouldAskBeforeDiskReload } from '@workbench/notes'
 import { ElMessage } from 'element-plus'
@@ -38,6 +37,7 @@ import PanelLoading from '@/components/PanelLoading.vue'
 import PanelResizer from '@/components/PanelResizer.vue'
 import RecentRoots from '@/components/RecentRoots.vue'
 import SideLoadError from '@/components/SideLoadError.vue'
+import { useNotesSync } from '@/composables/use-notes-sync'
 import { toggleOutlineRow } from '@/composables/use-outline-row-toggle'
 import { startPointerDrag } from '@/composables/use-pointer-drag'
 import { formatTimestamp } from '@/format'
@@ -373,6 +373,12 @@ async function openNoteLink(rel: string): Promise<void> {
 /** 编辑器实例：同步前后要借它一双手（先把攒着的那一份交出去 / 换掉远端改过的那一篇） */
 const editorRef = ref<InstanceType<typeof NoteEditor> | null>(null)
 
+/** 同步生命周期：把「只拉 / 推 / 停笔计时 / 防重入」收在 composable，编辑器以回调注入 */
+const { runPull, runPush, scheduleAutoSync, cancelAutoSync, runExclusive } = useNotesSync({
+  flushAll: () => editorRef.value?.flushAll(),
+  reloadFromProps: () => editorRef.value?.reloadFromProps(),
+})
+
 /**
  * 右侧大纲栏。
  *
@@ -446,95 +452,12 @@ const syncTitle = computed(() =>
 )
 
 /**
- * 自动同步 = **拉推分离**，为的是少推送又不丢远端的改动：
- *  - 进笔记页 / 窗口聚焦：只拉（`note_pull`），把别处推的收下来，不推本机、不产生提交；
- *  - 停笔 30 秒 / 切走页面：本地有改动才推（完整 commit → 拉 → 推），没有就什么都不做。
- *
- * 这样进页面 / 聚焦不再各推一次，推送只发生在真正写过东西之后。两条都**不弹窗**：
- * 后台失败时原因写进 `store.syncError`，由左栏底部那行状态显示，不打断正在做的事。
- * 真正同时改到同一行时 git 仍会冲突，Rust 那边照旧中止 rebase、不挑边、本地那笔留着。
+ * 自动同步 = **拉推分离**（只拉进页面 / 聚焦，推在停笔 30 秒 / 切走页面且 needPush 时）。
+ * 触发时机、防重入与停笔计时器都收进了 useNotesSync composable（见文件头那一段说明）；
+ * 这里只剩手动同步那一颗按钮的 toast 反馈（见 syncNow）。
+ * 失败照旧不弹窗：原因写进 `store.syncError`，由左栏底部那行状态显示；真冲突时 Rust 中止
+ * rebase、不挑边。
  */
-/** 停笔多久推一次：比正文写盘的 600ms 防抖长得多，也比拉取的时机疏，避免写长文时频繁推 */
-const AUTO_PUSH_IDLE_MS = 30_000
-/** 挂着的停笔计时器 */
-let idleTimer: number | null = null
-/** 同步在途：自动触发（进页面 / 切页 / 聚焦 / 停笔）之间防重入 */
-let autoSyncing = false
-
-/**
- * 只拉一次（进页面 / 聚焦）：`store.pullNotes` 走 note_pull，不提交、不推本机改动。
- * 拉到东西时 store 已重扫并重读过打开篇，这里把新正文塞回编辑器。
- */
-async function runPull(): Promise<void> {
-  if (autoSyncing || store.syncing || !store.root)
-    return
-  autoSyncing = true
-  try {
-    await store.probeRepo()
-    if (!store.canSync)
-      return
-    await store.pullNotes()
-    // 拉取之后**不在这里静默 reloadFromProps**：远端改过的正文由 pullActiveFromDisk
-    // 统一按「编辑器 vs 磁盘」判定——编辑器手上还有没落盘的内容时，那条路会先问一句，
-    // 不会像以前那样把正在写的内容直接换成磁盘版（见 pullActiveFromDisk）。
-  }
-  finally {
-    autoSyncing = false
-  }
-}
-
-/**
- * 推一次（停笔 / 切页）：只有本地有未推改动时才跑完整闭环；没有就什么都不做。
- *
- * 三步次序都不能换：
- *  1. `flushAll()` 现取防抖里那份交出去、`waitForWrites()` 等它落盘 —— 否则提交的是上一版；
- *     needPush 的判断必须**在等落盘之后**：打字没满 600ms 时那份还在防抖里，提前判会漏推；
- *  2. `syncNotes()` 走同步（提交 → 拉 → 推，git 全在 Rust 那边跑）；
- *  3. 回来若远端改过打开着的那一篇，`reloadFromProps()` 把新正文塞回编辑器。
- *
- * `force` 给手动按钮用：用户明确点了「同步」，即使没改动也要走一遍（确认与远端的对齐状态），
- * 不受 needPush 拦。自动触发传 false。失败时原因在 store.syncError，原样往上回 null。
- */
-async function runPush(force = false): Promise<NoteSyncOutcome | null> {
-  if (autoSyncing || store.syncing || !store.root)
-    return null
-  autoSyncing = true
-  try {
-    await store.probeRepo()
-    if (!store.canSync)
-      return null
-    editorRef.value?.flushAll()
-    await store.waitForWrites()
-    // 等落盘之后再判：flushAll 交出去的那份（若有）此时已把 needPush 置位
-    if (!force && !store.needPush)
-      return null
-    const outcome = await store.syncNotes()
-    if (outcome?.activeChanged)
-      editorRef.value?.reloadFromProps()
-    return outcome
-  }
-  finally {
-    autoSyncing = false
-  }
-}
-
-/** 重置停笔计时器：写盘落地 / 结构改动后调，最后一次之后再过 30 秒推一次 */
-function scheduleAutoSync(): void {
-  if (idleTimer !== null)
-    window.clearTimeout(idleTimer)
-  idleTimer = window.setTimeout(() => {
-    idleTimer = null
-    void runPush()
-  }, AUTO_PUSH_IDLE_MS)
-}
-
-/** 取消挂着的停笔计时器（切页 / 卸载）：那一次同步由调用方立即补上 */
-function cancelAutoSync(): void {
-  if (idleTimer !== null) {
-    window.clearTimeout(idleTimer)
-    idleTimer = null
-  }
-}
 
 /**
  * 手动同步（左栏那颗按钮）：走 `runSync` 同一条闭环，区别只在**弹 toast 给反馈**。
@@ -558,10 +481,7 @@ async function syncNow(): Promise<void> {
  * 任何一步失败都不弹断，错误写进左栏底部状态行 —— 与后台同步同一档。
  */
 async function migrateAssets(plan: ImageMigrationPlan): Promise<void> {
-  if (autoSyncing || store.syncing)
-    return
-  autoSyncing = true
-  try {
+  await runExclusive(async () => {
     editorRef.value?.flushAll()
     await store.waitForWrites()
 
@@ -591,10 +511,7 @@ async function migrateAssets(plan: ImageMigrationPlan): Promise<void> {
     if (outcome && result.data.failed > 0)
       store.syncError = `有 ${result.data.failed} 篇笔记没写回（被别处改过或读不出来），请检查后重试`
     ElMessage.success(`已迁移 ${result.data.moved} 张图片到共享层`)
-  }
-  finally {
-    autoSyncing = false
-  }
+  })
 }
 
 /** 同步成功那句提示：把「提交了什么、拉回了什么」说清楚，两边都没动就直说 */

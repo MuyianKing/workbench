@@ -29,8 +29,8 @@ import WorkLogCard from '@/components/WorkLogCard.vue'
 import WorkLogDialog from '@/components/WorkLogDialog.vue'
 import WorkLogGitDialog from '@/components/WorkLogGitDialog.vue'
 import WorkLogMailDialog from '@/components/WorkLogMailDialog.vue'
+import { useWorkLogSync } from '@/composables/use-work-log-sync'
 import { confirmAction } from '@/notify'
-import { useAuthStore } from '@/stores/auth'
 import { useMailStore } from '@/stores/mail'
 import { useProjectsStore } from '@/stores/projects'
 import { useSettingsStore } from '@/stores/settings'
@@ -38,7 +38,6 @@ import { useWorkLogStore } from '@/stores/work-log'
 
 const store = useProjectsStore()
 const settings = useSettingsStore()
-const auth = useAuthStore()
 const workLog = useWorkLogStore()
 const {
   entries,
@@ -102,18 +101,15 @@ const editing = ref<WorkLogEntry | null>(null)
 const gitVisible = ref(false)
 
 /**
- * 多机同步：只在这两样都齐了才跑 —— 没登录 / 没填同步仓库时安静跳过，
- * 这一页不摆一颗按下去只会报错的按钮（与保险库同一条口径）。
+ * 多机同步的排队与状态行收进了 useWorkLogSync composable（见它的文件头）。
+ * 就绪判定、排队合流、失败文案都在那边；这里只留同步带回别人分片时把「现在」往后推一格，
+ * 让范围重算 —— 这一下是视图状态，故以回调注入。
  */
-const syncReady = computed(() =>
-  Boolean(auth.status?.account) && Boolean(settings.settings.tokenSyncRepo.trim()),
-)
-const syncing = ref(false)
-const syncFailed = ref(false)
-const syncNote = ref('')
+const { syncReady, syncFailed, syncNote, syncNow } = useWorkLogSync(() => {
+  now.value = Date.now()
+})
 /** 正在看哪台设备：空串 = 本机（默认）；只活在本次会话里，重启回到本机 */
 const pickedDeviceId = ref('')
-let queuedSync = false
 
 /** 登录状态 / 同步仓库是异步载入的：第一次真正就绪时补跑一轮（首次挂载那条已经跑过也无妨，会合并成一趟） */
 watch(syncReady, (ready, wasReady) => {
@@ -124,52 +120,6 @@ watch(syncReady, (ready, wasReady) => {
 async function load(): Promise<void> {
   await workLog.load()
   now.value = Date.now()
-}
-
-/**
- * 同步一轮：拉别的设备的分片 → 合并写回本机 → 推本机分片。
- *
- * 节奏与保险库同一套：进页面（含从别的页切回来）与每次增删改成功后各跑一轮；
- * 跑着的时候又改了，等这轮完了补一趟。失败只在工具带留一行字 —— 成功一个字都不写，
- * 不把工具带变成常驻状态栏。
- */
-async function syncNow(): Promise<void> {
-  if (!syncReady.value)
-    return
-  if (syncing.value) {
-    queuedSync = true
-    return
-  }
-
-  syncing.value = true
-  try {
-    do {
-      queuedSync = false
-      const result = await workLog.sync()
-      if (!result.ok) {
-        syncFailed.value = true
-        syncNote.value = result.error ?? '同步失败'
-        break
-      }
-      const data = result.data
-      if (!data || !data.enabled)
-        break
-      // 远端条目并进来了：store 已换成合并后的那份，这里只把时刻推一下让范围重算
-      if (data.changed)
-        now.value = Date.now()
-      syncFailed.value = false
-      syncNote.value = ''
-    } while (queuedSync)
-  }
-  catch (error) {
-    syncFailed.value = true
-    syncNote.value = error instanceof Error
-      ? error.message
-      : '同步失败'
-  }
-  finally {
-    syncing.value = false
-  }
 }
 
 /**

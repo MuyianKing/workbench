@@ -357,7 +357,7 @@ Esc 关掉，预览序列只取当前可见、拼得出地址的那几张（与�
 与 `pull_kb` 同一条路：校验仓库 / 远端、`lock_workflow`、`busy_message`、`set_git_auth`、`fetch` +
 `pull --rebase --autostash`，不 commit、不 push），完整推送仍复用 `sync_notes`。五条口径：
 
-- **触发时机**（都在 `NotesView.vue`）：
+- **触发时机**（触发点在 `NotesView.vue`，逻辑在 `composables/use-notes-sync.ts`，编辑器以回调注入）：
   - **只拉**（`runPull` → `store.pullNotes` → `note_pull`）：进笔记页 (`onActivated`)、窗口重获焦点 (`onWindowFocus`)。
     收下别处推的，不产生提交、不推本机。
   - **推**（`runPush` → `store.syncNotes` → `sync_notes`）：停笔约 **30 秒**、切走页面 (`onDeactivated`)，**且本地有未推
@@ -373,9 +373,12 @@ Esc 关掉，预览序列只取当前可见、拼得出地址的那几张（与�
   **自动同步不改「不挑边」红线**。
 - **`needPush` 的判定时机**：push 里 `flushAll()` + `waitForWrites()` **之后**才判（打字没满 600ms 时那份还在防抖里，
   提前判会漏推）；`pull_notes` 的 `--autostash` 保证拉取不动本地未提交改动，所以拉取后 `needPush` 保持原样。
-- **防重入 + 计时器清理**：`autoSyncing` 标志覆盖同步全程，叠 store 的 `syncing`，进页面 / 切页 / 聚焦 / 停笔之间
-  不并发；切页 / 卸载清掉挂着的停笔计时器（那次推送由 `onDeactivated` 立即补上）。窗口聚焦时先 `runPull` 再
-  `pullActiveFromDisk`（串行，两者都会动 editor 与 `store.active`）。
+- **防重入 + 计时器清理**（2026-12-18 收进 `composables/use-notes-sync.ts`，带关键时序单测）：`autoSyncing` 标志覆盖
+  同步全程，叠 store 的 `syncing`，进页面 / 切页 / 聚焦 / 停笔之间不并发；切页 / 卸载清掉挂着的停笔计时器
+  （那次推送由 `onDeactivated` 立即补上）。窗口聚焦时先 `runPull` 再 `pullActiveFromDisk`（串行，两者都会动
+  editor 与 `store.active`）。composable 不持有编辑器实例：`flushAll` / `reloadFromProps` 由 `NotesView` 注入；
+  `migrateAssets` 这类也要占同一把锁的活改走 composable 的 `runExclusive`。判定顺序（flush → wait → needPush
+  → sync → 按 activeChanged 换正文）与「拉取不静默换正文」的口径原样保留。
 
 仓库状态（有没有仓库、`origin`、当前分支）是**探出来的、不落盘**：通道 `note_repo_state`（`repo_state`），在
 notes store 里只在「重读这个文件夹」几处与每次同步后探一次（`probeRepo`）。它只决定界面给不给入口、写哪句提示，

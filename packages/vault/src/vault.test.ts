@@ -145,6 +145,18 @@ describe('合并（两台机器各算一次必须得到同一份）', () => {
     expect(mergeVaultItems([fromY], [fromX])).toEqual([fromY])
   })
 
+  it('时间和设备都撞上时按序列化结果破平（与 work-log / contacts 同口径，换顺序结果不变）', () => {
+    const left = item('a', 100, 'same-device', { ct: 'aaa' })
+    const right = item('a', 100, 'same-device', { ct: 'zzz' })
+
+    const one = mergeVaultItems([left], [right])[0]
+    const other = mergeVaultItems([right], [left])[0]
+
+    // 赢家固定：内容大的那份（zzz），不随本机 / 远端谁在左而变
+    expect(one).toEqual(right)
+    expect(other).toEqual(right)
+  })
+
   it('墓碑比改动新就还是删，两种情况算出同一个结果', () => {
     const changed = item('a', 100, 'x', { ct: 'edited' })
     const removed = tombstoneOf({ id: 'a' }, 200, 'y')

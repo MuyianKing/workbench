@@ -434,6 +434,7 @@ serde 拒掉（`invalid type: floating point …, expected u32`，踩过）。�
 走 `target: { kind: 'WebviewWindow', label }`，默认 `event.listen` 是 `Any` 目标，收不到带目标的定向过滤）。
 **新图就绪握手**：`pin_ready` 带记账 id，只放行 `pending_ready` 里对得上的那一条（上一张迟到的 ready 不会
 把下一张放过去）；`restore` 的启动恢复不等 ready（主线程忙着起窗，页面加载完自己 `pin_context` 认领）。
+**`pinReady` 通道返回真正的 invoke promise**（契约是 `Promise<void>`，不包 `Result`）：以前适配层 `void invoke` 后回一个已兑现的 Promise，IPC 失败前端无感、Rust 那边还要白等 1 秒超时才显示窗口；现在 `PinApp` 在 `<img>` load / error 里显式 `.catch` 落日志，失败不再变成未处理 rejection（2026-12-18）。
 
 **拖动后的几何会同步回前端**：拖动是系统在搬窗口（`data-tauri-drag-region`），前端不参与 —— 但滚轮缩放要以光标为不动点、用窗口**当前**位置算（`zoomAround`），所以 Rust 的 `sync_geometry`（`Moved` / `Resized`）在几何变化时除落盘外，还定向推一条 `pin:geometry`（`emit_to` 只发这一扇窗，多张钉图不串台），`PinApp` 据此刷新 `record`。不推的话 `record.x/y` 停在拖动前的位置，下一次滚轮会把图挪回旧位置（用户报「钉到右上角，滚轮缩放又跑回中间」）。`pinState` 那条自更新路径不会回推：`update` 先把新几何写进记账，随后 `sync_geometry` 发现几何一致会早退，只有真正的系统拖动才推事件。
 

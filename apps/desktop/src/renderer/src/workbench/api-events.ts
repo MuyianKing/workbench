@@ -119,10 +119,9 @@ export const eventsApi = {
   // 池子里空闲的钉图窗拿到 null（等 pin:sync 叫醒）；有记住的图才回记录
   pinContext: () => guard(invoke<PinRecord | null>('pin_context'), '取钉图信息失败'),
   // 钉图窗口报「新图已经画好了」（`<img>` load / error 都报，Rust 等到它再显示窗口）
-  pinReady: (id: string) => {
-    void invoke('pin_ready', { id })
-    return Promise.resolve()
-  },
+  // 返回真正的 invoke promise：IPC 失败要让调用方看见，不能 void 掉再回一个已兑现的 Promise
+  // （Rust 那边等不到 ready 会白等 1 秒超时才显示窗口）
+  pinReady: (id: string) => invoke('pin_ready', { id }),
   pinState: (patch: PinPatch) => guard(invoke<PinRecord>('pin_update', { patch }), '改钉图状态失败'),
   pinClose: () => {
     void invoke('pin_close')

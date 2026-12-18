@@ -421,8 +421,12 @@ function pickNewer(a: VaultItem, b: VaultItem): VaultItem {
       ? a
       : b
   }
-  // 时间与设备都撞上：只可能是同一台机器在同一毫秒写下来的同一份内容，留本地那份即可
-  return a
+  // 时间与设备都撞上（同一台设备同一毫秒写了两份不同内容）：按序列化结果定死赢家，
+  // 让两端各拿 (自己的, 对方的) 算出的结果一致 —— 与 work-log / contacts 的口径相同。
+  // 直接 return a 会让合并依赖输入顺序，两端各留一份、来回覆盖出假提交。
+  return JSON.stringify(a) >= JSON.stringify(b)
+    ? a
+    : b
 }
 
 /**

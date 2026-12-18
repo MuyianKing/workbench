@@ -328,7 +328,8 @@
 | | `wb_pool` | 选号顺序（积分到期时刻 / 优先级 / 加入时间 / 跳过额度标记） |
 | | `wb_router` | 路由表 |
 | | `wb_server` | 本地 HTTP/1.1 服务 |
-| | `wb_gateway` | 生命周期、状态、Tauri 命令（含任务福利那几条） |
+| | `wb_gateway` | 生命周期、状态、Tauri 命令 |
+| | `wb_gateway_perks` | 任务福利那 10 条命令与编排（`wb_gateway` 的子模块，经 `pub use` 对外呈现，命令注册路径不变） |
 | 界面 | `components/gateway/*` | 看板（账号 / 用量 / 请求 / 福利 / 模型五栏）与接入信息弹层 |
 
 **协议无关设施**有两类：Rust 侧 `common.rs`（时间 / 截断 / 打码 / 历法换算 / uid 白名单 / 密钥尾号）与
@@ -387,8 +388,9 @@ JSON 让用户抄进密码管理器，另一台设备把它贴回来，**不必�
 
 ### 任务福利
 
-命令都在 `wb_gateway.rs`，网络与解析在 `wb_tasks.rs`；界面是 `components/gateway/PerksPane.vue`（「福利」页签，请求栏与模型栏
-之间）。
+命令都在 `wb_gateway_perks.rs`（2026-12-18 从 `wb_gateway.rs` 拆出的子模块，经 `pub use` 对外呈现；共享状态 `Gateway` /
+`Inner` 仍在 `wb_gateway.rs`，子模块经 `super::` 借用、无需放宽可见性），网络与解析在 `wb_tasks.rs`；界面是
+`components/gateway/PerksPane.vue`（「福利」页签，请求栏与模型栏之间）。
 
 | 动作 | 命令 | 上游 |
 | --- | --- | --- |

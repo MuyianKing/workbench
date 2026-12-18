@@ -136,7 +136,10 @@
   `workbench/work-log.ts` 的 `addWorkLog` 里、写盘成功之后那一句 —— 页面本身不管这事，也不该管（口径见 [home.md](home.md)
   那张图）。
 
-## 涉及文件
+- **工作页的多机同步节奏收在 `composables/use-work-log-sync.ts`**（2026-12-18）：就绪判定（登录 + 配了
+  `tokenSyncRepo`）、「跑着的时候又改了就排队、这轮完补一趟」、失败文案都在 composable；页面只注入
+  `onSynced`（同步带回别人分片时把「现在」往后推一格让范围重算）与手动那颗按钮的 toast。邮件草稿仍是
+  WorkView 点击那一刻按当前视图定稿的快照，发信本身委托给 `WorkLogMailDialog`，不进同步 composable。
 
 ```
     work-log.ts         工作日志的适配包装（workbench/，整份读 / 增删改后整份落盘；多机同步也在这里编排）

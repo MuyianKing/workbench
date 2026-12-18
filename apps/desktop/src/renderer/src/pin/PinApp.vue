@@ -65,19 +65,24 @@ function clearPin(): void {
   hovering.value = false
 }
 
-function onImageLoad(): void {
+/** 报就绪：IPC 失败要落一声日志，不能 void 掉让 rejection 变成未处理异常 */
+function reportReady(): void {
   const current = record.value
   if (!current)
     return
+  window.workbench.pinReady(current.id).catch((error) => {
+    console.error('[pin] 报就绪失败（Rust 会等 1 秒超时才显示窗口）', error)
+  })
+}
+
+function onImageLoad(): void {
   // 图已经解码到页面上了：Rust 等到这一下才显示窗口（遮罩不会先收掉露出一段空窗）
-  void window.workbench.pinReady(current.id)
+  reportReady()
 }
 
 function onImageError(): void {
   failure.value = '这张图读不出来'
-  const current = record.value
-  if (current)
-    void window.workbench.pinReady(current.id)
+  reportReady()
 }
 
 onMounted(async () => {

@@ -110,6 +110,9 @@
   清单**每一行都带「实际文件」**（仓库内的绝对路径）与内容指纹（抄进 `source_hash`）；
   万一真来了确认帧就 `confirmFrame(id, false)` 挡回去；模型与思考档位沿用全局默认，
   **不新增设置**；缺 Node / Pi / 模型 / 密钥时清洗面板就地拦下并给去处，不弹窗。
+  **AI runtime 细节不进 KB store**（2026-12-18）：`stores/kb.ts` 只保留编排与状态，run / stop / abort /
+  拒确认帧改走 `workbench/ai-task.ts` 的窄接口（`runAiTask` / `stopTask` / `abortTask` / `rejectConfirm`），
+  会话 id 前缀（`aiSessionProcessId`）、`piLaunch` 的 program/args 都在那一层收口 —— AI 侧改进程规则不再波及 KB。
 - **扫描 / 读文件只认仓库内两层，有关联的以本机为准**：`kb_scan` 扫整棵仓库（任意后缀、
   带 `abs`，噪音名单复用 `notes::is_skipped_entry`）、带回清单原文，并顺路对本机关联的
   源头文件夹逐文件算 SHA-256（`links` 参数是「知识库名 → 本机源头文件夹」）；
@@ -239,4 +242,6 @@
                          编排；**清洗的全程驱动**（源头同步 → 上传硬前置 → 专用 Pi 会话
                          不进 AI 页树 → 重建索引 → 再上传）；打开页面后台拉一次远端；
                          打开的原始文件只读查看；重建索引（stores/）
+    ai-task.ts           一次性 AI 任务的窄接口（workbench/）：run / stop / abort / 拒确认帧，
+                         把 piLaunch 参数与 aiSessionProcessId 前缀收在适配层，供 KB 清洗调用
 ```

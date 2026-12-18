@@ -30,6 +30,10 @@ export function useTokenUsage(options: TokenUsageOptions = {}) {
 
   let timer: number | null = null
   let unsubscribe: (() => void) | null = null
+  /** 在途的那一次实读：定时器与同步广播可能同时触发，共用它，不各读一遍 */
+  let inFlight: Promise<void> | null = null
+  /** 在途期间又来了触发：收尾后再补一次，避免漏掉触发那一刻的新数据 */
+  let trailing = false
 
   function applyResult(res: Result<TokenUsageResult>): void {
     if (!res.ok || !res.data)
@@ -39,7 +43,8 @@ export function useTokenUsage(options: TokenUsageOptions = {}) {
     options.onData?.(res.data)
   }
 
-  async function refresh(): Promise<void> {
+  /** 真正的实读（只有 refresh 调；boot 的快照不走这里） */
+  async function readLive(): Promise<void> {
     loading.value = true
     try {
       applyResult(await window.workbench.getTokenUsage())
@@ -48,6 +53,31 @@ export function useTokenUsage(options: TokenUsageOptions = {}) {
       loading.value = false
       readOnce.value = true
     }
+  }
+
+  /**
+   * 单飞刷新：同一时刻只有一次实读在跑，后来的触发共用它。
+   * 跑完时若期间又来过触发，再补一次 —— 既不重复读盘，也不丢新数据。
+   */
+  function refresh(): Promise<void> {
+    if (inFlight) {
+      trailing = true
+      return inFlight
+    }
+    const task = (async () => {
+      try {
+        await readLive()
+      }
+      finally {
+        inFlight = null
+        if (trailing) {
+          trailing = false
+          await refresh()
+        }
+      }
+    })()
+    inFlight = task
+    return task
   }
 
   /** 首屏那一步：只读本地快照（几毫秒），应用完再实读覆盖它（顺序见文件头） */
