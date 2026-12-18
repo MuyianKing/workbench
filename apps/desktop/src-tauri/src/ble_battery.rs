@@ -303,7 +303,7 @@ mod tests {
     }
 
     fn first_ink(rgba: &[u8]) -> [u8; 3] {
-        let px = rgba.chunks_exact(4).find(|p| p[3] == 255).expect("图标上有字");
+        let px = rgba.as_chunks::<4>().0.iter().find(|p| p[3] == 255).expect("图标上有字");
         [px[0], px[1], px[2]]
     }
 
@@ -312,7 +312,7 @@ mod tests {
         for p in [None, Some(7), Some(55), Some(100), Some(255)] {
             let (rgba, w, h) = icon_rgba(p, false);
             assert_eq!(rgba.len(), (w * h * 4) as usize);
-            assert!(rgba.chunks_exact(4).any(|px| px[3] == 255), "{p:?} 没画出像素");
+            assert!(rgba.as_chunks::<4>().0.iter().any(|px| px[3] == 255), "{p:?} 没画出像素");
         }
     }
 

@@ -158,13 +158,13 @@ mod tests {
         assert_eq!(rms_level(&[0u8; 1280]), 0);
         // 满量程方波：RMS = 32767 → 1000（0.1 精度）
         let mut loud = vec![0u8; 1280];
-        for c in loud.chunks_exact_mut(2) {
+        for c in loud.as_chunks_mut::<2>().0 {
             c.copy_from_slice(&i16::MAX.to_le_bytes());
         }
         assert_eq!(rms_level(&loud), 1000);
         // 半幅正弦采样点：RMS ≈ (amplitude/√2) → ~350
         let mut sine = vec![0u8; 1280];
-        for (i, c) in sine.chunks_exact_mut(2).enumerate() {
+        for (i, c) in sine.as_chunks_mut::<2>().0.iter_mut().enumerate() {
             let s = (16384.0 * (i as f64 / 20.0 * std::f64::consts::TAU).sin()) as i16;
             c.copy_from_slice(&s.to_le_bytes());
         }
