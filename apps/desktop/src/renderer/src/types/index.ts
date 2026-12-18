@@ -59,6 +59,7 @@ export type {
   MonitorGeometry,
   OcrLine,
   OcrWord,
+  PinGeometry,
   PinPatch,
   PinRecord,
   Point,

@@ -47,10 +47,11 @@ export function clampPinSize(size: Size, ratio: number): Size {
 }
 
 /**
- * 初始尺寸：按图片原始像素，但不超过这块屏的 `maxFraction`（默认七成）。
- * 一张 4K 截图直接钉出来会盖满整块屏，用户还得再滚轮缩一次。
+ * 适应屏幕的尺寸：按一张「比屏幕大得多、比例正确的图」算出刚好放进屏幕 `maxFraction`（默认七成）
+ * 的尺寸。只给右键菜单那颗「适应屏幕」用——那是用户主动点的手动动作；钉图出来时是 1:1 原始像素
+ * （见 CaptureApp 的 pin()），不走这里。
  */
-export function initialPinSize(image: Size, viewport: Size, maxFraction = 0.7): Size {
+export function fitPinSize(image: Size, viewport: Size, maxFraction = 0.7): Size {
   const ratio = image.height > 0
     ? image.width / image.height
     : 1

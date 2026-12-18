@@ -3,10 +3,10 @@ import { ANNOTATION_TOOLS, MOSAIC_BLOCK_DEFAULT, STROKE_WIDTH_DEFAULT, TEXT_SIZE
 import { defaultToolStyle, defaultToolStyles } from './tool-style'
 
 describe('tool-style', () => {
-  it('默认档位就是最小一档（细 / 小 / 小）', () => {
-    expect(STROKE_WIDTH_DEFAULT).toBe(2)
-    expect(MOSAIC_BLOCK_DEFAULT).toBe(6)
-    expect(TEXT_SIZE_DEFAULT).toBe(16)
+  it('默认档位就是中档（中 / 中 / 中）', () => {
+    expect(STROKE_WIDTH_DEFAULT).toBe(4)
+    expect(MOSAIC_BLOCK_DEFAULT).toBe(12)
+    expect(TEXT_SIZE_DEFAULT).toBe(24)
 
     const style = defaultToolStyle()
     expect(style.strokeWidth).toBe(STROKE_WIDTH_DEFAULT)

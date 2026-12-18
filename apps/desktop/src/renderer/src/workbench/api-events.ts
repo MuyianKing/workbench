@@ -1,7 +1,7 @@
-import type { AsrConfigState, AsrIndicatorSnapshot, BallContext, BallPresent, CaptureContext, NetCounters, OcrLine, PinPatch, PinRecord, ProcessUsage, WindowState, WorkbenchApi } from '@/types'
+import type { AsrConfigState, AsrIndicatorSnapshot, BallContext, BallPresent, CaptureContext, NetCounters, OcrLine, PinGeometry, PinPatch, PinRecord, ProcessUsage, WindowState, WorkbenchApi } from '@/types'
 import { ok } from '@workbench/core'
 import { hotkeyArgs } from './api-system'
-import { guard, invoke, listen, listenReady } from './bridge'
+import { guard, invoke, listen, listenCurrent, listenReady } from './bridge'
 import * as events from './events'
 import * as state from './state'
 
@@ -98,7 +98,31 @@ export const eventsApi = {
     guard(invoke<string>('capture_save', { png, dir, name, unique }), '保存截图失败'),
   pinImage: (png: string, x: number, y: number, width: number, height: number, opacity: number) =>
     guard(invoke<PinRecord>('pin_create', { png, x, y, width, height, opacity }), '钉图失败'),
-  pinContext: () => guard(invoke<PinRecord>('pin_context'), '取钉图信息失败'),
+  // 没画标注时的快路径：只给选区与窗口几何，由 Rust 从这一场缓存的原始帧里裁（省掉整圈 base64）
+  pinFrame: (
+    rect: { x: number, y: number, width: number, height: number },
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    opacity: number,
+  ) => guard(invoke<PinRecord>('pin_create_frame', {
+    rect,
+    placement: {
+      x,
+      y,
+      width,
+      height,
+      opacity,
+    },
+  }), '钉图失败'),
+  // 池子里空闲的钉图窗拿到 null（等 pin:sync 叫醒）；有记住的图才回记录
+  pinContext: () => guard(invoke<PinRecord | null>('pin_context'), '取钉图信息失败'),
+  // 钉图窗口报「新图已经画好了」（`<img>` load / error 都报，Rust 等到它再显示窗口）
+  pinReady: (id: string) => {
+    void invoke('pin_ready', { id })
+    return Promise.resolve()
+  },
   pinState: (patch: PinPatch) => guard(invoke<PinRecord>('pin_update', { patch }), '改钉图状态失败'),
   pinClose: () => {
     void invoke('pin_close')
@@ -111,6 +135,13 @@ export const eventsApi = {
   pinCopy: () => guard(invoke<null>('pin_copy'), '复制到剪贴板失败'),
   pinSave: (dir: string, name: string, unique: boolean) =>
     guard(invoke<string>('pin_save', { dir, name, unique }), '保存钉图失败'),
+  // 钉图窗口是池子复用的：Rust 分到这张图时定向推 pin:sync（null = 收工清空），
+  // 系统拖动 / 缩放改了窗口几何后定向推 pin:geometry（只推给这一扇窗，多张钉图不串台）。
+  // 订阅用 listenCurrent：只收发给本窗口的那条（默认 listen 是 Any 目标，会收全应用的）。
+  onPinSync: (fn: (record: PinRecord | null) => void) =>
+    listenCurrent<PinRecord | null>('pin:sync', fn),
+  onPinGeometry: (fn: (geometry: PinGeometry) => void) =>
+    listenCurrent<PinGeometry>('pin:geometry', fn),
 
   // ---------- 网速球（见 docs/modules/float-ball.md） ----------
   //

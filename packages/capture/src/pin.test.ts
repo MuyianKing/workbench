@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { clampPinOpacity, clampPinSize, initialPinSize, PIN_MAX_EDGE, PIN_MIN_EDGE, PIN_OPACITY_MAX, PIN_OPACITY_MIN, zoomAround } from './pin'
+import { clampPinOpacity, clampPinSize, fitPinSize, PIN_MAX_EDGE, PIN_MIN_EDGE, PIN_OPACITY_MAX, PIN_OPACITY_MIN, zoomAround } from './pin'
 
 describe('clampPinOpacity', () => {
   it('越界的夹回区间', () => {
@@ -37,22 +37,22 @@ describe('clampPinSize', () => {
   })
 })
 
-describe('initialPinSize', () => {
+describe('fitPinSize', () => {
   const viewport = { width: 1920, height: 1080 }
 
   it('小图原样', () => {
-    expect(initialPinSize({ width: 400, height: 300 }, viewport)).toEqual({ width: 400, height: 300 })
+    expect(fitPinSize({ width: 400, height: 300 }, viewport)).toEqual({ width: 400, height: 300 })
   })
 
   it('大图按七成视口收，且保持比例', () => {
-    const size = initialPinSize({ width: 3840, height: 2160 }, viewport)
+    const size = fitPinSize({ width: 3840, height: 2160 }, viewport)
     expect(size.width).toBe(Math.round(1920 * 0.7))
     // 比例仍是 16:9（允许 1px 取整误差）
     expect(Math.abs(size.width / size.height - 16 / 9)).toBeLessThan(0.01)
   })
 
   it('又宽又高的图两面都收得住', () => {
-    const size = initialPinSize({ width: 8000, height: 6000 }, { width: 1000, height: 1000 })
+    const size = fitPinSize({ width: 8000, height: 6000 }, { width: 1000, height: 1000 })
     expect(size.width).toBeLessThanOrEqual(700)
     expect(size.height).toBeLessThanOrEqual(700)
   })

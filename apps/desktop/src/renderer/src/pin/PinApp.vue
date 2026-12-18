@@ -14,7 +14,7 @@
  * 算式在 `@workbench/capture` 的纯函数里（以光标为不动点、保持长宽比、夹上下限），这里只管接事件。
  */
 import type { PinRecord, Point } from '@/types'
-import { clampPinOpacity, clampPinSize, defaultCaptureName, initialPinSize, splitPath, zoomAround } from '@workbench/capture'
+import { clampPinOpacity, clampPinSize, defaultCaptureName, fitPinSize, splitPath, zoomAround } from '@workbench/capture'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { assetUrl } from '@/workbench/bridge'
 import PinMenu from './PinMenu.vue'
@@ -24,6 +24,10 @@ const imageUrl = ref('')
 const failure = ref('')
 const hovering = ref(false)
 const menu = ref<{ x: number, y: number } | null>(null)
+/** `pin:sync` 的订阅收尾函数（窗口池复用，新图靠这条事件换画面） */
+let stopSync: (() => void) | undefined
+/** 系统拖动 / 缩放的几何订阅收尾函数 */
+let stopGeometry: (() => void) | undefined
 
 /** 缩放档：一次滚轮走 10% */
 const ZOOM_STEP = 1.1
@@ -34,20 +38,84 @@ const opacity = computed(() => (record.value
   ? record.value.opacity / 100
   : 1))
 
-onMounted(async () => {
-  const result = await window.workbench.pinContext()
-  const info = result.ok ? result.data : undefined
-  if (!info) {
-    failure.value = result.error ?? '这张钉图已经不在了'
+/** 把这一扇窗当前该显示的那张图换上去（窗口池复用：同一页先空后接图是常态） */
+function applyRecord(info: PinRecord): void {
+  if (record.value?.id === info.id) {
+    // `pin:sync` 与起手补问 `pinContext` 可能先后到同一条：不重置图片，也不重复报就绪
+    record.value = {
+      ...record.value,
+      ...info,
+    }
     return
   }
+  failure.value = ''
+  menu.value = null
+  hovering.value = false
   record.value = info
   // 图片由 Rust 按文件授权给 asset 协议（见 pin.rs），这里拿到的是能直接加载的 URL
   imageUrl.value = assetUrl(info.file)
+}
+
+/** 收工 / 池子空闲态：清掉上一张图，等 `pin:sync` 叫下一张（窗口这时已被 Rust 藏起来） */
+function clearPin(): void {
+  record.value = null
+  imageUrl.value = ''
+  failure.value = ''
+  menu.value = null
+  hovering.value = false
+}
+
+function onImageLoad(): void {
+  const current = record.value
+  if (!current)
+    return
+  // 图已经解码到页面上了：Rust 等到这一下才显示窗口（遮罩不会先收掉露出一段空窗）
+  void window.workbench.pinReady(current.id)
+}
+
+function onImageError(): void {
+  failure.value = '这张图读不出来'
+  const current = record.value
+  if (current)
+    void window.workbench.pinReady(current.id)
+}
+
+onMounted(async () => {
+  // 订阅**先**挂上，而且等它真的挂上：窗口池复用后 Rust 推一条 `pin:sync` 就换了画面，
+  // 挂上之前被分配到的那张由稍后的 `pinContext` 补问接住（与遮罩同一条口径）。
+  stopSync = await window.workbench.onPinSync((next) => {
+    if (next)
+      applyRecord(next)
+    else
+      clearPin()
+  })
+  // 拖动是系统在搬窗口，前端不参与；Rust 每次几何变动会定向推给这一扇窗，刷新记账，
+  // 否则滚轮缩放拿旧坐标算不动点会把图挪回拖动前的位置
+  stopGeometry = await window.workbench.onPinGeometry((geometry) => {
+    if (!record.value)
+      return
+    record.value = {
+      ...record.value,
+      ...geometry,
+    }
+  })
   window.addEventListener('keydown', onKeyDown)
+
+  // 再补问一次：订阅生效之前分到的图由这里接住；池子空闲时回 null，安静等下一张
+  const result = await window.workbench.pinContext()
+  if (!result.ok) {
+    failure.value = result.error ?? '取钉图信息失败'
+    return
+  }
+  if (result.data)
+    applyRecord(result.data)
 })
 
-onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown))
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKeyDown)
+  stopSync?.()
+  stopGeometry?.()
+})
 
 function onKeyDown(event: KeyboardEvent): void {
   if (event.key !== 'Escape')
@@ -141,7 +209,8 @@ async function saveAs(): Promise<void> {
 }
 
 /**
- * 适应屏幕：把窗口收回「最长边占这块屏七成」的尺寸（与刚钉出来时同一把尺子）。
+ * 适应屏幕：把窗口收回「最长边占这块屏七成」的尺寸（右键菜单里用户主动点的手动动作，
+ * 不是钉出来时的自动行为——钉图出来是 1:1 原始像素）。
  *
  * 不是「恢复成原始像素」—— 记账里存的是长宽比与窗口尺寸，没有图片的原始像素尺寸；
  * 一张 4K 截图按原尺寸铺在屏幕上本来也超出屏幕。
@@ -156,7 +225,7 @@ async function fitToScreen(): Promise<void> {
     height: window.screen.height * (window.devicePixelRatio || 1),
   }
   // 拿一个「比屏幕大得多、但比例正确」的假图去量，量出来就是能放下的最大尺寸
-  const size = initialPinSize({ width: current.ratio * 10000, height: 10000 }, viewport)
+  const size = fitPinSize({ width: current.ratio * 10000, height: 10000 }, viewport)
   await apply({ width: size.width, height: size.height })
 }
 </script>
@@ -179,6 +248,8 @@ async function fitToScreen(): Promise<void> {
       alt=""
       data-tauri-drag-region
       draggable="false"
+      @load="onImageLoad"
+      @error="onImageError"
     >
 
     <div v-if="failure" class="pin__failure">

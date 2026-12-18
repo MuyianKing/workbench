@@ -7,6 +7,7 @@ import type { Result } from '@workbench/core'
 import type {
   CaptureContext,
   OcrLine,
+  PinGeometry,
   PinPatch,
   PinRecord,
 } from '../index'
@@ -91,8 +92,28 @@ export interface CaptureChannel {
     opacity: number,
   ) => Promise<Result<PinRecord>>
 
-  /** 钉图窗口问自己的记账（图片路径、长宽比、不透明度） */
-  pinContext: () => Promise<Result<PinRecord>>
+  /**
+   * 没画标注时的钉图快路径：只把这块屏画布坐标上的选区与窗口几何交给 Rust，
+   * 由它从这一场缓存的原始帧里裁出 PNG 落盘、复用钉图窗口 —— 不走
+   * 「JS 合成 → PNG → base64 → IPC」那一圈。
+   */
+  pinFrame: (
+    rect: { x: number, y: number, width: number, height: number },
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    opacity: number,
+  ) => Promise<Result<PinRecord>>
+
+  /**
+   * 钉图窗口问自己的记账（图片路径、长宽比、不透明度）。
+   * 池子里的空闲窗回 `null` —— 页面据此安静等 `pin:sync`，不当成错误。
+   */
+  pinContext: () => Promise<Result<PinRecord | null>>
+
+  /** 钉图窗口报「新图已经画好了」（`<img>` load / error 都报；Rust 等到它再显示窗口） */
+  pinReady: (id: string) => Promise<void>
 
   /** 改钉图状态：窗口几何交给系统，记账跟着更新 */
   pinState: (patch: PinPatch) => Promise<Result<PinRecord>>
@@ -108,6 +129,20 @@ export interface CaptureChannel {
 
   /** 把这张钉图另存一份 */
   pinSave: (dir: string, name: string, unique: boolean) => Promise<Result<string>>
+
+  /**
+   * 钉图窗口是池子复用的：Rust 给这一扇窗分到一张图时定向推 `pin:sync`
+   * （`null` = 这张图收工了，清掉画面等下一张）。订阅要等它真的挂上再 resolve
+   * （与截图遮罩同一条口径：先订阅、再补问 `pinContext`，顺序反了会漏中间那条）。
+   */
+  onPinSync: (fn: (record: PinRecord | null) => void) => Promise<() => void>
+
+  /**
+   * 系统拖动 / 缩放改了钉图窗口的几何（Rust 经 pin:geometry 定向推给这一扇窗）。
+   * 前端据此刷新自己的记账 —— 拖动是系统在搬窗口，前端不参与，不然下一次滚轮缩放
+   * 会拿拖动前的旧坐标算不动点，把图挪回旧位置。
+   */
+  onPinGeometry: (fn: (geometry: PinGeometry) => void) => Promise<() => void>
 
   /** 截图失败（Rust 侧抓屏 / 铺遮罩出错）：主窗口据此弹一条提示 —— 那时界面多半看不见 */
   onCaptureFailed: (fn: (message: string) => void) => () => void

@@ -72,6 +72,14 @@ export interface PinPatch {
   opacity?: number
 }
 
+/** 系统拖动 / 缩放后窗口的真实几何（Rust 经 pin:geometry 推给对应钉图窗口） */
+export interface PinGeometry {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
 // ---------- 取字（capture_ocr，见 src-tauri/src/ocr.rs） ----------
 
 /**

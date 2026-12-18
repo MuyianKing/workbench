@@ -8,13 +8,17 @@
 `components/settings/CapturePane.vue`。
 跨模块通用事实见 [features-and-architecture.md](../features-and-architecture.md)，红线见 [AGENTS.md](../../AGENTS.md)。
 
-**先读这一段就够了**——下面十条红线，破一条就是 bug；每条的依据、边界与踩坑都在后面按主题分的十节里，改到哪块读哪块。
+**先读这一段就够了**——下面这些红线，破一条就是 bug；每条的依据、边界与踩坑都在后面按主题分的十节里，改到哪块读哪块。
 
 - 抓屏只在 Rust 侧（`screen.rs` 的 `BitBlt` + `GetDIBits`），WebView2 没有 `getDisplayMedia`。
 - 一块屏一块遮罩窗口、不跨屏；窗口位置与尺寸一律给物理像素。
 - 遮罩窗口预建池化、收工只藏不关；别改回「一场一建一关」或「先显示再等画面」。
 - 遮罩与钉图是独立 HTML 入口，只装适配层，不装 store、不 initState。
-- 整帧 Rust → 渲染层走二进制 IPC；渲染层 → Rust 的最终图仍走 base64；帧不走 asset 协议（钉图可以）。
+- 整帧 Rust → 渲染层走二进制 IPC；渲染层 → Rust 的最终图仍走 base64（**无标注钉图走 `pin_create_frame` 快路径，只传选区矩形**）；
+  帧不走 asset 协议（钉图可以）。
+- **钉图窗口也是池子（槽标签 `pin-<槽号>`、预建复用）**：窗口与记账的映射只在内存（`PinState::active`），
+  `pin:sync` / `pin:geometry` 必须定向 `emit_to`（广播会让别的钉图一起换图/动几何）；关掉只藏不关退回池子；
+  新图解码完（`pin_ready`）才显示窗口，遮罩因此能一直撑到钉图画出来。
 - 系统剪贴板自己写 Win32（CF_DIBV5 + CF_DIB + `PNG`），不走 `navigator.clipboard`；DPI 按截到那块屏写
   `96 × scale`（注意不是 72 DPI），PNG 另补 `pHYs`。
 - 两条热键由渲染层推值、`apply_hotkeys` 一次装齐；注册失败必须在界面上说出来。
@@ -65,7 +69,11 @@
   **Rust → 渲染层的整帧走二进制 IPC**（返回 `tauri::ipc::Response`，JS 是 `ArrayBuffer` → Blob →
   `createImageBitmap`），这是最大一笔载荷，base64 多 33% 体积与两次编解码；**渲染层 → Rust 的最终图仍走 base64**
   （命令参数只走 JSON，没有原始字节通道）。**复制快路径**：没画标注走 `capture_copy_frame`，只把选区矩形给
-  Rust（帧本来就是它抓的），连 PNG 都不搬。**帧不走 asset 协议**（钉图可以）：遮罩要把帧画到画布并
+  Rust（帧本来就是它抓的），连 PNG 都不搬；**钉图同一条快路径**：没画标注走 `pin_create_frame`，Rust 从
+  这一场的缓存帧裁出选区写 `pins\<id>.png`（整屏直接复用原 PNG，非整屏按 `Fast + Sub` 重编一次；
+  裁剪按行切片 `extend_from_slice` 走 memcpy，**不走 `imageops::crop_imm(..).to_image()`** ——
+  那条泛型逐像素路径在未优化调用方里实测 1.9MP 要 ~40ms，切片拷贝只要 ~2ms），
+  只有画了标注（只有渲染层会画）才走 `pin_create` 的 base64 往返。**帧不走 asset 协议**（钉图可以）：遮罩要把帧画到画布并
   `getImageData`（取色 / 马赛克）与 `toBlob`（复制 / 保存 / 钉图），asset 对页面是跨源的，`drawImage` 进画布
   会污染，这两个调用都抛 SecurityError（冒烟时先按 asset 走，`getImageData` 抛在 `onPointerMove` 最前面，
   把整个拖拽打断，症状是「选区怎么拖都出不来」）。字节包成 Blob 与页面同源，没这问题；钉图只摆图不读像素，
@@ -127,7 +135,7 @@
   `rememberStyle` / `recallStyle`）：每条工具
   记着自己的颜色、线宽（马赛克格子、文字字号）。参数一变就写回工具条上**正摆着**的那个工具（`optionTool`，
   包括选中 / 当前那条标注的工具），切工具时读回新工具那份 —— 否则两条工具来回切一次，刚调好的线宽 / 字号
-  就被带跑。**默认一律最小档**（线宽 2 / 马赛克 6 / 字号 16）；遮罩跨场复用，上一场记下的档位下一场接着用。
+  就被带跑。**默认一律中档**（线宽 4 / 马赛克 12 / 字号 24）——一上手就看得清；遮罩跨场复用，上一场记下的档位下一场接着用。
 - **松手不算定稿，去画下一个才算**（`freshId` / `freshOf` / `settleFresh` / `commitEdit`）：刚画完那条
   （矩形 / 椭圆 / 箭头 / 马赛克 / 笔迹 / 落下的文字）仍是「当前」—— 松手设成选中（虚线框 + 把手 +
   `Delete`）、工具条跟它（`optionTool` 先看 `freshId`）、按它身上是移动它而非起笔（命中 `hitTestAnnotation`，
@@ -201,7 +209,9 @@
 
 ### 落点、设置与 capability
 
-- **数据落点**：截图的每一帧**只在内存里**（不落盘、没有临时目录要收拾）；**唯一例外是取字走微信引擎时**：
+- **数据落点**：截图的每一帧**只在内存里**（不落盘、没有临时目录要收拾；会话期间 `Frame` 同时留 PNG 字节与
+  解码后的 RGBA 像素 —— 钉图快路径按行切片直接从原图裁，省掉每次重解整屏 PNG 的 ~18ms，
+  代价是截图会话期间每块屏多占一份 4 字节/像素，收工随帧一起丢）；**唯一例外是取字走微信引擎时**：
   裁剪图落临时 PNG（`%TEMP%\workbench-wxocr-<task>.png`），认完立刻删（错误路径也有 Drop 兜底）；钉图的图在
   数据目录的 `pins\<id>.png`（安装版 `%APPDATA%\Workbench\data\`，开发版 `%APPDATA%\Workbench-dev\data\`）、
   记账在同目录的 `pins.json`（JsonStore 防抖落盘，退出前 `flush_all` 一起写）。都没进同步仓库。
@@ -302,7 +312,7 @@ WebView2 窗口比整个预算还贵**（起 webview、加载 JS 包、跑起 Vu
 
 **这张表是把帧改成二进制 IPC 之前量的**（2026-10），帧那一行与合计需按新路径复测；其余不受影响。三件事
 值得记住：**建窗口那一笔是热身省掉的**（最值钱）；**取帧与内容相关**（4.28MB 就是这么来的）；**dev 下多
-几百毫秒**，在 Cargo.toml 里给 `image` / `png` / `flate2` / `fdeflate` / `miniz_oxide` 开了 `opt-level = 3`
+几百毫秒**，在 Cargo.toml 里给 `image` / `png` / `flate2` / `fdeflate` / `miniz_oxide` / `simd-adler32` / `crc32fast` 开了 `opt-level = 3`
 （同屏 295ms → 158ms）。
 
 ### 剪贴板这条路
@@ -320,8 +330,10 @@ WebView2 窗口比整个预算还贵**（起 webview、加载 JS 包、跑起 Vu
 - **DPI 的一条线**：两条复制命令都从 `window.scale_factor()` 取（遮罩一块屏一个窗口，它就是那块屏的缩放），
   在 `abort` 之前算好；`pin_copy` 取钉图窗口当前所在那块屏的缩放 —— 记账里没有「当初截自哪块屏」，而它已经
   摆在这块屏上了。三个入口都只往 `write_png` / `write_rgba` 传一个 `dpi`，构 DIB 与插 `pHYs` 都在 `clipboard.rs` 里。
-- 依赖档位见 `Cargo.toml`：`base64` 在 dev、`image` / `png` / `flate2` / `fdeflate` / `miniz_oxide` 在
-  release 都按 `opt-level = 3`（release 全局是 `s`，按体积编的解码会慢一截）。**这些数要在 release 里量**。
+- 依赖档位见 `Cargo.toml`：`base64` 在 dev、`image` / `png` / `flate2` / `fdeflate` / `miniz_oxide` /
+  `simd-adler32` / `crc32fast` 在 dev 与 release 都按 `opt-level = 3`（release 全局是 `s`，按体积编的解码会慢一截；
+  png 0.18 的 deflate 校验和走 `simd-adler32`、块校验走 `crc32fast`，漏掉它们 dev 下编码要多付几十毫秒）。
+  **这些数要在 release 里量**。
 
 ### 取字这条路
 
@@ -399,10 +411,36 @@ WebView2 窗口比整个预算还贵**（起 webview、加载 JS 包、跑起 Vu
 + **`transparent(true)`**（透明度只能靠 CSS `opacity`，而 WebView2 窗口底色默认不透明 —— 不开 transparent，
 透出来的是窗口底色而不是桌面；`html` / `body` 也必须真透明）。**拖动交给系统**（整张标
 `data-tauri-drag-region`），位置不用前端回传：Rust 挂 `Moved` / `Resized` 把几何读回来补记（`sync_geometry`，
-JsonStore 防抖把拖动连发合并成一次写）。滚轮缩放**以光标为不动点**（`zoomAround`）并保持长宽比、夹上下限
+JsonStore 防抖把拖动连发合并成一次写）。
+
+滚轮缩放**以光标为不动点**（`zoomAround`）并保持长宽比、夹上下限
 （`clampPinSize`），Ctrl+滚轮调透明度。**尺寸与位置一律取整**：`pin_update` 收 u32/i32，`* 1.1` 的小数会被
 serde 拒掉（`invalid type: floating point …, expected u32`，踩过）。记账里的路径 / 尺寸 / 透明度下次启动由
 `restore` 照原样钉回；Alt+F4 关掉时也要抹掉记账（否则下次又把已关的图钉回）。
+
+**窗口池（预建 + 复用，`pin.rs`）**：建一块 WebView2 窗口比钉图本身还贵（起 webview + 加载 JS 包 + Vue），
+所以钉图不再一张图一个窗口：标签按**槽**走 `pin-<槽号>`（capabilities 的 `pin-*` 通配），窗口与记账的
+对应关系只在内存 `PinState::active`（`window label → 记账 id`），不进 `pins.json`。启动后 `prewarm` 在
+后台线程预建一块藏在屏幕外的空闲窗（上限 1 块；不够就现建、关掉多余的空闲窗直接 `close`，不无限囤 webview）；
+钉图时 `acquire_window` 先从 `idle` 取，没有才现建。分配链路是：写图 → 挂记账/映射/就绪哨兵 → 摆几何 →
+定向 `emit_to(EventTarget::webview_window(label))` 推 `pin:sync`（带 `PinRecord`）→ 等窗口 `pin_ready`
+（`<img>` load / error 都报，1s 兜底，超时也显示不卡遮罩）→ `show()`。**显示必须等画面就绪**：否则先收遮罩、
+后解码会露出一段透明空窗，看起来像无响应。关掉钉图（`close` / Esc / 双击 / 托盘「关掉所有钉图」）先删记账与
+图片文件、藏窗、定向推 `pin:sync(null)` 清空页面，再把标签退回 `idle`（池子满了才真关窗）；被系统 Alt+F4
+关掉的窗由 `CloseRequested` 清记账，窗口销毁、不回收（下次现建）。`pin_context` 在池子空闲时回 `null`，
+`PinApp` 先 `onPinSync`（`listenCurrent`，只收本窗目标的事件）、再补问 `pin_context`，所以池子窗口一建出来
+就被分配的那种竞态也不会丢图。**事件定向两条**：`pin:sync` 与 `pin:geometry` 都用 `emit_to` 只发本窗
+（`window.emit` 是全局广播，多张钉图会串台）；前端对应必须用当前 `WebviewWindow` 的 `listen`（`listenCurrent`
+走 `target: { kind: 'WebviewWindow', label }`，默认 `event.listen` 是 `Any` 目标，收不到带目标的定向过滤）。
+**新图就绪握手**：`pin_ready` 带记账 id，只放行 `pending_ready` 里对得上的那一条（上一张迟到的 ready 不会
+把下一张放过去）；`restore` 的启动恢复不等 ready（主线程忙着起窗，页面加载完自己 `pin_context` 认领）。
+
+**拖动后的几何会同步回前端**：拖动是系统在搬窗口（`data-tauri-drag-region`），前端不参与 —— 但滚轮缩放要以光标为不动点、用窗口**当前**位置算（`zoomAround`），所以 Rust 的 `sync_geometry`（`Moved` / `Resized`）在几何变化时除落盘外，还定向推一条 `pin:geometry`（`emit_to` 只发这一扇窗，多张钉图不串台），`PinApp` 据此刷新 `record`。不推的话 `record.x/y` 停在拖动前的位置，下一次滚轮会把图挪回旧位置（用户报「钉到右上角，滚轮缩放又跑回中间」）。`pinState` 那条自更新路径不会回推：`update` 先把新几何写进记账，随后 `sync_geometry` 发现几何一致会早退，只有真正的系统拖动才推事件。
+
+**钉出来是 1:1**：钉图窗口尺寸取选区的物理像素（`CaptureApp` 的 `pin()` 用 `clampPinSize` 只做物理安全夹取，
+不改比例），**不再按屏幕七成自动缩小**——那会让人觉得「钉出来被缩放了」。七成那把尺子只留给右键菜单那颗
+「适应屏幕」（用户主动点的手动动作，`@workbench/capture` 的 `fitPinSize`，只夹上下限不改这个语义）。代价是
+一张 4K 选区按原尺寸钉出来会盖满甚至超出屏幕，此时用户自己滚轮缩一次或点「适应屏幕」。
 
 ### 验证
 
@@ -424,7 +462,9 @@ serde 拒掉（`invalid type: floating point …, expected u32`，踩过）。�
 屏数 → `.capture__stage` 尺寸等于这块屏物理像素 → **画布取一个像素、alpha 是 255**（证明 BitBlt → PNG →
 二进制 IPC → Blob → `drawImage` 通了）→ 合成 PNG 有几十上百 KB → `abortCapture` 后**target 还在**（复用）、
 画布 alpha 回 0、再问 `captureContext` 应回「截图会话已经结束了」→ 再 `beginCapture` 一次照常（第二场走
-复用）→ `pinImage` / `pinContext` / `pinState`（透明度）/ `pinClose` 各走一遍。
+复用）→ `pinImage` / `pinFrame` / `pinContext` / `pinReady` / `pinState`（透明度）/ `pinClose` 各走一遍
+（池子生效的判据：应用起来后 `/json/list` 里就有 `pin.html` target（`pin-0`，藏在屏幕外）；关掉一张钉图后
+target 还在、`pinContext` 回 null，再钉一张同一窗口复用）。
 
 **「帧画上去了没有」必须另起一遍生产态**（`pnpm run build` 的 exe，或按
 [dev-notes/browser-preview-verification.md](../dev-notes/browser-preview-verification.md) 手搓一个 —— 关键是

@@ -21,6 +21,12 @@ interface TauriGlobalApi {
   event?: {
     listen: <T>(event: string, handler: (event: { payload: T }) => void) => Promise<() => void>
   }
+  webviewWindow?: {
+    getCurrentWebviewWindow?: () => {
+      label?: string
+      listen: <T>(event: string, handler: (event: { payload: T }) => void) => Promise<() => void>
+    }
+  }
 }
 
 declare global {
@@ -103,6 +109,25 @@ export function listen<T>(event: string, handler: (payload: T) => void): () => v
 export function listenReady<T>(event: string, handler: (payload: T) => void): Promise<() => void> {
   const registered = window.__TAURI__?.event?.listen<T>(event, ({ payload }) => handler(payload))
   return registered ?? Promise.resolve(() => {})
+}
+
+/**
+ * 只订阅**推给当前这一扇窗**的事件，等订阅真的挂上再返回取消函数。
+ *
+ * 与 `listenReady` 的区别在 Tauri 的事件目标：`event.listen` 默认挂在 `Any` 上，
+ * 谁广播的都收（全应用都算）；要只收发给自己的那条（多扇钉图窗各用各的），
+ * 得用当前 `WebviewWindow` 的 `listen`（目标就是这扇窗的标签），
+ * Rust 侧相应走 `emit_to(EventTarget::webview_window(label))`。
+ */
+export function listenCurrent<T>(event: string, handler: (payload: T) => void): Promise<() => void> {
+  const current = window.__TAURI__?.webviewWindow?.getCurrentWebviewWindow?.()
+  if (current?.listen) {
+    return current
+      .listen<T>(event, ({ payload }) => handler(payload))
+      .catch(() => () => {})
+  }
+  // 浏览器预览 / 非 Tauri 环境：没有事件可收
+  return Promise.resolve(() => {})
 }
 
 /**

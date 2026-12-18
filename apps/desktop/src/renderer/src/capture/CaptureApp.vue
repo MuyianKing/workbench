@@ -44,6 +44,7 @@ import {
   annotationHandles,
   autoToolbarPosition,
   canvasToViewport,
+  clampPinSize,
   clampRect,
   clampToolbarPosition,
   defaultCaptureName,
@@ -63,7 +64,6 @@ import {
   hitHandle,
   hitTestAnnotation,
   hitTestAnnotations,
-  initialPinSize,
   layoutOcrSpans,
   MAGNIFIER_SIDE,
   MAGNIFIER_ZOOM,
@@ -1585,30 +1585,52 @@ async function save(): Promise<void> {
 }
 
 async function pin(): Promise<void> {
-  const png = await pngBase64()
   const rect = selection.value
   const frame = monitor.value
-  if (!png || !rect || !frame) {
+  if (!rect || !frame || !hasSelection.value) {
     failure.value = '还没选好要截的区域'
     return
   }
 
-  const size = initialPinSize(
-    {
-      width: Math.round(rect.width),
-      height: Math.round(rect.height),
-    },
-    { width: frame.width, height: frame.height },
+  // 选区取整并夹回这一帧内（与复制快路径同一套口径）：窗口位置、尺寸与 Rust 裁图都用这一份
+  const crop = clampRect({
+    ...rect,
+    x: Math.round(rect.x),
+    y: Math.round(rect.y),
+  }, fullRect())
+  const cropRect = {
+    x: Math.round(crop.x),
+    y: Math.round(crop.y),
+    width: Math.max(1, Math.round(crop.width)),
+    height: Math.max(1, Math.round(crop.height)),
+  }
+
+  // 1:1 钉出：窗口尺寸就是选区的物理像素，不再按屏幕七成缩小（那会让人觉得「钉出来被缩放了」）。
+  // clampPinSize 只做物理像素的安全夹取（太小抓不住、太大系统不认），不改变比例。
+  const size = clampPinSize(
+    { width: cropRect.width, height: cropRect.height },
+    cropRect.width / Math.max(cropRect.height, 1),
   )
   // 钉图窗口就摆在选区原处：虚拟桌面物理坐标 = 这块屏的原点 + 选区在本屏的位置
-  const result = await window.workbench.pinImage(
-    png,
-    frame.x + Math.round(rect.x),
-    frame.y + Math.round(rect.y),
-    size.width,
-    size.height,
-    options.value?.pinOpacity ?? 100,
-  )
+  const x = frame.x + cropRect.x
+  const y = frame.y + cropRect.y
+  const opacity = options.value?.pinOpacity ?? 100
+  const hasMarks = annotations.value.length > 0 || Boolean(draft.value) || Boolean(textEditing.value)
+
+  // 没画标注走快路径：Rust 手里有本场原始帧，直接裁出选区落盘、复用钉图窗口，
+  // 省掉「浏览器整帧合成 → PNG 编码 → base64 → IPC」那一整圈（标注只有渲染层会画，有标注才走老路）
+  let result: Awaited<ReturnType<typeof window.workbench.pinFrame>>
+  if (!hasMarks) {
+    result = await window.workbench.pinFrame(cropRect, x, y, size.width, size.height, opacity)
+  }
+  else {
+    const png = await pngBase64()
+    if (!png) {
+      failure.value = '还没选好要截的区域'
+      return
+    }
+    result = await window.workbench.pinImage(png, x, y, size.width, size.height, opacity)
+  }
   if (!result.ok) {
     failure.value = result.error ?? '钉图失败'
     return

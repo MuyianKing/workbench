@@ -36,7 +36,7 @@
 //! 冻结帧是整块不透明的画布，画上去之后外观与以前完全一致。
 
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
 use tauri::{
@@ -118,6 +118,9 @@ struct Session {
 struct Frame {
     info: MonitorFrame,
     png: Vec<u8>,
+    /// 这一帧解码后的像素也留着（只在截图会话期间）：钉图裁剪快路径直接从它按行拷选区，
+    /// 不必每次把整屏 PNG 再解一遍（1920×1080 实测省 ~18ms）。会话收工时随帧一起丢掉。
+    rgba: Arc<image::RgbaImage>,
 }
 
 /// 遮罩窗口 + 这场会话。窗口是**跨场复用**的（见文件头），所以两件事分开记：
@@ -250,6 +253,7 @@ fn start(app: &AppHandle) -> Result<usize, String> {
                 scale: spec.scale,
             },
             png,
+            rgba: Arc::new(image),
         });
     }
 
@@ -583,7 +587,7 @@ fn create_overlay_window(
 /// **必须在窗口第一次显示之前设**，所以建窗口时来一次；`show_overlay` 里再补一次，
 /// 因为 tao 每次改窗口样式都会 `SetWindowLongW`，有可能把这个属性带掉。
 /// 设不上（旧系统不认这个属性）也无所谓：最坏就是那段过渡还在。
-fn disable_transitions(window: &WebviewWindow) {
+pub(crate) fn disable_transitions(window: &WebviewWindow) {
     use windows_sys::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_TRANSITIONS_FORCEDISABLED};
 
     let Ok(handle) = window.hwnd() else {
@@ -929,6 +933,13 @@ pub fn capture_copy_frame(
 }
 
 pub(crate) fn take_frame_png(window: &WebviewWindow, app: &AppHandle) -> Result<Vec<u8>, String> {
+    Ok(take_frame(window, app)?.0)
+}
+
+fn take_frame(
+    window: &WebviewWindow,
+    app: &AppHandle,
+) -> Result<(Vec<u8>, Arc<image::RgbaImage>), String> {
     let index = overlay_index(window.label()).ok_or("这个窗口不是截图遮罩")?;
     let state = app.state::<CaptureState>();
     let guard = state.0.lock().expect("锁中毒");
@@ -938,7 +949,47 @@ pub(crate) fn take_frame_png(window: &WebviewWindow, app: &AppHandle) -> Result<
         .iter()
         .find(|frame| frame.info.index == index)
         .ok_or("找不到这块屏的截图")?;
-    Ok(frame.png.clone())
+    Ok((frame.png.clone(), Arc::clone(&frame.rgba)))
+}
+
+/// 从这一场的原始帧裁出选区，返回可落盘的 PNG 字节与这张裁剪图的像素尺寸。
+///
+/// 钉图无标注快路径（`pin_create_frame`）用：图本来就是 Rust 抓的、缓存在会话里，
+/// 不必搬到渲染层重编一遍再 base64 搬回来。整屏选区直接复用缓存的那份 PNG 字节；
+/// 非整屏时按同一编码档（`Fast` + `Sub`）裁完重编一次。
+pub(crate) fn crop_frame_png(
+    window: &WebviewWindow,
+    app: &AppHandle,
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
+) -> Result<(Vec<u8>, u32, u32), String> {
+    let (png, image) = take_frame(window, app)?;
+    let (left, top, crop_width, crop_height) =
+        clamp_region(image.width(), image.height(), x, y, width, height)?;
+
+    if left == 0 && top == 0 && crop_width == image.width() && crop_height == image.height() {
+        return Ok((png, image.width(), image.height()));
+    }
+
+    // 按行切片拷出选区，不再走 `image::imageops::crop_imm(..).to_image()`：
+    // 那条是泛型逐像素路径，在未优化的调用方 crate 里实测要 ~40ms（1.9MP），
+    // `extend_from_slice` 直接走 memcpy，只要 2ms 左右。像素直接来自会话里留着的原图，
+    // 不再每次解码整屏 PNG。
+    let src = image.as_raw();
+    let frame_width = image.width() as usize;
+    let row_bytes = crop_width as usize * 4;
+    let mut cropped_raw = Vec::with_capacity(row_bytes * crop_height as usize);
+    for row in top..top + crop_height {
+        let start = (row as usize * frame_width + left as usize) * 4;
+        cropped_raw.extend_from_slice(&src[start..start + row_bytes]);
+    }
+    let cropped = image::RgbaImage::from_raw(crop_width, crop_height, cropped_raw)
+        .ok_or_else(|| "裁图尺寸不对".to_string())?;
+    let mut encoded = Vec::new();
+    encode_png(&cropped, &mut encoded)?;
+    Ok((encoded, crop_width, crop_height))
 }
 
 /// 从这一场的原始帧裁出选区并写剪贴板。

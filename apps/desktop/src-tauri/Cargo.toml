@@ -184,6 +184,12 @@ strip = true
 # 再转成两份 DIB。只给这条链上的几个 crate 开优化（实测 295ms → 158ms），不为整棵依赖树
 # （tauri / rusqlite / windows-sys……）买单选。base64 是复制那条路的另一笔：dev 下解
 # 5MB 的字符串也在 opt-level 0 里跑（复制慢的观感有一截来自它）。
+# png 0.18 的校验和走 fdeflate → simd-adler32 与 crc32fast：这两家漏掉的话，dev 下
+# 编一张 1920×1080 的 PNG 光校验和就拖出几十毫秒（钉图裁剪重编实测 127ms 里的大头）。
+[profile.dev.package.simd-adler32]
+opt-level = 3
+[profile.dev.package.crc32fast]
+opt-level = 3
 [profile.dev.package.image]
 opt-level = 3
 [profile.dev.package.png]
@@ -209,6 +215,10 @@ opt-level = 3
 [profile.release.package.fdeflate]
 opt-level = 3
 [profile.release.package.miniz_oxide]
+opt-level = 3
+[profile.release.package.simd-adler32]
+opt-level = 3
+[profile.release.package.crc32fast]
 opt-level = 3
 [profile.release.package.base64]
 opt-level = 3

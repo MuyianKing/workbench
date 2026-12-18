@@ -865,7 +865,9 @@ fn main() {
             capture::capture_save,
             ocr::capture_ocr,
             pin::pin_create,
+            pin::pin_create_frame,
             pin::pin_context,
+            pin::pin_ready,
             pin::pin_update,
             pin::pin_close,
             pin::pin_close_all,
@@ -950,6 +952,17 @@ fn main() {
                 crate::error_log::error("设备电量", format!("建托盘图标失败：{err}"));
             }
             pin::restore(&handle);
+            // 钉图窗口池：后台预建一块藏在屏幕外，第一张钉图不用现起 WebView2
+            // （建窗比钉图本身还贵，见 pin.rs 文件头与 docs/modules/screenshot.md）。
+            // 放后台线程，不占启动主线程的时间；建不出来也只是退化成真钉图时现建。
+            let prewarm_pin = handle.clone();
+            let _ = std::thread::Builder::new()
+                .name("pin-prewarm".into())
+                .spawn(move || {
+                    if let Err(err) = pin::prewarm(&prewarm_pin) {
+                        crate::error_log::warn("钉图", format!("预建钉图窗口失败：{err}"));
+                    }
+                });
             // 语音指示窗预建隐藏：建 WebView2 比热键整个预算还贵，识别开始时才 show。
             // 只在这里建一次，之后 show/hide 复用（见 asr_indicator.rs）。
             if let Err(message) = asr_indicator::create(&handle) {

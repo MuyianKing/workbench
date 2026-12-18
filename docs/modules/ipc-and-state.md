@@ -23,6 +23,10 @@
   **三类例外不属于数据通道**：① 文件 / 目录选择器返回 `T | null`（`null` 是「用户取消」，不是失败）；② 窗口控制与版本
   读取这类本地能力（`getWindowState` / `getAppVersion` / `markdownWindowIsMaximized` / `minimizeWindow` 等）按原样返回；
   ③ 事件订阅（`on*`）与 void 命令。
+- **发给单扇窗的定向事件**：Tauri 的 `event.listen` 默认挂在 `Any` 目标上（全局事件都收），
+  要只收发给自己的事件得用当前 `WebviewWindow` 的 `listen` —— 适配层的 `bridge.ts` 把它收成
+  `listenCurrent`（target = 本窗口标签），Rust 侧配对 `emit_to(EventTarget::webview_window(label))`
+  （`window.emit` 是全局广播，多窗复用同一套事件时会串台；钉图池子的 `pin:sync` / `pin:geometry` 就是这样发的）。
 - **Rust → TS 的线上契约由 Rust 生成，不再手抄键名**：可序列化的 payload 结构在 Rust 侧标 `// @contract`，
   `pnpm run contract:gen` 生成 [types/contract.generated.ts](../../apps/desktop/src/renderer/src/types/contract.generated.ts)；
   `pnpm run contract:check`（`verify` 与 CI 里跑）在生成结果与仓库不一致时失败。`--check` **只比内容、不比行尾**
