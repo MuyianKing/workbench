@@ -113,5 +113,23 @@
     `photon-node` 0.3.4），`KEEP` 不动。预填表按 1.6.0 的 models.dev 快照再生（43 家），ai.test 的三个夹具
     （`chat:claude-fable-5` / `DeepSeek-V4-Flash-0731` / `zai` 的 `chat:glm-5.2`）数值一致，不用改。
 
+- **Pi 1.10.0（2026-12-18 重验）**：`PI_VERSION` / `CATALOG_VERSION` 都到 1.10.0，同一套假端点探针重跑，**15 项全过**：
+  - `node cli.js --version` → `1.10.0`；裁完 `apps/desktop/resources/pi` 整棵 **14.9MB / 426 个文件**
+    （Pi 本体 10.5MB / 144 文件，网页扩展 0.8MB / 258 文件，tar.gz 3.7MB；1.6.0 是 16MB / 415）；
+  - 上面 17 项的行为全部照旧：两形态打假端点、confirm 一问一答后 `bash` 真跑、`read`/`write`/`edit` 各成功一次、
+    带图（photon wasm resize 后 base64 一字不差）、abort（`agent_settled` 的 `aborted:true`）、硬杀重开 `get_messages` 读回历史、
+    会话文件首行 `version:3`；`jiti` 2.7.0 / `photon-node` 0.3.4 版本没变，`KEEP` 不动；
+  - **1.10 起技能要 frontmatter**：探针里的假 `SKILL.md` 用裸 `# 标题`（1.6.0 会认成技能），1.10 直接不加载
+    （`docs/skills.md` 明说 "declared skills without descriptions are not loaded"）。改成
+    `---\nname: myskill\ndescription: …\n---` 后 `-ns --skill` 的 `get_commands` 才列出 `skill:myskill`。
+    应用装进来的技能都带 frontmatter，不受影响；这是探针脚本的坑，不是 Pi 能力退化；
+  - 预填表按 1.10.0 的 models.dev 快照再生（**44 家**，1.6.0 是 43 家），ai.test 的四个夹具
+    （`chat:claude-fable-5` / `DeepSeek-V4-Flash-0731` / `zai` 的 `chat:glm-5.2` / `glm-5.2`）都还在，不用改；
+  - **补验 `openai-responses` 形态**（12-17 新增、此前未用假端点验过，4 项全过）：走 `{baseUrl}/responses`
+    （裸路径、无版本前缀）、`Authorization: Bearer <key>`；SSE 只读 `data` JSON 的 `type` 字段，最小序列
+    `response.output_item.added`（建 text slot）→ `response.output_text.delta`（累计文本）→ `response.completed`
+    （`response.status:"completed"`），正文照常回到 `message_end`。证据在 Pi bundle 的 `processResponsesStream` 与
+    SDK 的 `Stream.fromSSEResponse` / `Responses2.create`；三种 API 形态至此都验过。
+
 **换 Pi 版本后重跑一遍**这些点 —— CLI 与事件协议是外部契约（见
 [ai.md](../modules/ai.md) 的文件头）。改裁剪规则（`KEEP` / `PRUNE_REVISION`）同样要重跑。

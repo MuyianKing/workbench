@@ -119,8 +119,8 @@
   `docs/*.md` 留着（系统提示词会把 `docs/` 指给模型）。**`typebox` / `pi-ai` / `pi-tui` / `pi-agent-core` / `chord` 也不留**：
   它们是「扩展里 import Pi SDK」时的 alias 目标，只有 `getAliases()` 被调到时才用得上，当前那份 permission.js 一个 import 都没有。
   树里只有一层（`npm pack` 直接解到 `node_modules/@earendil-works/pi-coding-agent`），不再有 npm 那种「整棵树嵌进自己的 `node_modules`」的嵌套。
-  裁完 **整棵 16MB / 415 个文件**（Pi 本体 11MB / 133 个文件，Pi 1.6.0，2026-11-25 实测；
-  连网页扩展（2MB / 258 个文件）整棵 tar.gz 约 3.6MB；1.5.0 时整棵 13.5MB / 160 个文件，没裁前 55.6MB 的树是 9.7MB，Pi 1.0.4），
+  裁完 **整棵 14.9MB / 426 个文件**（Pi 本体 10.5MB / 144 个文件，Pi 1.10.0，2026-12-18 实测；
+  连网页扩展（0.8MB / 258 个文件）整棵 tar.gz 约 3.7MB；1.6.0 时整棵 16MB / 415 个文件，没裁前 55.6MB 的树是 9.7MB，Pi 1.0.4），
   脚本末尾跑一次 `cli.js --version` 自检（裁错包时 Pi 往往还能启动，只查文件存在拦不住）。**加回条件**：哪天应用带会 import Pi SDK 的扩展，
   把那几个包名放回 `KEEP` 重跑探针。**升级 Pi 或改裁剪规则** = 改版本常量 / `PRUNE_REVISION` + 重跑 `pnpm run vendor:pi` + 瘦身验证重做（假 key 打一轮每个提供方），
   会话 / 续聊 / 权限扩展 / 确认帧那条链照[dev-notes/pi-session-probe.md](../dev-notes/pi-session-probe.md) 的假端点探针重跑。
@@ -151,7 +151,7 @@
   开发版 `%APPDATA%\Workbench-dev\data\pi\`；不做增量 —— 增量会留残影）；**停用的服务与模型不进文件**（`aiProviderPayload`），
   界面能挑的与 Pi 看到的一致。**`apiKey` 是环境变量引用**（`$WORKBENCH_AI_KEY`），文件里不落明文（几个服务共用一个变量名是安全的：
   一轮只起一个进程）。**API 形态只认`openai-completions` / `anthropic-messages` / `openai-responses`**（`AI_API_FORMATS`），
-  三个 id 都来自 Pi 自己的实现（Responses 走它 api/openai-responses 的 `client.responses.create`，自动往 baseUrl 拼 `/responses`），别凭印象加。**服务名只收小写字母 /数字 / 连字符**（`sanitizeAiName`）—— 它同时是 models.json 键、凭据名与 `--provider` 值，
+  三个 id 都来自 Pi 自己的实现（Responses 走它 api/openai-responses 的 `client.responses.create`，自动往 baseUrl 拼 `/responses`），别凭印象加。**三形态都用假端点验过**（1.10.0，见 [dev-notes/pi-session-probe.md](../dev-notes/pi-session-probe.md)）。**服务名只收小写字母 /数字 / 连字符**（`sanitizeAiName`）—— 它同时是 models.json 键、凭据名与 `--provider` 值，
   别放宽。
 - **厂商预设只填地址**（`AI_PROVIDER_PRESETS`）：收进去的判据是**地址与形态都没争议**，宁可少列（地址写错 用户会以为 key 不对）；
   **清单由端点自己报**（不内置模型清单），但**能力默认值从随包 Pi 的内置目录预填**（见下条「四层」）—— 端点只报 id 不报能力，不预填会把视觉模型配成纯文本。
@@ -266,7 +266,9 @@
 
 ### 技能
 
-- **技能 = `--no-skills` + 逐条 `--skill`，两头合起来才成立**：Pi（1.6.0）有显式 `--skill <路径>`（可重复）与**自动发现**（`~/.agents/skills`、信任项目的 `.agents/skills`（还往上找）、`<agentDir>/skills`、`<cwd>/.pi/skills`、package 与扩展）。
+- **技能 = `--no-skills` + 逐条 `--skill`，两头合起来才成立**：Pi（1.10.0）有显式 `--skill <路径>`（可重复）与**自动发现**（`~/.agents/skills`、信任项目的 `.agents/skills`（还往上找）、`<agentDir>/skills`、`<cwd>/.pi/skills`、package 与扩展）。
+  **1.10 起 SKILL.md 必须有 frontmatter（含 `description`）才加载**：裸 markdown 在 1.6.0 会被认成技能、1.10 直接不加载（`docs/skills.md` 明说 "declared skills without descriptions are not loaded"）。
+  应用装进来的技能都带 frontmatter（技能库与 Rust 安装器都写 `name`/`description`），不受影响；自己写探针技能时别用裸 `# 标题` 了事。
   **自动发现必须关**（`-ns`），否则「关掉」是假的（只给 `--skill` 时 `~/.agents/skills` 仍在清单里，加 `-ns` 才只剩给出去的；
   `get_commands` 里另会列 `llama` / `mcp` 两条内置命令，它们不随技能表变，应用也不读这份清单）。于是**应用那份表是唯一真源**：
   起进程先 `-ns`，再把开着的逐个`--skill <目录>`（目录不存在跳过、按整条路径去重、上限 200）。代价：**用户在应用之外装给 Pi 的技能 在应用的会话里看不见**，
