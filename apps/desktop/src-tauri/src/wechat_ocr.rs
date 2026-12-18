@@ -492,7 +492,7 @@ fn best_version_dir(root: &Path) -> Option<PathBuf> {
         if !path.join("mmmojo_64.dll").is_file() {
             continue;
         }
-        if best.as_ref().map_or(true, |(best_key, _)| key > *best_key) {
+        if best.as_ref().is_none_or(|(best_key, _)| key > *best_key) {
             best = Some((key, path));
         }
     }
@@ -527,7 +527,7 @@ fn best_plugin_dir() -> Option<PathBuf> {
         if !extracted.is_file() {
             continue;
         }
-        if best.as_ref().map_or(true, |(best_number, _)| number > *best_number) {
+        if best.as_ref().is_none_or(|(best_number, _)| number > *best_number) {
             best = Some((number, path.join("extracted")));
         }
     }

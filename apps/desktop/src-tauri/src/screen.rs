@@ -130,7 +130,7 @@ unsafe fn capture_from(
     // 在 debug 下要一百多毫秒（每个下标一次边界检查），按字读写快一倍多。屏幕像素的这 4 个
     // 字节是连在一块的，`read_unaligned` / `write_unaligned` 对任意对齐都成立 ——
     // 不必假设这个 Vec 的地址是 4 对齐的（`Vec<u8>` 只保证 1）。
-    for chunk in buffer.chunks_exact_mut(4) {
+    for chunk in buffer.as_chunks_mut::<4>().0 {
         let value = unsafe { std::ptr::read_unaligned(chunk.as_ptr() as *const u32) };
         // 小端下这 4 个字节读成 `0xAARRGGBB`；换成 `0xFFBBGGRR` 落回内存就是 R,G,B,A
         let swapped = ((value & 0x00ff_0000) >> 16)

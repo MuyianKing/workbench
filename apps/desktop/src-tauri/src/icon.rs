@@ -120,7 +120,7 @@ fn shortcut_target(path: &str) -> Option<String> {
     // 抄进 u16 缓冲再交给 shell：IDList 是 2 字节对齐的结构，直接拿 &[u8] 转指针不保证对齐。
     // 末尾补一个终止项 —— IDList 自己带，多补一个不碍事
     let idlist: Vec<u16> = bytes[78..end]
-        .chunks_exact(2)
+        .as_chunks::<2>().0.iter()
         .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
         .chain(std::iter::once(0))
         .collect();
@@ -328,12 +328,12 @@ fn read_pixels(color: HBITMAP, mask: HBITMAP) -> Result<(u32, u32, Vec<u8>), Str
 
         // 老图标（24 位色 + AND 掩码）没有 alpha 通道，摊出来的 alpha 全是 0。
         // 不处理的话整张图会被当成全透明，铺在界面上就是一块黑底。
-        if buffer.chunks_exact(BYTES_PER_PIXEL).all(|px| px[3] == 0) {
+        if buffer.as_chunks::<BYTES_PER_PIXEL>().0.iter().all(|px| px[3] == 0) {
             apply_mask(dc, mask, width, height, &mut buffer)?;
         }
 
         // BGRA → RGBA，就地对调首尾两字节
-        for px in buffer.chunks_exact_mut(BYTES_PER_PIXEL) {
+        for px in buffer.as_chunks_mut::<BYTES_PER_PIXEL>().0 {
             px.swap(0, 2);
         }
         Ok(buffer)
@@ -360,7 +360,7 @@ fn apply_mask(
 ) -> Result<(), String> {
     if mask.is_null() {
         // 没有掩码又完全没有 alpha：只能当作不透明，总比整张消失强
-        for px in buffer.chunks_exact_mut(BYTES_PER_PIXEL) {
+        for px in buffer.as_chunks_mut::<BYTES_PER_PIXEL>().0 {
             px[3] = 255;
         }
         return Ok(());
@@ -384,8 +384,8 @@ fn apply_mask(
     }
 
     for (px, mask_px) in buffer
-        .chunks_exact_mut(BYTES_PER_PIXEL)
-        .zip(mask_buffer.chunks_exact(BYTES_PER_PIXEL))
+        .as_chunks_mut::<BYTES_PER_PIXEL>().0.iter_mut()
+        .zip(mask_buffer.as_chunks::<BYTES_PER_PIXEL>().0.iter())
     {
         px[3] = if mask_px[0] == 0xFF { 0 } else { 255 };
     }

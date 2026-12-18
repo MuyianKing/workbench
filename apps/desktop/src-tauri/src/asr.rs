@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use serde::Serialize;
 use serde_json::{json, Value};
 use sha1::Sha1;
@@ -401,7 +401,7 @@ fn run_session(
                 level_log_at = std::time::Instant::now();
                 crate::error_log::error("语音识别", format!("响度采样 rms={:.1}", rms as f64 / 10.0));
             }
-            if frame.len() >= FRAME_BYTES && ws.send(Message::Binary(frame)).is_err() {
+            if frame.len() >= FRAME_BYTES && ws.send(Message::Binary(frame.into())).is_err() {
                 return Err("发送音频到腾讯云 ASR 失败".to_string());
             }
         }
@@ -427,7 +427,7 @@ fn run_session(
         if stop.load(Ordering::SeqCst) {
             ending = true;
             end_sent_at = Some(std::time::Instant::now());
-            if ws.send(Message::Text(END_MESSAGE.to_string())).is_err() {
+            if ws.send(Message::Text(END_MESSAGE.to_string().into())).is_err() {
                 return Err("发送结束标识失败".to_string());
             }
         }

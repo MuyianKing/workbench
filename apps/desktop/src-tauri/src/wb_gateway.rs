@@ -59,7 +59,7 @@ const TRAVEL_CHECK_GAP_SECS: i64 = 30 * 60;
 fn travel_due(marks: &HashMap<String, i64>, uid: &str, now: i64) -> bool {
     marks
         .get(uid)
-        .map_or(true, |last| now - last >= TRAVEL_CHECK_GAP_SECS)
+        .is_none_or(|last| now - last >= TRAVEL_CHECK_GAP_SECS)
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -840,7 +840,7 @@ fn targets_of(accounts: Vec<Account>, uid: Option<&str>) -> Vec<Account> {
 
 /// 这个号今天还没跑过（没有标记 = 该跑；标记是别的日期 = 跨天了，也该跑）。
 fn day_due(marks: &HashMap<String, String>, uid: &str, today: &str) -> bool {
-    marks.get(uid).map_or(true, |date| date != today)
+    marks.get(uid).is_none_or(|date| date != today)
 }
 
 /// token 快过期时续一次。返回是否真的续过（续过就要把 token 字段写回）。
@@ -1278,7 +1278,7 @@ pub fn wb_gateway_perks_auto_run(
                 || signed_today.iter().any(|item| item == &uid),
                 |item| item.checked_in_today,
             );
-            let active = status.as_ref().map_or(true, |item| item.active);
+            let active = status.as_ref().is_none_or(|item| item.active);
             if !active {
                 notes.push(format!("{nickname} 签到活动未开启"));
             } else if checked_in {

@@ -4,7 +4,6 @@
 //! `packages/usage/src/token-usage.ts` 里，渲染层复用同一份实现，Rust 侧不重复第二遍。
 //! 唯一的例外是 zstd —— 浏览器没有 zstd 解码 API，DSH 的多帧解压只能留在 Rust。
 
-use crate::fs_util;
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use walkdir::WalkDir;
@@ -184,7 +183,7 @@ fn collect_codebuddy_logs(root: &std::path::Path, out: &mut Vec<Value>) {
         };
         out.push(json!({
             "path": entry.path().to_string_lossy(),
-            "mtimeMs": modified_ms(&meta),
+            "mtimeMs": modified_ms(meta.modified()),
             "size": meta.len(),
         }));
     }
@@ -261,7 +260,7 @@ fn jsonl_sessions_in(root: &std::path::Path, label: &str) -> Result<Value, Strin
         }
         sessions.push(json!({
             "path": path.to_string_lossy(),
-            "mtimeMs": modified_ms(&meta),
+            "mtimeMs": modified_ms(meta.modified()),
             "size": meta.len(),
         }));
     }
@@ -269,8 +268,12 @@ fn jsonl_sessions_in(root: &std::path::Path, label: &str) -> Result<Value, Strin
     Ok(json!({ "found": true, "root": root.to_string_lossy(), "sessions": sessions }))
 }
 
-fn modified_ms(meta: &std::fs::Metadata) -> u64 {
-    fs_util::modified_ms(meta)
+fn modified_ms(modified: std::io::Result<std::time::SystemTime>) -> u64 {
+    modified
+        .ok()
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|elapsed| elapsed.as_millis() as u64)
+        .unwrap_or(0)
 }
 
 // ---------- DeepSeek Harness(~/.dsh/sessions) ----------
@@ -327,7 +330,7 @@ fn dsh_sessions_in(root: &std::path::Path) -> Result<Value, String> {
         };
         sessions.push(json!({
             "path": path.to_string_lossy(),
-            "mtimeMs": modified_ms(&meta),
+            "mtimeMs": modified_ms(meta.modified()),
             "size": meta.len(),
         }));
     }

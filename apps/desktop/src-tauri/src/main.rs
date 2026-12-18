@@ -393,7 +393,7 @@ fn create_battery_tray(app: &AppHandle) -> tauri::Result<()> {
             loop {
                 std::thread::sleep(std::time::Duration::from_secs(60));
                 minutes += 1;
-                if minutes % 5 == 0 {
+                if minutes.is_multiple_of(5) {
                     // 读失败时保留上一帧，别把已有数字退回问号。
                     if let Some(next) = refresh(&tray) {
                         last = Some(next);

@@ -109,7 +109,7 @@ pub fn rms_level(pcm: &[u8]) -> u32 {
         return 0;
     }
     let sum: f64 = pcm
-        .chunks_exact(2)
+        .as_chunks::<2>().0.iter()
         .map(|c| {
             let s = i16::from_le_bytes([c[0], c[1]]) as f64;
             s * s

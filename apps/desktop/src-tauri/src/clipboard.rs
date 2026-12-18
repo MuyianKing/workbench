@@ -194,7 +194,7 @@ fn bgra_bottom_up(image: &image::RgbaImage) -> Vec<u8> {
     for row in 0..height as usize {
         let source = &data[(height as usize - 1 - row) * stride..][..stride];
         let target = &mut out[row * stride..][..stride];
-        for (src, dst) in source.chunks_exact(4).zip(target.chunks_exact_mut(4)) {
+        for (src, dst) in source.as_chunks::<4>().0.iter().zip(target.as_chunks_mut::<4>().0.iter_mut()) {
             dst[0] = src[2]; // B
             dst[1] = src[1]; // G
             dst[2] = src[0]; // R

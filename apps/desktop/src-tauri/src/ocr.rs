@@ -272,7 +272,7 @@ fn software_bitmap(image: &image::RgbaImage) -> Result<SoftwareBitmap, String> {
 /// RGBA 字节换成 BGRA（WinRT 那边只吃 Bgra8 / Gray8；缓帧解出来的是 PNG 的 RGBA）
 fn to_bgra(rgba: &[u8]) -> Vec<u8> {
     let mut bgra = rgba.to_vec();
-    for pixel in bgra.chunks_exact_mut(4) {
+    for pixel in bgra.as_chunks_mut::<4>().0 {
         pixel.swap(0, 2);
     }
     bgra
