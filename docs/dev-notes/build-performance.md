@@ -127,6 +127,8 @@ Rust 两行与前端用什么打包器无关；**合计两行仍是 vite 7 那�
 
 **`test` 与 `cargo` 不要同时跑**：两边抢 CPU 会把那几条基于真实 git 的重用例撞成 5 秒超时（假失败），
 复跑单独那一个包即可确认，别当成真失败去改代码 —— 这也是上面 `test` 在 `verify` 里串行、独占 CPU 的原因。
+Rust 那条是 `pnpm run verify:rust`（`cargo clippy --all-targets -- -D warnings` + `cargo test` + `cargo build`，
+flags 与 CI 同款），与 `pnpm run verify` 串行跑。
 
 **工具版本钉死**：TypeScript 锁 6.0.x，别升 7（vue-tsc 与 TS 版本配套，升 TS 要连 vue-tsc 一起验）。
 vue-tsc 曾锁 3.3.13 —— 当时 3.3.14 的模板 dot-value 断言会把以 `Record<…>` 常量做下标的表达式
@@ -281,6 +283,9 @@ cargo tree -e normal -i html5ever@<lock里的版本> --target x86_64-pc-windows-
   （语义等价的机械替换：`chunks_exact(N)`→`as_chunks::<N>().0`、`map_or(true,f)`→`is_none_or(f)`、
   `% N == 0`→`is_multiple_of(N)`）。判断 lint 是否由 MSRV 触发：临时把 `rust-version` 改回 1.77 重跑 clippy，
   全绿即证实因果。CI 与本机都用最新 stable，所以 MSRV 声明跟着依赖实际要求走不会卡构建。
+- **本地 clippy 必须带 `--all-targets`**：裸 `cargo clippy`（或 `--bin workbench`）不查 `#[cfg(test)]`，测试里的新 lint 会漏到 CI
+  才红 —— 2026-12-18 发 0.6.1 时 `asr_typing` / `ble_battery` 测试里 4 条 `chunks_exact_to_as_chunks` 就是这么漏的
+  （`cargo test` / `cargo build` 只编译不 lint）。本地统一跑 `pnpm run verify:rust`，别手敲旧命令。
 - **walkdir 3（2→3）**：完全重写（修 TOCTOU，改走 openat/fstatat），顶层 API 基本兼容，但
   `DirEntry::metadata()` 返回 `walkdir::Metadata` 而非 `std::fs::Metadata`。项目里的应对是把取 mtime 的辅助
   改成收 `io::Result<SystemTime>`（两种 Metadata 的 `.modified()` 都能传），保持 fd-based 元数据不退化成按路径重读。

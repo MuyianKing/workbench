@@ -8,20 +8,32 @@
 ## 版本号先写进仓库，再打 tag
 
 tag 不住在源码里，所以版本必须在打 tag 之前就真的写进仓库并提交一笔 —— 这样 clone 那个 tag 出来
-就是那个版本，本地 `pnpm run dist` 打的包不会与发布包同名不同版本。
+就是那个版本，本地 `pnpm run dist` 打的包不会与发布包同名不同版本。整套动作固化在
+`.agents/skills/release-version/SKILL.md`（写 CHANGELOG → bump → 本地全量校验 → 推 main → 等 CI 绿 → 打 tag → 盯发布）。
 
 ```bash
-pnpm run bump 0.2.1     # 写进根 package.json / apps/desktop/package.json / tauri.conf.json /
-                        # Cargo.toml + Cargo.lock，并把 CHANGELOG 的「未发布」升成「[0.2.1] - 今天」；
+pnpm run bump 0.6.1     # 写进根 package.json / apps/desktop/package.json / tauri.conf.json /
+                        # Cargo.toml + Cargo.lock，并把 CHANGELOG 的「未发布」升成「[0.6.1] - 今天」；
                         # 输出里会打印该 git add 哪几处（packages/* 是私有子包，钉 0.0.0 不参与版本）
-# 按它给的 git add / git commit（chore: 版本号 0.2.1）提交那一笔，然后：
-git tag v0.2.1 && git push origin main v0.2.1
+pnpm run bump --check 0.6.1 && pnpm run verify && pnpm run verify:rust   # 本地全量校验，三条串行
+# 按它给的 git add / git commit（chore: 版本号 0.6.1）提交那一笔，push main 后：
+# 等 ci.yml 对 main 的那个 commit 跑绿，再：
+git tag v0.6.1 && git push origin v0.6.1
 ```
+
+**先等 CI 绿再打 tag**：本地命令与 CI 的 flags 必须一致（`pnpm run verify` / `pnpm run verify:rust` 就是照 CI 写的），
+但本地跑过不代表没漏 —— 2026-12-18 发 0.6.1 时本地 clippy 漏了 `--all-targets`、测试里的 4 条 lint 在工作区躺到推 tag 后才红。
+Rust 改动常很久没推、CI 从没跑过，所以 push `main` 后等 `ci.yml` 绿是发版的必经一步，不能把发布流水线当第一次校验。
 
 流水线只**校验**（`pnpm run bump --check <版本>`，就是 [bump-version.mjs](../../scripts/bump-version.mjs)
 这一个脚本、同一份清单）：tag 与仓库里那几处版本对不上，或 [CHANGELOG.md](../../CHANGELOG.md)
 里这一版那一节还没写条目，都停在版本校验那一步，提示先跑 bump —— 不替谁改文件。
 这一步故意放在装 Rust / 编依赖之前：打错 tag 是最常见的失手，不该等十几分钟才知道。
+`release.yml` 的校验 job 与 `ci.yml` 同款：前端 lint + `contract:check` + typecheck + 单测、Rust
+`clippy --all-targets -- -D warnings` + 测试，任一红都不出包。
+
+**重打已推的 tag 要先问用户**：tag 已推但发布失败、需要把 `vX.Y.Z` 移到修复提交时，先修在 main 提交且等 CI 绿，
+经用户同意才 `git tag -f vX.Y.Z <修复提交> && git push -f origin vX.Y.Z`；不同意就发 `X.Y.(Z+1)`。
 
 ## 变更记录与 Release 正文
 

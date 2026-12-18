@@ -41,7 +41,7 @@ git diff --name-only --diff-filter=U
 - `branch --show-current` 为空（分离头指针）→ 停止，告诉用户需要先切到分支；可以建议 `git switch -c <name>`，但等用户确认后再做。
 - 存在未解决的冲突或进行中的 merge/rebase → 停止并报告，不要提交。
 - 工作区干净：
-  - `status -sb` 显示 `ahead N` → 仍有未推送的提交：走第 2 步确认分支，确认后跳过提交，直接推送（第 5 步）。
+  - `status -sb` 显示 `ahead N` → 仍有未推送的提交：走第 2 步确认分支，确认后跳过提交，直接推送（第 6 步）。
   - 既无改动也无领先提交 → 报告“没有需要提交或推送的改动”，结束。
 
 ## 第 2 步：确认分支（只在有歧义时）
@@ -66,7 +66,22 @@ git diff --name-only --diff-filter=U
 - 用户选择取消：停止，不产生任何改动。
 - 远程选择：优先 `origin`；没有 origin 但有唯一远程就用它；有多个远程且没有 origin 时，在确认前用同一个问题或一次追问确定目标远程，不要猜。
 
-## 第 3 步：暂存本次会话的改动
+## 第 3 步：校验闸门（提交前）
+
+校验放在暂存之前（`verify` 里的 `lint:fix` 会写文件，改完要和本次改动一起进暂存）。先列出本次会话待提交的文件，
+按目录分类跑对应的本地验证闸门（flags 与 CI 同款，别手敲 `cargo` 命令）：
+
+- **Rust 范围**（`apps/desktop/src-tauri/**` 任意改动）→ `pnpm run verify:rust`
+  （= `cargo clippy --all-targets -- -D warnings` + `cargo test` + `cargo build`）
+- **前端范围**（`apps/desktop/src/renderer/**`、`packages/**`、`apps/desktop/scripts/**`、`scripts/**`、`apps/desktop/package.json`、
+  `apps/desktop/vite*.ts`、根 `package.json` / `pnpm-lock.yaml` / `eslint.config.mjs` / `tsconfig*.json` / `vitest.config.ts`）→ `pnpm run verify`
+- **只动文档**（`docs/**`、`*.md`、`.agents/**`、`.github/**`）→ 跳过
+- **两端都碰** → 两条串行跑（先 `pnpm run verify` 再 `pnpm run verify:rust`；别并行，抢 CPU 会把基于真实 git 的重用例撞成 5 秒超时假失败）
+
+校验失败：原样贴出失败步骤输出并停止，**不暂存、不提交、不推送**。修完再走；用户明确说跳过（如纯格式 / 极小改动）时才能跳，
+报告里要写明「未跑校验」。纯发版（版本号 bump + CHANGELOG）走 `release-version` skill，不走这套通用闸门。
+
+## 第 4 步：暂存本次会话的改动
 
 先看暂存区里有没有用户自己预置的内容：
 
@@ -101,7 +116,7 @@ git -c core.quotepath=false status --short
 - 大于 10MB 的文件只提示，不阻塞。
 - 暂存后执行 `git diff --cached --quiet`；返回 0 表示没有实际内容可提交（可能改动都在忽略列表里），报告并结束。
 
-## 第 4 步：生成提交信息并提交
+## 第 5 步：生成提交信息并提交
 
 提交信息采用 **Conventional Commits + emoji 主题**：`<emoji> <类型>: <简述>`（emoji 在前，后跟一个空格、小写类型、冒号、一个空格，简述用中文）。
 
@@ -139,7 +154,7 @@ git -c core.quotepath=false status --short
 - 不加任何尾注。
 - 提交失败（hook 拒绝、身份未配置等）：原样展示错误并停止，**不要**加 `--no-verify`。若提示 `Please tell me who you are`，告诉用户配置 `user.name` / `user.email`，不要替用户编造身份。
 
-## 第 5 步：推送
+## 第 6 步：推送
 
 先判断 upstream：
 
@@ -157,7 +172,7 @@ git rev-parse --abbrev-ref --symbolic-full-name @{u} 2>/dev/null
 - 认证或权限错误：原样展示关键错误信息，提示检查凭据，停止。
 - 网络/超时：报告后停止，不无限重试。
 
-## 第 6 步：验证并报告
+## 第 7 步：验证并报告
 
 ```bash
 git log --oneline -1

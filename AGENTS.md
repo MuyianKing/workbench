@@ -135,7 +135,7 @@ Element Plus **按需引入**：不写回 `app.use(ElementPlus)` / 引整包 css
 
 ## 6. Agent 操作与验证
 
-- 脚本：`pnpm run typecheck`、`pnpm test`、`cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml`、`pnpm run dev`、`pnpm run build`、
+- 脚本：`pnpm run typecheck`、`pnpm test`、`pnpm run verify`、`pnpm run verify:rust`、`pnpm run dev`、`pnpm run build`、
   `pnpm run build:renderer`、`pnpm run dev:renderer`、`pnpm run preview:renderer`（渲染层单独构建到 `.preview/`）、`pnpm run icons`、
   `pnpm run contract:gen` / `pnpm run contract:check`（Rust `// @contract` → TS 契约）；其余以根与 `apps/desktop` 的 `package.json` 为准。
 - **改了带 `// @contract` 的 Rust 结构要跑 `pnpm run contract:gen`**：生成 `apps/desktop/src/renderer/src/types/contract.generated.ts`；
@@ -143,10 +143,11 @@ Element Plus **按需引入**：不写回 `app.use(ElementPlus)` / 引整包 css
 - **前端代码格式化走 ESLint**：`pnpm run lint:fix`（检查用 `pnpm run lint`），配置在根 `eslint.config.mjs`（`@antfu/eslint-config`），
   每次改完都要跑，只允许这一套，不引 Prettier 之类第二套；范围渲染层 + 域包，`src-tauri/`、`resources/`、`apps/desktop/scripts/` 不在圈里
   （两条都带 `--cache`，`.eslintcache` 是本地产物、已 ignore 不提交；耗时见 [build-performance.md](docs/dev-notes/build-performance.md)）。
-- 改了 Rust 要跑 `cargo test` **与 `cargo build`**：`cargo test` 编的是开着 `cfg(test)` 的 bin，被它关起来的东西当生产代码用会 test 绿、build 才报错。
-  **生产代码不许裸 `unwrap()`**（`clippy::unwrap_used` 在 `src/main.rs` 顶部 deny，测试豁免见 `src-tauri/clippy.toml`）；要显式终止用 `expect("原因")`
-  （带得走一句话、也落进 `data/panic.log`）。
-- **push / PR 过 `.github/workflows/ci.yml`**（`pnpm run lint` + `typecheck` + `pnpm test` + `cargo clippy -- -D warnings` + `cargo test`）：兜底、不替代本地该跑的那几条。
+- 改了 Rust 要跑 `pnpm run verify:rust`（= `cargo clippy --all-targets -- -D warnings` + `cargo test` + `cargo build`，flags 与 CI 同款）：
+  不带 `--all-targets` 的 clippy 不查 `#[cfg(test)]`，测试里的 lint 会漏到 CI 才红；`cargo test` 编的是开着 `cfg(test)` 的 bin，
+  被它关起来的东西当生产代码用会 test 绿、build 才报错。**生产代码不许裸 `unwrap()`**（`clippy::unwrap_used` 在 `src/main.rs` 顶部 deny，
+  测试豁免见 `src-tauri/clippy.toml`）；要显式终止用 `expect("原因")`（带得走一句话、也落进 `data/panic.log`）。
+- **push / PR 过 `.github/workflows/ci.yml`**（`pnpm run lint` + `contract:check` + `typecheck` + `pnpm test` + `cargo clippy --all-targets -- -D warnings` + `cargo test`）：兜底、不替代本地该跑的那几条。
 - 动过 `.vue` 模板（加 / 删 / 挪标签）要跑 `pnpm run build:renderer`：`typecheck` 查不出标签不配平。`pnpm run verify` 已无条件带上这一步。
   **模板里用到的组件必须在脚本里 import**（`el-*` 全局注册的除外）：少了它上面两条都不报错、标签渲染成空，`pnpm run lint` 的 `vue/no-undef-components` 才拦得住。
 - **永远不要替用户起应用**（`pnpm run dev` / `tauri dev` / `tauri build` 一律不跑）：验证只到静态检查、单测与构建，改完说「dev 已停、代码已就绪」，何时起由用户定。
@@ -155,7 +156,7 @@ Element Plus **按需引入**：不写回 `app.use(ElementPlus)` / 引整包 css
 - **别在 cargo 与 dev 之间来回**：`tauri dev` 是 `--no-default-features`，`cargo test` / `cargo build` / `clippy` 是默认 feature 集，
   两套 feature 互相作废产物（整棵重编、分钟级）。一次改完 cargo 只跑一轮。
 - **一次改完再一次跑齐验证，别拆多轮**：前端一条 `pnpm run verify`（`scripts/verify.mjs`，编排见 [build-performance.md](docs/dev-notes/build-performance.md)），
-  Rust 一条串起来（`cargo test … && cargo build … && cargo clippy … -- -D warnings`）。改到一半只跑受影响那个包（`pnpm -F @workbench/<包> test`），全量留收尾那次。
+  Rust 一条 `pnpm run verify:rust`（与 CI 同款 flags，别手敲旧命令）。改到一半只跑受影响那个包（`pnpm -F @workbench/<包> test`），全量留收尾那次。
 - `pnpm test` 与 `cargo` 不要同时跑（抢 CPU 把真实 git 重用例撞成 5 秒超时假失败，单独复跑该包确认）；细节见 [build-performance.md](docs/dev-notes/build-performance.md)。
 - **cargo 前只确认「本仓库的构建产物」没在跑**：开发与真实环境进程名都是 `workbench.exe`，先查路径，只有落在 `apps/desktop/src-tauri/target/` 下的才锁住本次构建；
   别的路径（真实安装版）别动、也别在用户可能正用时静默杀掉 —— 先说一句。**不许按进程名直接 `taskkill`**。查路径与停进程树见

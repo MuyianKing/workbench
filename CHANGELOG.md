@@ -8,6 +8,10 @@
 
 ## [未发布]
 
+### 调整
+
+- 校验与发版流程补齐：新增 `pnpm run verify:rust`（与 CI 同款 clippy `--all-targets` + 测试 + 构建）；`git-commit-push` 加提交前校验闸门；新增 `release-version` 发版 skill；`release.yml` 对齐 `ci.yml` 并补齐 Rust 校验，发版要求等 CI 绿再打 tag。
+
 ## [0.6.1] - 2026-12-18
 
 ### 新特性

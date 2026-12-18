@@ -1,5 +1,6 @@
-# 发版：push 一个 tag（`v0.2.0` 这种）→ 先过闸（typecheck + 单元测试）→ 再打 Windows x64 的 NSIS 安装包
-# → 建 Release 并把安装包挂上去。日常提交不触发（只认 tag）。
+# 发版：push 一个 tag（`v0.2.0` 这种）→ 先过闸（前端 lint + 契约 + typecheck + 测试、Rust clippy + 测试，
+# 与 ci.yml 同款命令，任何一个红都不出包）→ 再打 Windows x64 的 NSIS 安装包 → 建 Release 并把安装包挂上去。
+# 日常提交不触发（只认 tag）。
 #
 # 几条约定：
 #
@@ -58,7 +59,7 @@ permissions:
 
 jobs:
   verify:
-    name: 校验（typecheck + 测试）
+    name: 校验（前端 lint + 契约 + typecheck + 测试）
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -77,15 +78,51 @@ jobs:
       - name: 装依赖
         run: pnpm install --frozen-lockfile
 
+      # 与 ci.yml 的前端 job 对齐：lint → 契约 → typecheck → 测试，先快后慢
+      - name: ESLint
+        run: pnpm run lint
+
+      - name: 契约（Rust → TS）
+        run: pnpm run contract:check
+
       - name: 类型检查
         run: pnpm run typecheck
 
       - name: 单元测试
         run: pnpm test
 
+  rust:
+    name: 校验（Rust clippy + 测试）
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: 装 Rust（stable + x86_64-pc-windows-msvc）
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+          components: clippy
+
+      # 与 ci.yml 的 rust job 同款缓存与命令：红 clippy 的 tag 不该出包（2026-12-18 v0.6.1 漏过一次）
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+
+      # 见 ci.yml：目录不存在会直接编不过，建一个空的就行
+      - name: 占位内置 Pi 资源目录
+        shell: bash
+        run: mkdir -p apps/desktop/resources/pi
+
+      - name: Clippy（警告即失败）
+        run: cargo clippy --manifest-path apps/desktop/src-tauri/Cargo.toml --all-targets -- -D warnings
+
+      - name: 单元测试
+        run: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
+
   release:
     name: 打包并发布（Windows x64）
-    needs: verify
+    needs: [verify, rust]
     runs-on: windows-latest
     timeout-minutes: 90
     permissions:
