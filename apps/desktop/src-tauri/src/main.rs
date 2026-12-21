@@ -91,7 +91,7 @@ mod wechat_ocr;
 mod zentao;
 
 use serde_json::{json, Value};
-use std::sync::mpsc::{channel, Sender};
+use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::Mutex;
 use std::time::Duration;
 use tauri::menu::{Menu, MenuItem};
@@ -381,9 +381,21 @@ fn create_battery_tray(app: &AppHandle) -> tauri::Result<()> {
     }
 
     let (rgba, w, h) = ble_battery::icon_rgba(None, ble_battery::taskbar_is_light());
+    // 左键单击电量图标 = 立刻重读：走同一条刷新线程（channel 通知），避免和定时刷新并发碰蓝牙。
+    let (click_tx, click_rx) = channel::<()>();
     let tray = TrayIconBuilder::with_id("battery")
         .tooltip("设备电量")
         .icon(Image::new_owned(rgba, w, h))
+        .on_tray_icon_event(move |_tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                let _ = click_tx.send(());
+            }
+        })
         .build(app)?;
 
     std::thread::Builder::new()
@@ -392,20 +404,32 @@ fn create_battery_tray(app: &AppHandle) -> tauri::Result<()> {
             let mut last = refresh(&tray);
             let mut minutes = 0u32;
             loop {
-                std::thread::sleep(std::time::Duration::from_secs(60));
-                minutes += 1;
-                if minutes.is_multiple_of(5) {
-                    // 读失败时保留上一帧，别把已有数字退回问号。
-                    if let Some(next) = refresh(&tray) {
-                        last = Some(next);
+                match click_rx.recv_timeout(std::time::Duration::from_secs(60)) {
+                    Ok(()) => {
+                        // 手动刷新：读完把 5 分钟周期重新计时；刷新期间又点的合并成下一次，不连续打蓝牙。
+                        if let Some(next) = refresh(&tray) {
+                            last = Some(next);
+                        }
+                        minutes = 0;
+                        while click_rx.try_recv().is_ok() {}
                     }
-                } else if let Some((snapshot, light)) = &mut last {
-                    // 主题切换不用等下一轮电量轮询：按上次快照换个颜色就行。
-                    let now = ble_battery::taskbar_is_light();
-                    if now != *light {
-                        draw(&tray, snapshot, now);
-                        *light = now;
+                    Err(RecvTimeoutError::Timeout) => {
+                        minutes += 1;
+                        if minutes.is_multiple_of(5) {
+                            // 读失败时保留上一帧，别把已有数字退回问号。
+                            if let Some(next) = refresh(&tray) {
+                                last = Some(next);
+                            }
+                        } else if let Some((snapshot, light)) = &mut last {
+                            // 主题切换不用等下一轮电量轮询：按上次快照换个颜色就行。
+                            let now = ble_battery::taskbar_is_light();
+                            if now != *light {
+                                draw(&tray, snapshot, now);
+                                *light = now;
+                            }
+                        }
                     }
+                    Err(RecvTimeoutError::Disconnected) => break,
                 }
             }
         })

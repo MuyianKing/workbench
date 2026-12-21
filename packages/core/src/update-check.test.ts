@@ -1,29 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { shouldSilentUpdateCheck, UPDATE_CHECK_INTERVAL_MS, updatePercent } from './update-check'
-
-describe('shouldSilentUpdateCheck', () => {
-  const now = 1_800_000_000_000
-
-  it('从没检查过（0）要检查', () => {
-    expect(shouldSilentUpdateCheck(0, now)).toBe(true)
-  })
-
-  it('非法值与负数按没查过处理', () => {
-    expect(shouldSilentUpdateCheck(Number.NaN, now)).toBe(true)
-    expect(shouldSilentUpdateCheck(Number.POSITIVE_INFINITY, now)).toBe(true)
-    expect(shouldSilentUpdateCheck(-1, now)).toBe(true)
-  })
-
-  it('一天内不重复检查，满一天再检查', () => {
-    expect(shouldSilentUpdateCheck(now - 1000, now)).toBe(false)
-    expect(shouldSilentUpdateCheck(now - UPDATE_CHECK_INTERVAL_MS + 1, now)).toBe(false)
-    expect(shouldSilentUpdateCheck(now - UPDATE_CHECK_INTERVAL_MS, now)).toBe(true)
-  })
-
-  it('时钟往回拨时按未到间隔处理', () => {
-    expect(shouldSilentUpdateCheck(now + 60_000, now)).toBe(false)
-  })
-})
+import { compareVersions, isNewerVersion, updatePercent } from './update-check'
 
 describe('updatePercent', () => {
   it('总大小未知时回 null', () => {
@@ -43,5 +19,29 @@ describe('updatePercent', () => {
     expect(updatePercent(-10, 1000)).toBe(0)
     expect(updatePercent(Number.NaN, 1000)).toBe(0)
     expect(updatePercent(2000, 1000)).toBe(100)
+  })
+})
+
+describe('compareVersions / isNewerVersion', () => {
+  it('按主次修订比较大小，容忍 v 前缀与 +build', () => {
+    expect(compareVersions('0.6.2', '0.6.1')).toBeGreaterThan(0)
+    expect(compareVersions('v0.6.2+abc', '0.6.2')).toBe(0)
+    expect(compareVersions('0.10.0', '0.9.9')).toBeGreaterThan(0)
+    expect(compareVersions('1.0.0', '0.99.99')).toBeGreaterThan(0)
+    expect(compareVersions('0.6.1', '0.6.2')).toBeLessThan(0)
+  })
+
+  it('预发布版本低于同号正式版', () => {
+    expect(compareVersions('0.7.0-rc.1', '0.7.0')).toBeLessThan(0)
+    expect(compareVersions('0.7.0-rc.2', '0.7.0-rc.1')).toBeGreaterThan(0)
+    expect(compareVersions('0.7.0-1', '0.7.0-alpha')).toBeLessThan(0)
+  })
+
+  it('认不出的版本号回 null，isNewerVersion 按否处理', () => {
+    expect(compareVersions('abc', '0.6.1')).toBeNull()
+    expect(compareVersions('0.6', '0.6.1')).toBeNull()
+    expect(isNewerVersion('abc', '0.6.1')).toBe(false)
+    expect(isNewerVersion('0.6.2', '0.6.1')).toBe(true)
+    expect(isNewerVersion('0.6.1', '0.6.1')).toBe(false)
   })
 })

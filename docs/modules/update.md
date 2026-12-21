@@ -25,9 +25,10 @@
   更新器会把它当成安装目录。
 - **失败与「没有新版」分开**：`update_check` 已是最新回 `Ok(None)`，网络 / 验签 / 清单错误回 `Err(中文原因)`；
   静默检查失败只写控制台（不弹窗、不写 `error`），手动检查与安装失败在关于页显示。
-- **静默检查一天最多一次**：上次尝试时刻落设置 `lastUpdateCheckAt`（本机数据文件，不进 theme.json / 不同步）；
-  上次失败也算一次，离线时不会每次启动都打请求。开发态跳过。发现新版只在设置 → 关于显示详情，并在顶栏设置按钮右上角
-  亮一颗灰度小圆点（不弹提示条、不打断）。
+- **每次启动都静默检查一次**（开发态跳过）：发现新版只在设置 → 关于显示详情，并在顶栏设置按钮右上角亮一颗主题色小圆点
+  （不弹提示条、不打断）；点该设置按钮直接带到「关于」那一屏（`openSettingsDialog('about')`）。
+  最近一次查到的可用更新落设置 `lastUpdateRelease`（本机数据文件，不进 theme.json / 不同步），
+  启动时先把这份恢复出来（版本已不比当前应用新则清掉），本轮网络没回来 / 检查失败时圆点不会闪没或丢。
 
 ## 实现
 
@@ -39,11 +40,14 @@
 - 适配层：`types/api/system.ts` 的 `checkUpdate` / `installUpdate` / `onUpdateProgress`，
   实现在 `workbench/api-system.ts`（`guard` 收敛 + `listen('update:progress')`）。
 - Store：`stores/update.ts` 管 `checking / installing / available / error / progress / percent`；
-  `check(manual)` 手动失败写 `error`、静默失败只 `console.warn`；成功或失败都把 `lastUpdateCheckAt` 写回设置；
+  `check(manual)` 手动失败写 `error`、静默失败只 `console.warn`；手动检查已是最新置 `upToDate`（关于页显示「已是最新版本」）；
+  成功时把查到的版本落 `lastUpdateRelease`，失败保留上次那份；
+  `startSilentCheck()` 先调 `restoreCachedRelease()`（比对 `getAppVersion` 的版本，过期则清盘）再发请求；
   `install()` 绑进度事件、失败复位并写 `error`（成功时 Windows 上进程已退出，Promise 通常回不到渲染层）。
-- UI：设置 → 关于新增「更新」块：检查按钮 / 发现新版本（版本号 + 当前版本）/ 更新说明（Release notes 纯文本）
+- UI：设置 → 关于的「程序」块（程序名 + 版本 + 更新状态合为一处）：检查按钮 / 发现新版本与下载后自动安装提示 / 更新说明（Release notes 走
+  [MarkdownView](../../apps/desktop/src/renderer/src/components/MarkdownView.vue)，与工作日志同一套 markdown-it `html: false` 口径）
   / 下载进度条 / 下载并安装按钮；`AppHeader` 设置按钮在 `available` 时带小圆点与 title 版本号；`App.vue` 挂载后
-  调 `startSilentCheck()`（非 DEV）。纯规则在 `packages/core/src/update-check.ts`（一天间隔判定、进度百分比）。
+  调 `startSilentCheck()`（非 DEV）。纯规则在 `packages/core/src/update-check.ts`（版本号比较、进度百分比）。
 - 发版：`release.yml` 在版本校验后先校验 `TAURI_SIGNING_PRIVATE_KEY` / `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`
   两个 Secret 齐全；SignPath 替换之后跑 `tauri signer sign --app-version "$VERSION" <setup.exe>` 生成 `.sig`；
   再用 `bump-version.mjs --notes` 生成 `latest.json`（`version` / `notes` / `pub_date` /

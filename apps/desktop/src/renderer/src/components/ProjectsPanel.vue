@@ -94,21 +94,19 @@ function clearFilter(): void {
   min-height: var(--h-project-card);
   border: 1px dashed var(--border-strong);
   border-radius: var(--r-lg);
-  background: transparent;
-  /* 幽灵卡上的字裸压壁纸：空态族统一白色（ink），不描边不垫底（2026-11 用户定） */
+  /* 与其他项目卡共用同一份面底 + 磨砂 + 投影：壁纸山纹不再透过文字，整张卡也读得出是一张卡。
+     保留虚线边框作为「添加」的辨识（项目卡是实线）。 */
+  background-color: rgba(var(--bg-surface-rgb), var(--card-alpha, 1));
+  backdrop-filter: var(--glass-filter);
+  box-shadow: var(--shadow-card);
   color: var(--ink);
   cursor: pointer;
-  transition: border-color 0.18s ease, color 0.18s ease, background 0.18s ease;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
 }
 
 .add-tile:hover {
   border-color: var(--ink);
-  color: var(--ink);
-  background: rgba(255, 255, 255, 0.6);
-}
-
-:root[data-theme='dark'] .add-tile:hover {
-  background: rgba(232, 237, 244, 0.06);
+  box-shadow: var(--shadow-hover);
 }
 
 .add-tile__icon {
@@ -122,7 +120,7 @@ function clearFilter(): void {
 
 .add-tile__hint {
   font-size: var(--fs-micro);
-  opacity: 0.7;
+  color: var(--ink-2);
 }
 
 /* ---------- 筛没了的时候 ---------- */

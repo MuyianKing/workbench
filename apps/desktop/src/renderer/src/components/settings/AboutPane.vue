@@ -12,6 +12,7 @@ import { ElMessage } from 'element-plus'
  * 数据目录那一行显示的是环境探测的结果。
  */
 import { computed, ref, watch } from 'vue'
+import MarkdownView from '@/components/MarkdownView.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useEnvironmentStore } from '@/stores/environment'
 import { useSettingsStore } from '@/stores/settings'
@@ -86,31 +87,14 @@ async function openDataDir(): Promise<void> {
         <div class="row__text">
           <span class="row__label">{{ settings.settings.appName }}</span>
           <span class="row__hint">
-            版本 <span class="mono">{{ appVersion }}</span> ·
-            Windows 桌面应用（Tauri 2 + WebView2）
-          </span>
-        </div>
-      </div>
-    </div>
-
-    <div class="block">
-      <h3 class="block__title">
-        更新
-      </h3>
-
-      <div class="row row--stack">
-        <div class="row__text">
-          <span class="row__label">
-            {{ update.available ? `发现新版本 ${update.available.version}` : '版本更新' }}
+            版本 <span class="mono">{{ appVersion }}</span>
           </span>
           <span v-if="update.installing" class="row__hint">{{ updateProgressText }}</span>
           <span v-else-if="update.available" class="row__hint">
-            当前版本 {{ appVersion }}；下载完成后会自动安装并重启应用。
+            发现新版本 {{ update.available.version }}；下载完成后会自动安装并重启应用。
           </span>
+          <span v-else-if="update.upToDate" class="row__hint">已是最新版本。</span>
           <span v-else-if="isDev" class="row__hint">开发版不检查更新。</span>
-          <span v-else class="row__hint">
-            从 GitHub Release 检查最新版本；下载后自动安装并重启。
-          </span>
           <span v-if="update.error" class="row__error">{{ update.error }}</span>
         </div>
         <div class="update__actions">
@@ -159,9 +143,7 @@ async function openDataDir(): Promise<void> {
         <div class="update__notes-title">
           更新说明
         </div>
-        <div class="update__notes-body">
-          {{ update.available.body }}
-        </div>
+        <MarkdownView class="update__notes-body" :source="update.available.body" />
       </div>
     </div>
 
@@ -284,11 +266,6 @@ async function openDataDir(): Promise<void> {
 .update__notes-body {
   max-height: 160px;
   overflow-y: auto;
-  font-size: var(--fs-meta);
-  line-height: 1.6;
-  color: var(--ink-2);
-  white-space: pre-wrap;
-  word-break: break-word;
 }
 
 /* ---------- 关于 ---------- */

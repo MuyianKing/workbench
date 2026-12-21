@@ -120,6 +120,11 @@
   100% 时磨砂自然失效（用户要的实底）。卡片因此是**层叠上下文** —— 卡里要放浮动面板（popover 那类）得 Teleport 到
   body 画，不然会被后画的卡片盖住（同 global.css 里顶栏那条坑）。左沿 `border-left-width: 0` 与 `padding-left`
   多留 4px 的理由已收进 BaseCard 的文件头注释，这里不再复述。
+- **「添加项目」幽灵卡与其他项目卡同一份面底**：项目卡网格末尾那张虚线卡（点开添加弹窗）用 `background-color: rgba(...,--card-alpha)` +
+  `backdrop-filter: var(--glass-filter)` + `box-shadow: var(--shadow-card)`，和 `BaseCard` 一样吃「卡片不透明度」设置与磨砂投影，
+  只把实线边框换成虚线作为「添加」的辨识。原先是 `background: transparent` 裸压壁纸、字色靠 `--ink` 扛，2026-12 用户反馈
+  山纹壁纸透上来、整张卡发虚看不清才改成实底；二级提示行（「选择项目目录」）也不再用 `opacity: 0.7` 压灰，改取 `--ink-2`
+  保证在实底上读得清。hover 只加强边框与投影，不动底色（与 `BaseCard` 的交互一致）。
 - 一个项目都没有时，**项目页**换成欢迎页：一枚 [EmptyState](../../apps/desktop/src/renderer/src/components/EmptyState.vue)
   （「还没有项目」+ 添加项目按钮），别的什么都不放 —— 2026-11 用户定「不关心上手三步那些内容」，眉题 / 三步 / 水印已去掉。
   裸压画布、水平垂直都居中、白色（ink，不描边不垫底），与技能 / Git 的整页空态同一待遇。

@@ -1,23 +1,70 @@
 /**
- * 应用更新检查的纯逻辑：启动时静默检查的间隔判定与下载进度换算。
+ * 应用更新检查的纯逻辑：版本号比较与下载进度换算。
  *
- * 真正的网络请求、版本比较（semver）与验签在 Rust 侧 `update.rs` / tauri-plugin-updater；
+ * 真正的网络请求与验签在 Rust 侧 `update.rs` / tauri-plugin-updater；
  * 这里只留界面与 store 用得着、且值得单测的小规则。
  */
 
-/** 启动时静默检查的最小间隔：一天最多一次（上次尝试失败也算一次，离线时不会每次启动都打请求） */
-export const UPDATE_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000
-
 /**
- * 这次启动要不要静默检查更新。
- *
- * `lastCheckedAt` 是上一次尝试检查的时刻（毫秒，0 = 从没查过）；非法值 / 负数一律当没查过。
- * 时钟被往回调（now < lastCheckedAt）时按间隔未到处理，避免反复触发。
+ * 比较两个 semver 版本号（返回 <0 / 0 / >0）；认不出回 null。
+ * 容忍前缀 `v` 与 `+build` 尾缀；预发布标签按 semver 规则低于同号正式版。
  */
-export function shouldSilentUpdateCheck(lastCheckedAt: number, now: number): boolean {
-  if (!Number.isFinite(lastCheckedAt) || lastCheckedAt <= 0)
-    return true
-  return now - lastCheckedAt >= UPDATE_CHECK_INTERVAL_MS
+export function compareVersions(a: string, b: string): number | null {
+  const parse = (version: string) => {
+    const match = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/.exec(version.trim())
+    if (!match)
+      return null
+    return {
+      core: [
+        Number(match[1]),
+        Number(match[2]),
+        Number(match[3]),
+      ] as const,
+      pre: match[4]
+        ? match[4].split('.')
+        : null,
+    }
+  }
+  const pa = parse(a)
+  const pb = parse(b)
+  if (!pa || !pb)
+    return null
+  for (let i = 0; i < 3; i++) {
+    if (pa.core[i] !== pb.core[i])
+      return pa.core[i] - pb.core[i]
+  }
+  if (pa.pre === null && pb.pre === null)
+    return 0
+  if (pa.pre === null)
+    return 1
+  if (pb.pre === null)
+    return -1
+  const len = Math.min(pa.pre.length, pb.pre.length)
+  for (let i = 0; i < len; i++) {
+    const x = pa.pre[i]!
+    const y = pb.pre[i]!
+    if (x === y)
+      continue
+    const xn = /^\d+$/.test(x)
+    const yn = /^\d+$/.test(y)
+    if (xn && yn)
+      return Number(x) - Number(y)
+    if (xn !== yn) {
+      return xn
+        ? -1
+        : 1
+    }
+    return x < y
+      ? -1
+      : 1
+  }
+  return pa.pre.length - pb.pre.length
+}
+
+/** `candidate` 是否比 `current` 新（版本号认不出时按否处理） */
+export function isNewerVersion(candidate: string, current: string): boolean {
+  const cmp = compareVersions(candidate, current)
+  return cmp !== null && cmp > 0
 }
 
 /**

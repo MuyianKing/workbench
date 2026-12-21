@@ -55,13 +55,15 @@ watch(visible, (open) => {
     void settings.ensureWallpapers()
 })
 
-// 带 focus 打开（如素材管理空态的「设置 → 笔记图片」）：切到对应那一屏。
+// 带 focus 打开（如素材管理空态的「设置 → 笔记图片」、有新版时的「设置 → 关于」）：切到对应那一屏。
 // 触发器是 settingsDialogFocus 本身，关闭时 store 会清成 null（这里不做事）。
 watch(
   () => settings.settingsDialogFocus,
   (focus) => {
     if (focus === 'noteImageRepo')
       activeTab.value = 'general'
+    else if (focus === 'about')
+      activeTab.value = 'about'
   },
   { immediate: true },
 )

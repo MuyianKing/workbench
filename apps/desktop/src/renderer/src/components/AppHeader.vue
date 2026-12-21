@@ -29,14 +29,10 @@ const settings = useSettingsStore()
 const auth = useAuthStore()
 const update = useUpdateStore()
 const zentao = useZentaoStore()
-const settingsVisible = computed({
-  get: () => settings.settingsDialogVisible,
-  set: (value: boolean) => {
-    if (value)
-      settings.openSettingsDialog()
-    else settings.closeSettingsDialog()
-  },
-})
+/** 点设置按钮：有新版圆点时直接带到「关于」那一屏，否则按上次留下的那一屏开 */
+function openSettings(): void {
+  settings.openSettingsDialog(update.available ? 'about' : null)
+}
 const accountVisible = ref(false)
 
 /** 已登录时顶栏显示头像，未登录显示一个通用的账号图标 */
@@ -153,7 +149,7 @@ const zentaoTitle = computed(() =>
           :icon="Setting"
           :title="settingsTitle"
           :aria-label="settingsTitle"
-          @click="settingsVisible = true"
+          @click="openSettings"
         />
         <!-- 有新版时右上角亮一颗灰度圆点（入口在设置 → 关于，与未读角标同一档） -->
         <span v-if="update.available" class="update-dot" aria-hidden="true" />
@@ -221,7 +217,7 @@ const zentaoTitle = computed(() =>
   display: inline-flex;
 }
 
-/* 有新版本的小圆点：灰度（与未读角标同一档），说明在按钮的 title 里 */
+/* 有新版本的小圆点：主题色，说明在按钮的 title 里 */
 .update-dot {
   position: absolute;
   top: 5px;
@@ -229,7 +225,7 @@ const zentaoTitle = computed(() =>
   width: 7px;
   height: 7px;
   border-radius: var(--r-pill);
-  background: var(--ink);
+  background: var(--el-color-primary);
   box-shadow: 0 0 0 2px var(--bg-surface);
   pointer-events: none;
 }

@@ -16,6 +16,7 @@ import type { KbSourceLink } from '@workbench/kb'
 import type { MailAccount, MailContact } from '@workbench/mail'
 import type { NotePageSize } from '@workbench/notes'
 import type { WorkRange, WorkRangeBounds, WorkSort } from '@workbench/work-log'
+import type { UpdateRelease } from './contract.generated'
 import { AI_PERMISSION_DEFAULT, AI_THINKING_DEFAULT } from '@workbench/ai'
 import { DEFAULT_APPEARANCE, TERMINAL_BUTTON_TOP_DEFAULT } from '@workbench/appearance'
 import { CAPTURE_ENABLED_DEFAULT, CAPTURE_HOTKEY_DEFAULT, CAPTURE_MAGNIFIER_DEFAULT, CAPTURE_PIN_OPACITY_DEFAULT, CAPTURE_SAVE_DIR_DEFAULT } from '@workbench/capture'
@@ -346,12 +347,12 @@ export interface AppSettings {
    */
   deviceClaimGuideDone: boolean
   /**
-   * 上一次检查更新的时刻（毫秒，0 = 从没查过）。
+   * 上一次检查到的可用更新（没有新版 / 从没查到为 null）。
    *
-   * 启动时静默检查一天最多跑一次（见 stores/update.ts 与 @workbench/core 的
-   * shouldSilentUpdateCheck）；只落本机数据文件，不参与外观同步。
+   * 启动时静默检查失败或网络还没回来时，先凭它恢复顶栏圆点与关于页的新版本信息，
+   * 免得重启后提示消失；恢复时若已不比当前应用版本新就清掉。只落本机数据文件，不参与外观同步。
    */
-  lastUpdateCheckAt: number
+  lastUpdateRelease: UpdateRelease | null
   /**
    * 上次停留的页面（左侧导航栏的当前项，见 packages/appearance/src/views.ts）。
    *
@@ -484,9 +485,10 @@ export type StoredSettings = Omit<AppSettings, AppearanceSettingKey>
 
 /**
  * 打开设置弹窗时直接带到哪一项（别处「设置 → …」那种入口用）。
- * 目前只有笔记图片仓库一处；要加新的就往这里扩，设置弹窗按它切屏、对应 pane 滚动并聚焦输入框。
+ * 目前两处：笔记图片仓库（切到「通用」并聚焦输入框）、顶栏有新版圆点时点设置（切到「关于」）；
+ * 要加新的就往这里扩，设置弹窗按它切屏。
  */
-export type SettingsFocus = 'noteImageRepo'
+export type SettingsFocus = 'noteImageRepo' | 'about'
 
 /**
  * 设置默认值。
@@ -541,7 +543,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   zentaoUnreadBugs: [],
   tokenSyncRepo: '',
   deviceClaimGuideDone: false,
-  lastUpdateCheckAt: 0,
+  lastUpdateRelease: null,
   activeView: 'home',
   // 行为记忆：第一次打开时就是这几个默认档，之后记住用户自己选的那一档
   projectSort: PROJECT_SORT_DEFAULT,

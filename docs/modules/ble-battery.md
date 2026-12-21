@@ -13,7 +13,8 @@
   不谎报电量。真机实测 2026-12-15：WAVE 75 RGB-2 是本机唯一枚举到的 BLE 设备且 `ConnectionStatus=Disconnected`，
   `Win32_Battery` 为空（系统未通过标准电池 API 暴露此电量），没有别的本机兜底可读。
 - **纯本机**：不落数据文件、不进同步仓库、不新增联网出口。WinRT GATT 只读本机蓝牙栈，一个包都不发。
-- **不抢主托盘的交互**：独立 id `battery`，主托盘（`main`）的「左键唤窗口 / 右键退出」语义不变；电量托盘只显示状态，无菜单。
+- **不抢主托盘的交互**：独立 id `battery`，主托盘（`main`）的「左键唤窗口 / 右键退出」语义不变；电量托盘只显示状态，无菜单，
+  **左键单击即立即重读一次**（与定时刷新走同一条线程，不并发碰蓝牙）。
 - **不新增编译单元**：只给已在编译图的 `windows` 0.62 加 feature（`Devices_Bluetooth` /
   `Devices_Bluetooth_GenericAttributeProfile` / `Devices_Enumeration` / `Foundation_Collections`），
   WinRT 异步用 `windows-future` 的 `.join()`（同 [vault.rs](../../apps/desktop/src-tauri/src/vault.rs)）。
@@ -40,8 +41,8 @@
     三档都按任务栏明暗各配一份深浅色；无电量画灰色问号。
   - `poll_command()`：给渲染层的 Tauri 命令 `ble_batteries`，返回 `BatterySnapshot`。
 - `apps/desktop/src-tauri/src/main.rs` —— `create_battery_tray()` 建独立托盘图标并起刷新线程（首刷也在该线程）：
-  每 5 分钟重读电量，中间每分钟只读一次任务栏明暗，主题切换时按上次快照换色、不额外碰蓝牙；setup 里调用；
-  命令注册进 `generate_handler!`。
+  每 5 分钟重读电量，中间每分钟只读一次任务栏明暗，主题切换时按上次快照换色、不额外碰蓝牙；左键单击经 channel 通知刷新线程立刻重读一次，
+  读完后 5 分钟周期重新计时（刷新期间连点的合并、不连续打蓝牙）；setup 里调用；命令注册进 `generate_handler!`。
 - `apps/desktop/src-tauri/Cargo.toml` —— `windows` crate 加四个 feature。
 
 ## 验证
@@ -50,4 +51,5 @@
 浅色任务栏是深字、深色任务栏是浅字；悬停显示「WAVE 75 RGB-2 69%」。本机实测能同时读到
 `WAVE 75 RGB-2` 与 `Free3-P`，取电量较低的那台显示。
 没有 BLE 设备时图标是灰色问号、tooltip 是「未检测到蓝牙设备」，不报错、不写 `error.log`。
+启动后才连上设备时，不用等下一轮 5 分钟：左键单击电量图标会立刻重读并更新数字与 tooltip。
 纯逻辑（`weakest` / `tooltip_text` / 点阵字形与明暗配色 / 1~3 位排版）由 rust 单测覆盖，不需要真机。

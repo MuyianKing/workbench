@@ -2,14 +2,15 @@ import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 /**
- * 应用更新 store 的几条约定：静默检查一天一次、手动失败与静默失败分开、
- * 安装进度事件只在安装中生效、安装失败要能复位状态。
+ * 应用更新 store 的几条约定：每次启动静默检查、手动失败与静默失败分开、
+ * 上次查到的更新跨重启恢复、安装进度事件只在安装中生效、安装失败要能复位状态。
  *
- * settings store 换成最小桩（只读 lastUpdateCheckAt、写回 updateSettings）；
+ * settings store 换成最小桩（只读 lastUpdateRelease、写回 updateSettings）；
  * window.workbench 只桩更新相关通道，其余不碰。
  */
+interface CachedRelease { version: string, currentVersion: string, body: string | null }
 const settingsStub = {
-  settings: { lastUpdateCheckAt: 0 },
+  settings: { lastUpdateRelease: null as CachedRelease | null | undefined },
   updateSettings: vi.fn(async (_patch: Record<string, unknown>) => ({ ok: true })),
 }
 
@@ -19,18 +20,22 @@ vi.mock('./settings', () => ({
 
 const checkUpdate = vi.fn()
 const installUpdate = vi.fn()
+const getAppVersion = vi.fn()
 let progressHandler: ((payload: { downloaded: number, total: number | null }) => void) | null = null
 
 beforeEach(() => {
-  settingsStub.settings = { lastUpdateCheckAt: 0 }
+  settingsStub.settings = { lastUpdateRelease: null }
   settingsStub.updateSettings.mockClear()
   checkUpdate.mockReset()
   installUpdate.mockReset()
+  getAppVersion.mockReset()
+  getAppVersion.mockResolvedValue('0.6.1')
   progressHandler = null
   ;(globalThis as { window?: unknown }).window = {
     workbench: {
       checkUpdate,
       installUpdate,
+      getAppVersion,
       onUpdateProgress: (fn: (payload: { downloaded: number, total: number | null }) => void) => {
         progressHandler = fn
         return () => {}
@@ -55,7 +60,22 @@ describe('检查更新', () => {
     expect(store.available).toEqual({ version: '0.7.0', currentVersion: '0.6.1', body: '更新说明' })
     expect(store.error).toBe('')
     expect(settingsStub.updateSettings).toHaveBeenCalledTimes(1)
-    expect(settingsStub.updateSettings.mock.calls[0]![0].lastUpdateCheckAt).toBeTypeOf('number')
+    expect(settingsStub.updateSettings).toHaveBeenCalledWith({
+      lastUpdateRelease: { version: '0.7.0', currentVersion: '0.6.1', body: '更新说明' },
+    })
+  })
+
+  it('手动检查已是最新：置 upToDate 给关于页一句反馈，静默检查不置位', async () => {
+    checkUpdate.mockResolvedValue({ ok: true, data: null })
+    const store = useUpdateStore()
+
+    await store.check(false)
+    expect(store.upToDate).toBe(false)
+
+    await store.check(true)
+    expect(store.upToDate).toBe(true)
+    expect(store.available).toBeNull()
+    expect(store.error).toBe('')
   })
 
   it('手动检查失败：把原因留在 error 里', async () => {
@@ -64,9 +84,10 @@ describe('检查更新', () => {
 
     expect(await store.check(true)).toBe(false)
     expect(store.error).toBe('连不上更新服务器（GitHub）')
+    expect(store.upToDate).toBe(false)
   })
 
-  it('静默检查失败：不写 error、保留已发现的新版本，但照样记上次检查时刻', async () => {
+  it('静默检查失败：不写 error、保留已发现的新版本，也不清掉落盘的版本', async () => {
     checkUpdate.mockResolvedValueOnce({
       ok: true,
       data: { version: '0.7.0', currentVersion: '0.6.1', body: null },
@@ -81,20 +102,36 @@ describe('检查更新', () => {
 
     expect(store.error).toBe('')
     expect(store.available?.version).toBe('0.7.0')
-    expect(settingsStub.updateSettings).toHaveBeenCalledTimes(2)
+    expect(settingsStub.updateSettings).toHaveBeenCalledTimes(1)
   })
 
-  it('启动静默检查：一天内查过就跳过，没查过才发请求', async () => {
-    checkUpdate.mockResolvedValue({ ok: true, data: null })
-    settingsStub.settings = { lastUpdateCheckAt: Date.now() - 60_000 }
+  it('启动静默检查每次都发请求，并先恢复上次落盘的新版本', async () => {
+    const cached = { version: '0.7.0', currentVersion: '0.6.1', body: '更新说明' }
+    settingsStub.settings = { lastUpdateRelease: cached }
+    checkUpdate.mockResolvedValue({ ok: false, error: '超时' })
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const store = useUpdateStore()
 
     await store.startSilentCheck()
-    expect(checkUpdate).not.toHaveBeenCalled()
+    warn.mockRestore()
 
-    settingsStub.settings = { lastUpdateCheckAt: 0 }
-    await store.startSilentCheck()
     expect(checkUpdate).toHaveBeenCalledTimes(1)
+    expect(store.available).toEqual(cached)
+  })
+
+  it('启动时落盘的版本已装上：不恢复旧结果，并清掉落盘那份', async () => {
+    const cached = { version: '0.7.0', currentVersion: '0.6.1', body: null }
+    settingsStub.settings = { lastUpdateRelease: cached }
+    getAppVersion.mockResolvedValue('0.7.0')
+    checkUpdate.mockResolvedValue({ ok: false, error: '超时' })
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const store = useUpdateStore()
+
+    await store.startSilentCheck()
+    warn.mockRestore()
+
+    expect(store.available).toBeNull()
+    expect(settingsStub.updateSettings).toHaveBeenCalledWith({ lastUpdateRelease: null })
   })
 })
 

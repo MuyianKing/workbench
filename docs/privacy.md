@@ -113,7 +113,7 @@
   不写数据文件、不进仓库、不随包分发、不回渲染层。开关默认关，关着时这条出口完全不连网（连 DNS 握手都不发）；
   引擎可用 `asr.engine` 选，默认 `16k_zh`。传输层是 tungstenite 的 `native-tls`，证书校验交给 Windows。
   实现与边界见 [asr.md](modules/asr.md)。
-- **应用内更新**（tauri-plugin-updater）：启动时静默检查（一天最多一次，开发版不查）或在设置 → 关于点「检查更新」时，
+- **应用内更新**（tauri-plugin-updater）：每次启动静默检查（开发版不查）或在设置 → 关于点「检查更新」时，
   GET `https://github.com/MuyianKing/workbench/releases/latest/download/latest.json`（GitHub Release 资产，会跳转到
   GitHub 的资产 CDN）；发现新版后用户点「下载并安装」才下载同一个 Release 里的 `*_x64-setup.exe`，用内置 minisign 公钥
   验签后由提权进程拉起 NSIS 安装器并自动重启。请求只带固定 User-Agent（tauri-plugin-updater 版本），不发任何用户数据；

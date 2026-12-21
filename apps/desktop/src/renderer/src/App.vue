@@ -55,7 +55,7 @@ const zentao = useZentaoStore()
 const perksAuto = usePerksAutoStore()
 // 设备认领向导：重装后检测到新 id + 仓库里有旧设备时弹一次（只安装版，内部判 DEV）
 const deviceClaim = useDeviceClaim()
-// 应用更新：启动时静默检查一次（一天最多一次），有新版在顶栏圆点与设置·关于里提示
+// 应用更新：启动时静默检查一次，有新版在顶栏圆点与设置·关于里提示
 const update = useUpdateStore()
 
 /**

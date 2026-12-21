@@ -1,5 +1,5 @@
 import type { UpdateRelease } from '@/types'
-import { shouldSilentUpdateCheck, updatePercent } from '@workbench/core'
+import { isNewerVersion, updatePercent } from '@workbench/core'
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { useSettingsStore } from './settings'
@@ -7,9 +7,10 @@ import { useSettingsStore } from './settings'
 /**
  * 应用更新（设置 · 关于那一屏 + 顶栏提示）。
  *
- * **触发时机**：启动时静默检查一次（一天最多一次，时刻落 `lastUpdateCheckAt`；
- * 上次失败也算一次，离线时不会每次启动都打请求），以及关于页手动点「检查更新」。
+ * **触发时机**：每次启动静默检查一次，以及关于页手动点「检查更新」。
  * 静默检查失败只写控制台、不动界面；手动检查与安装失败把原因留在 `error` 里由关于页显示。
+ * 启动时先把上次落盘的 `lastUpdateRelease` 恢复出来（版本已不比当前应用新就清掉），
+ * 这样本轮网络还没回来或检查失败时，顶栏圆点不会闪没。
  *
  * **状态只有一份**：顶栏那颗小圆点与关于页读同一个 `available`，装完 / 新版本没了都会同步。
  * 安装进度来自 Rust 的 `update:progress` 事件（按 64KB 节流）；Windows 上安装器拉起后
@@ -24,6 +25,8 @@ export const useUpdateStore = defineStore('update', () => {
   const installing = ref(false)
   /** 检查到的新版本；null = 没查过 / 已是最新 */
   const available = ref<UpdateRelease | null>(null)
+  /** 手动检查过且已是最新（关于页给一句「已是最新版本」的反馈；静默检查不置位） */
+  const upToDate = ref(false)
   /** 手动检查或安装失败的原因（静默检查失败不进这里） */
   const error = ref('')
   /** 下载进度（安装开始后才有） */
@@ -57,8 +60,11 @@ export const useUpdateStore = defineStore('update', () => {
       return false
 
     checking.value = true
-    if (manual)
+    if (manual) {
       error.value = ''
+      upToDate.value = false
+    }
+    let release: UpdateRelease | null | undefined
     try {
       const result = await window.workbench.checkUpdate()
       if (!result.ok) {
@@ -68,24 +74,50 @@ export const useUpdateStore = defineStore('update', () => {
           console.warn('[workbench] 静默检查更新失败', result.error)
         return false
       }
-      available.value = result.data ?? null
-      if (manual)
+      release = result.data ?? null
+      available.value = release
+      if (manual) {
         error.value = ''
+        upToDate.value = release === null
+      }
       return true
     }
     finally {
       checking.value = false
-      // 一天最多一次的静默节流按「尝试时刻」算：失败也记，避免离线时每次启动都打一次请求
-      void settings.updateSettings({
-        lastUpdateCheckAt: Date.now(),
-      })
+      // 成功时把查到的版本落盘（失败保留上次那份，别把已发现的更新清掉）
+      if (release !== undefined)
+        void settings.updateSettings({ lastUpdateRelease: release })
     }
   }
 
-  /** 启动时静默检查（一天最多一次）；开发态由调用方（App.vue）跳过，Rust 侧也会拒绝 */
-  async function startSilentCheck(): Promise<void> {
-    if (!shouldSilentUpdateCheck(settings.settings.lastUpdateCheckAt, Date.now()))
+  /**
+   * 把上次查到的可用更新恢复出来（启动时先摆出来，等本轮检查的结果覆盖它）。
+   * 已经装上（版本不比当前应用新）就把落盘那份清掉，避免留着一个过期圆点。
+   */
+  async function restoreCachedRelease(): Promise<void> {
+    const cached = settings.settings.lastUpdateRelease
+    if (!cached || !window.workbench?.getAppVersion)
       return
+
+    let currentVersion: string
+    try {
+      currentVersion = await window.workbench.getAppVersion()
+    }
+    catch {
+      return
+    }
+    if (isNewerVersion(cached.version, currentVersion)) {
+      available.value = cached
+    }
+    else {
+      available.value = null
+      void settings.updateSettings({ lastUpdateRelease: null })
+    }
+  }
+
+  /** 启动时静默检查；开发态由调用方（App.vue）跳过，Rust 侧也会拒绝 */
+  async function startSilentCheck(): Promise<void> {
+    await restoreCachedRelease()
     bindProgress()
     await check(false)
   }
@@ -124,6 +156,7 @@ export const useUpdateStore = defineStore('update', () => {
     checking,
     installing,
     available,
+    upToDate,
     error,
     progress,
     percent,
