@@ -143,7 +143,7 @@ async function openDataDir(): Promise<void> {
         <div class="update__notes-title">
           更新说明
         </div>
-        <MarkdownView class="update__notes-body" :source="update.available.body" />
+        <MarkdownView :source="update.available.body" />
       </div>
     </div>
 
@@ -261,11 +261,6 @@ async function openDataDir(): Promise<void> {
   font-size: var(--fs-meta);
   font-weight: 600;
   color: var(--ink-2);
-}
-
-.update__notes-body {
-  max-height: 160px;
-  overflow-y: auto;
 }
 
 /* ---------- 关于 ---------- */

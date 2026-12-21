@@ -45,7 +45,8 @@
   `startSilentCheck()` 先调 `restoreCachedRelease()`（比对 `getAppVersion` 的版本，过期则清盘）再发请求；
   `install()` 绑进度事件、失败复位并写 `error`（成功时 Windows 上进程已退出，Promise 通常回不到渲染层）。
 - UI：设置 → 关于的「程序」块（程序名 + 版本 + 更新状态合为一处）：检查按钮 / 发现新版本与下载后自动安装提示 / 更新说明（Release notes 走
-  [MarkdownView](../../apps/desktop/src/renderer/src/components/MarkdownView.vue)，与工作日志同一套 markdown-it `html: false` 口径）
+  [MarkdownView](../../apps/desktop/src/renderer/src/components/MarkdownView.vue)，与工作日志同一套 markdown-it `html: false` 口径，**不限高度**、
+  随关于页一起滚动）
   / 下载进度条 / 下载并安装按钮；`AppHeader` 设置按钮在 `available` 时带小圆点与 title 版本号；`App.vue` 挂载后
   调 `startSilentCheck()`（非 DEV）。纯规则在 `packages/core/src/update-check.ts`（版本号比较、进度百分比）。
 - 发版：`release.yml` 在版本校验后先校验 `TAURI_SIGNING_PRIVATE_KEY` / `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`
