@@ -34,6 +34,7 @@ Workbench 的文档按「通用 / 模块」分层：
 | ETF 资金流（份额 / 净值 / 净申赎） | [etf.md](modules/etf.md) |
 | Git 页（只读浏览本地仓库 / 提交历史 / 差异） | [git-client.md](modules/git-client.md) |
 | 用量与外观同步、账号登录 | [sync-and-auth.md](modules/sync-and-auth.md) |
+| 应用内更新（GitHub Release / tauri-plugin-updater） | [update.md](modules/update.md) |
 | 通道、状态与落盘（底座） | [ipc-and-state.md](modules/ipc-and-state.md) |
 
 ## 功能
@@ -57,7 +58,7 @@ Workbench 的文档按「通用 / 模块」分层：
 | Coding 用量数据源 | ZCode：`rusqlite` 只读打开本地 sqlite（WAL 并发读），SQL 按天 × 项目 × 模型聚合；DeepSeek Harness：Rust 逐帧解压 `~/.dsh/sessions` 的多帧 zstd 会话；CodeBuddy：Rust 列扩展日志清单、渲染层读内容并解析；WorkBuddy：Rust 列会话正文清单、渲染层读内容并解析。四者都只读，只取用量数字与会话的工作目录 |
 | 多机同步 | 可选（默认关闭）：`std::process` 直启系统的 `git`（不经 `cmd`，参数行不会被二次解析），推 / 拉一个用户指定的仓库；`token-usage/<设备id>.json`、`config/<设备id>.json`、`gateway-usage/<设备id>/<YYYY-MM>.jsonl`、`etf/<设备id>.json` 与 `activity/<设备id>.json`，都按一台机器一份写。用量、外观、ETF 是三条互不相干的出口：用量（token 快照 + 网关流水）自动 + 手动，活跃度账本跟着自动那一轮走（首页取数时触发、一小时一轮），外观只在设置里点「同步一次」（采用别人的配置也只能手动），ETF 只由那一页自己进页面时拉、刷新完推。凭据默认走系统 git，登录过账号则改用该账号的 token（按 host 限定注入请求头，过期前自动续期） |
 | 账号登录 | 可选：GitHub / Gitee 的授权码流程 + 本机回环回调（RFC 8252 那套，与 VS Code 同路）。HTTPS 走系统自带的 WinHTTP，access_token 与 refresh_token 存 Windows 凭据管理器（DPAPI）—— 两者都只给已有的 `windows-sys` 加 feature，**没有引入任何新的 crate**。两家都要求 clientId + clientSecret，凭据由 `build.rs` 编译期内置 |
-| 依赖取舍 | 新增 crate 的标准是**「不新增编译单元」**而不是「不新增名字」：`url` / `percent-encoding` / `form_urlencoded` / `walkdir` / `base64` / `sha2` 都已被 tauri / tao / wry / tauri-utils 拉进编译图（`cargo tree -e normal -i <crate>` 可查），所以直接用它们替掉手写的 URL 编解码、目录递归与摘要实现，代价为零。反过来，`reqwest`（hyper + tower + TLS 整套）、`git2`（libgit2 的 C 依赖）、`sysinfo` 会新增成片的编译单元，一律不引 |
+| 依赖取舍 | 新增 crate 的标准是**「不新增编译单元」**而不是「不新增名字」：`url` / `percent-encoding` / `form_urlencoded` / `walkdir` / `base64` / `sha2` 都已被 tauri / tao / wry / tauri-utils 拉进编译图（`cargo tree -e normal -i <crate>` 可查），所以直接用它们替掉手写的 URL 编解码、目录递归与摘要实现，代价为零。反过来，`reqwest`（hyper + tower + TLS 整套）、`git2`（libgit2 的 C 依赖）、`sysinfo` 会新增成片的编译单元，一律不引。已知例外：应用内更新用官方 `tauri-plugin-updater`（带进 reqwest + rustls/ring + hyper/tokio，实测 release exe 约 +1.65MB，见 [update.md](modules/update.md)），这是知情同意的一条，不推广到别处 |
 | 测试 | Vitest（渲染层与域包）+ `cargo test`（Rust） |
 | 打包 | Tauri CLI → NSIS 安装包（Windows x64） |
 
@@ -138,6 +139,9 @@ pnpm run dist         # 产出 NSIS 安装包
 - release 档位是 thin LTO + 16 个 codegen 单元，链接器换成工具链自带的 `rust-lld`（配置在
   [`apps/desktop/.cargo/config.toml`](../apps/desktop/.cargo/config.toml)）。**打包前先停掉 `pnpm run dev`**：两者会抢
   `target/` 的构建锁并互相拖慢。取舍、实测数据与更多坑见 [`dev-notes/build-performance.md`](dev-notes/build-performance.md)。
+- **应用内更新的产物不在 `tauri build` 里生成**：`bundle.createUpdaterArtifacts` 保持默认 false，由
+  `release.yml` 在 SignPath 替换安装包**之后**手动 `tauri signer sign --app-version` 并生成 `latest.json`
+  （本地 `pnpm run dist` 因此不需要私钥；先签再送 Authenticode 会导致验签失败）。细节见 [modules/update.md](modules/update.md)。
 - 可执行文件的版本资源：`CompanyName` 取 `bundle.publisher`，**没配时回退到 `identifier` 的第二段**
   （`com.muyian.workbench` → `muyian`）；`LegalCopyright` **只在配了 `bundle.copyright` 时才写**，不配就是空的
   （`tauri-build` 那句在 `if let Some` 里）。两个都显式配在 `tauri.conf.json` 里，不再依赖回退 —— 否则改了 identifier，

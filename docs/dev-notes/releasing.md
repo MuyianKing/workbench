@@ -50,6 +50,32 @@ tag 可以带预发布后缀（如 `v0.2.1-rc.1`），那样 Release 标成 prer
 给仓库配一个 `OAUTH_LOCAL_JSON` Secret，内容就是本机 `apps/desktop/src-tauri/oauth.local.json`
 的原文（形状见同目录 `oauth.example.json`）。没配也能构建，只是那个包里登录按钮显示「未内置凭据」。
 
+## 让发布出来的包「能自动更新」
+
+发布流水线会先校验两个 Secret 齐全（缺了直接停在装 Rust 之前）：
+
+- `TAURI_SIGNING_PRIVATE_KEY`：updater 的 minisign 私钥**文件内容**（不是路径）；
+- `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`：生成密钥时设的密码。
+
+本机生成（只做一次，生成物放在仓库外，**别提交**）：
+
+```bash
+pnpm -F @workbench/desktop exec tauri signer generate -w ~/.tauri/workbench.key
+```
+
+把生成的公钥（`~/.tauri/workbench.key.pub` 里那一行）写进 `apps/desktop/src-tauri/tauri.conf.json` 的
+`plugins.updater.pubkey`；私钥文件内容与密码分别填上面两个 Secret。**私钥与密码务必自己备份**：丢了以后
+已装旧版本收不到自动更新，只能换一对新密钥重新发版并让用户手动重装。
+
+`release.yml` 在 SignPath 替换安装包**之后**对最终安装包跑 `tauri signer sign --app-version "$VERSION"`，
+再生成 `latest.json`（`version` / `notes` / `pub_date` / `platforms["windows-x86_64"] = { signature, url }`）
+与安装包一起挂到 Release；客户端读 `releases/latest/download/latest.json`。签名必须放在 SignPath 之后：
+Authenticode 改写字节后，先签的 minisign 就失效了。`bundle.createUpdaterArtifacts` 故意不打开，本地
+`pnpm run dist` 不需要私钥。细节见 [update.md](../modules/update.md)。
+
+**验证更新流程**：`/releases/latest` 不会指向 prerelease，要测自动更新得先装一个旧版本（比如 0.6.1），
+再发一个**正式** Release（或在本地临时起服务改 `endpoints` 测试），确认能检查到、下载、静默安装、重启后数据还在。
+
 ## 其它前置
 
 - **git**：Token 多机同步、笔记图片上传、笔记 / 知识库 / 技能库同步这些功能需要系统里有 `git`

@@ -37,6 +37,7 @@ import { useNavStore } from '@/stores/nav'
 import { usePerksAutoStore } from '@/stores/perks-auto'
 import { useProjectsStore } from '@/stores/projects'
 import { useSettingsStore } from '@/stores/settings'
+import { useUpdateStore } from '@/stores/update'
 import { useWeatherStore } from '@/stores/weather'
 import { useZentaoStore } from '@/stores/zentao'
 import { takeLoadWarnings } from '@/workbench/state'
@@ -54,6 +55,8 @@ const zentao = useZentaoStore()
 const perksAuto = usePerksAutoStore()
 // 设备认领向导：重装后检测到新 id + 仓库里有旧设备时弹一次（只安装版，内部判 DEV）
 const deviceClaim = useDeviceClaim()
+// 应用更新：启动时静默检查一次（一天最多一次），有新版在顶栏圆点与设置·关于里提示
+const update = useUpdateStore()
 
 /**
  * 页面清单：id 在 packages/appearance/src/views.ts 里登记，这里给出对应的组件。
@@ -123,6 +126,9 @@ onMounted(() => {
   mail.startWatch()
   zentao.startWatch()
   perksAuto.startWatch()
+  // 开发态（Vite dev）不检查更新：target/debug 的产物会被更新器当成安装目录，Rust 侧也会拒绝
+  if (!import.meta.env.DEV)
+    void update.startSilentCheck()
   // 截图失败（抓屏 / 铺遮罩出错）：那是工作线程里跑的动作，没有别的地方能报回来。
   // Rust 会先把窗口唤出来再推这条事件，所以提示条一定冒在一个看得见的窗口上
   window.workbench.onCaptureFailed(message => ElMessage.error(message))

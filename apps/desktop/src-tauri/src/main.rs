@@ -60,6 +60,7 @@ mod sync;
 mod sync_images;
 mod system;
 mod token;
+mod update;
 mod vault;
 mod wb_activity;
 mod video;
@@ -595,6 +596,9 @@ fn main() {
     builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        // 应用内自动更新：端点 / 公钥 / 安装模式都在 tauri.conf.json 的 plugins.updater，
+        // 检查与安装由 update.rs 的两条命令包一层（见 docs/modules/update.md）
+        .plugin(tauri_plugin_updater::Builder::new().build())
         // 开机自启不在这里装插件：提权进程从 Run 注册表项起不来，改由 commands::set_autostart
         // 建任务计划程序里的登录任务（理由见那儿）。
         // 全局快捷键：唤起 / 收起窗口、起截图 —— 按值比对分派
@@ -764,6 +768,8 @@ fn main() {
             commands::window_is_maximized,
             commands::set_app_name,
             commands::app_version,
+            update::update_check,
+            update::update_install,
             commands::token_zcode_rows,
             commands::token_zstd_decode,
             commands::token_codebuddy_files,

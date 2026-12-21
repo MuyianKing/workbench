@@ -113,11 +113,17 @@
   不写数据文件、不进仓库、不随包分发、不回渲染层。开关默认关，关着时这条出口完全不连网（连 DNS 握手都不发）；
   引擎可用 `asr.engine` 选，默认 `16k_zh`。传输层是 tungstenite 的 `native-tls`，证书校验交给 Windows。
   实现与边界见 [asr.md](modules/asr.md)。
+- **应用内更新**（tauri-plugin-updater）：启动时静默检查（一天最多一次，开发版不查）或在设置 → 关于点「检查更新」时，
+  GET `https://github.com/MuyianKing/workbench/releases/latest/download/latest.json`（GitHub Release 资产，会跳转到
+  GitHub 的资产 CDN）；发现新版后用户点「下载并安装」才下载同一个 Release 里的 `*_x64-setup.exe`，用内置 minisign 公钥
+  验签后由提权进程拉起 NSIS 安装器并自动重启。请求只带固定 User-Agent（tauri-plugin-updater 版本），不发任何用户数据；
+  没有自建更新服务器。签名公钥在 `tauri.conf.json` 的 `plugins.updater.pubkey`，私钥只在发布 CI 的 Secret 里。
+  实现与边界见 [update.md](modules/update.md)。
 
 这些出口都没有自建服务端：四处 git 同步发往你自己的仓库（知识库与笔记是同一条 `sync_folder` 实现的两个入口、不另算），登录走两家平台官方 OAuth，
 AI 热点与天气只 GET 白名单里的公开源，AI 助手发给你自己配的端点，网页搜索 / 抓取由模型在会话里触发、发往所选后端（默认 Exa 匿名 MCP），装技能只 GET 你粘的地址，邮箱连的是你自己配的收发服务器，
 禅道只访问凭据配置中的部署地址，ETF 资金流只 GET 交易所与行情的四个公开主机，
-语音识别在你按热键后把音频发往腾讯云那一个主机 —— 不上报任何
+语音识别在你按热键后把音频发往腾讯云那一个主机，应用内更新只 GET 自己仓库的 GitHub Release 清单与安装包 —— 不上报任何
 数据。落盘除了数据文件，还有一处**应用之外**的：
 
 - **Windows 凭据管理器**：登录凭据（access_token / refresh_token / 到期时刻）存成一条 `Workbench/<平台>/token`，**刻意不写进

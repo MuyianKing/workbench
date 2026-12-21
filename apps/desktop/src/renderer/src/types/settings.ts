@@ -346,6 +346,13 @@ export interface AppSettings {
    */
   deviceClaimGuideDone: boolean
   /**
+   * 上一次检查更新的时刻（毫秒，0 = 从没查过）。
+   *
+   * 启动时静默检查一天最多跑一次（见 stores/update.ts 与 @workbench/core 的
+   * shouldSilentUpdateCheck）；只落本机数据文件，不参与外观同步。
+   */
+  lastUpdateCheckAt: number
+  /**
    * 上次停留的页面（左侧导航栏的当前项，见 packages/appearance/src/views.ts）。
    *
    * 放在设置里，只是因为设置本来就是「随数据文件落盘的界面状态」的容身处
@@ -534,6 +541,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   zentaoUnreadBugs: [],
   tokenSyncRepo: '',
   deviceClaimGuideDone: false,
+  lastUpdateCheckAt: 0,
   activeView: 'home',
   // 行为记忆：第一次打开时就是这几个默认档，之后记住用户自己选的那一档
   projectSort: PROJECT_SORT_DEFAULT,

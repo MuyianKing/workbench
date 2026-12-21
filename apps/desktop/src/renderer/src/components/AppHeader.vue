@@ -21,11 +21,13 @@ import { notifyError } from '@/notify'
 import { useAuthStore } from '@/stores/auth'
 import { useNavStore } from '@/stores/nav'
 import { useSettingsStore } from '@/stores/settings'
+import { useUpdateStore } from '@/stores/update'
 import { useZentaoStore } from '@/stores/zentao'
 
 const store = useNavStore()
 const settings = useSettingsStore()
 const auth = useAuthStore()
+const update = useUpdateStore()
 const zentao = useZentaoStore()
 const settingsVisible = computed({
   get: () => settings.settingsDialogVisible,
@@ -39,6 +41,13 @@ const accountVisible = ref(false)
 
 /** 已登录时顶栏显示头像，未登录显示一个通用的账号图标 */
 const account = computed(() => auth.status?.account ?? null)
+
+/** 静默检查发现新版本时，设置按钮的悬停提示带上版本号（圆点本身很小，说明放 title 里） */
+const settingsTitle = computed(() =>
+  update.available
+    ? `系统配置 · 有新版本 v${update.available.version}`
+    : '系统配置',
+)
 
 /** 「编辑布局」只对首页画布有意义 */
 const showLayoutButton = computed(() => store.activeView === 'home' && !store.layoutEditing)
@@ -138,13 +147,17 @@ const zentaoTitle = computed(() =>
         @click="toggleTheme"
       />
 
-      <el-button
-        class="icon-btn"
-        :icon="Setting"
-        title="系统配置"
-        aria-label="系统配置"
-        @click="settingsVisible = true"
-      />
+      <span class="badge-host">
+        <el-button
+          class="icon-btn"
+          :icon="Setting"
+          :title="settingsTitle"
+          :aria-label="settingsTitle"
+          @click="settingsVisible = true"
+        />
+        <!-- 有新版时右上角亮一颗灰度圆点（入口在设置 → 关于，与未读角标同一档） -->
+        <span v-if="update.available" class="update-dot" aria-hidden="true" />
+      </span>
 
       <el-button
         v-if="!account"
@@ -206,6 +219,19 @@ const zentaoTitle = computed(() =>
 .badge-host {
   position: relative;
   display: inline-flex;
+}
+
+/* 有新版本的小圆点：灰度（与未读角标同一档），说明在按钮的 title 里 */
+.update-dot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--r-pill);
+  background: var(--ink);
+  box-shadow: 0 0 0 2px var(--bg-surface);
+  pointer-events: none;
 }
 
 /* 头像按钮：高度与 .icon-btn 对齐，宽度由头像自己撑开 */

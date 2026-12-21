@@ -135,3 +135,14 @@ export interface TokenDevice {
   id: string
   name: string
 }
+
+export interface UpdateProgress {
+  downloaded: number
+  total: number | null
+}
+
+export interface UpdateRelease {
+  version: string
+  currentVersion: string
+  body: string | null
+}

@@ -4,7 +4,7 @@
  */
 
 import type { Result } from '@workbench/core'
-import type { AsrConfigState } from '../contract.generated'
+import type { AsrConfigState, UpdateProgress, UpdateRelease } from '../contract.generated'
 import type {
   QuitChoice,
   QuitConfirmPayload,
@@ -132,6 +132,16 @@ export interface SystemChannel {
 
   /** 应用自身的版本号（「关于」那一屏显示）；取不到时由适配层给一个占位 */
   getAppVersion: () => Promise<string>
+
+  /**
+   * 检查应用更新（tauri-plugin-updater，端点是 GitHub Release 的 latest.json）。
+   * 有新版本回版本与更新说明；已是最新回 null；网络失败 / 开发版等回 Result 失败。
+   */
+  checkUpdate: () => Promise<Result<UpdateRelease | null>>
+  /** 下载并安装新版；Windows 上安装器拉起后当前进程会退出并由安装器自动重启 */
+  installUpdate: () => Promise<Result<null>>
+  /** 更新下载进度事件（`update:progress`，按 64KB 节流） */
+  onUpdateProgress: (fn: (progress: UpdateProgress) => void) => () => void
 
   /**
    * 按当前设置重新装一遍全部全局快捷键（唤起窗口 / 截图 / 语音识别）。

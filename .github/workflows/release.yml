@@ -32,6 +32,14 @@
 #     </artifact-configuration>
 #   Foundation 的两条硬要求：签名请求之前的**所有 job 都跑在 GitHub 托管的 runner 上**（本文件本来
 #   就是 windows-latest，符合），产物要**先作为 workflow artifact 上传到 GitHub**、由它自己去取。
+# - **应用内自动更新（tauri-plugin-updater）**：对**最终**安装包做 minisign 签名并生成 `latest.json`
+#   一起挂到 Release；客户端端点固定读 `releases/latest/download/latest.json`（见 docs/modules/update.md）。
+#   要开的 Secret：`TAURI_SIGNING_PRIVATE_KEY`（私钥内容或路径）与 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`
+#   （生成方式见 docs/dev-notes/releasing.md）。**签名步骤必须排在 SignPath 替换安装包之后**：
+#   Authenticode 会改写字节，先签 minisign 再送签会让客户端验签失败。`bundle.createUpdaterArtifacts`
+#   故意保持 false（不写进 tauri.conf.json）：由这里手动签最终字节，本地没有密钥也能 `pnpm run dist`。
+#   签名带 `--app-version`（写进 trusted comment），与 tauri.conf.json 的 `requireSignedVersion: true`
+#   配对；`latest.json` 里的 `version` 必须与 tag 去掉 v 之后一致。
 # - **只出 Windows x64**：runner 是 x64 的 `windows-latest`，不传 `--target`，产物固定落在
 #   `apps/desktop/src-tauri/target/release/bundle/nsis/` 下那一颗 `*_x64-setup.exe`（配置见
 #   `tauri.conf.json` 的 `bundle.targets = ["nsis"]`）。
@@ -169,6 +177,22 @@ jobs:
         shell: bash
         run: node scripts/bump-version.mjs --check "$VERSION"
 
+      # 更新签名 Secret 缺了就别等编完十几分钟再失败：latest.json 没有签名客户端不会认
+      - name: 校验更新签名 Secret 齐全
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          missing=()
+          [ -n "$TAURI_SIGNING_PRIVATE_KEY" ] || missing+=(TAURI_SIGNING_PRIVATE_KEY)
+          [ -n "$TAURI_SIGNING_PRIVATE_KEY_PASSWORD" ] || missing+=(TAURI_SIGNING_PRIVATE_KEY_PASSWORD)
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "::error::缺少应用更新签名 Secret：${missing[*]}（Settings → Secrets and variables → Actions；生成方式见 docs/dev-notes/releasing.md）"
+            exit 1
+          fi
+          echo "更新签名 Secret 齐全"
+
       - name: 装 Rust（stable + x86_64-pc-windows-msvc）
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -270,6 +294,73 @@ jobs:
           }
           Get-Item -LiteralPath $dest | Format-List Name, Length, LastWriteTime
 
+      # ---- 应用内自动更新：签最终安装包 + 生成 latest.json --------------------------------
+      # 必须放在 SignPath 替换之后：用户下载到的是被 Authenticode 改写过的那颗 exe，
+      # 更新签名要覆盖它的最终字节（先签再送 SignPath 会导致客户端验签失败）
+      - name: 给最终安装包签更新签名（minisign）
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          shopt -s nullglob
+          installers=(apps/desktop/src-tauri/target/release/bundle/nsis/*.exe)
+          if [ ${#installers[@]} -ne 1 ]; then
+            echo "::error::期望恰好一个安装包，实际 ${#installers[@]} 个"
+            exit 1
+          fi
+          # --app-version 把版本写进签名的 trusted comment：tauri.conf.json 开了 requireSignedVersion，
+          # 客户端会核对签名里的版本与 latest.json 的 version 一致
+          node apps/desktop/node_modules/@tauri-apps/cli/tauri.js signer sign \
+            --app-version "$VERSION" "${installers[0]}"
+          sig="${installers[0]}.sig"
+          if [ ! -s "$sig" ]; then
+            echo "::error::没生成更新签名 $sig"
+            exit 1
+          fi
+          echo "更新签名已生成：$sig"
+
+      - name: 生成更新清单 latest.json
+        shell: bash
+        run: |
+          shopt -s nullglob
+          installers=(apps/desktop/src-tauri/target/release/bundle/nsis/*.exe)
+          if [ ${#installers[@]} -ne 1 ]; then
+            echo "::error::期望恰好一个安装包，实际 ${#installers[@]} 个"
+            exit 1
+          fi
+          installer="${installers[0]}"
+          sig="$installer.sig"
+          if [ ! -s "$sig" ]; then
+            echo "::error::没有更新签名 $sig，latest.json 不能生成"
+            exit 1
+          fi
+          name="$(basename "$installer")"
+          notes="$RUNNER_TEMP/updater-notes.md"
+          node scripts/bump-version.mjs --notes "$VERSION" > "$notes"
+          VERSION="$VERSION" \
+          NOTES="$notes" \
+          SIG="$sig" \
+          URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$name" \
+          OUT="$RUNNER_TEMP/latest.json" \
+          node -e '
+            const fs = require("node:fs")
+            const manifest = {
+              version: process.env.VERSION,
+              notes: fs.readFileSync(process.env.NOTES, "utf8").trim(),
+              pub_date: new Date().toISOString(),
+              platforms: {
+                "windows-x86_64": {
+                  signature: fs.readFileSync(process.env.SIG, "utf8").trim(),
+                  url: process.env.URL,
+                },
+              },
+            }
+            fs.writeFileSync(process.env.OUT, JSON.stringify(manifest, null, 2) + "\n")
+          '
+          echo "latest.json:"
+          cat "$RUNNER_TEMP/latest.json"
+
       - name: 建 Release 并挂上安装包
         shell: bash
         env:
@@ -281,7 +372,8 @@ jobs:
             echo "::error::target/release/bundle/nsis 下没有 .exe，安装包没打出来"
             exit 1
           fi
-          ls -lh "${installers[@]}"
+          ls -lh "${installers[@]}" "$RUNNER_TEMP/latest.json"
+          artifacts=("${installers[@]}" "$RUNNER_TEMP/latest.json")
           # 正文 = CHANGELOG.md 里这一版那一节（--check 已经确认过非空）+ GitHub 自动生成的
           # 「**Full Changelog**: …/compare/上一个 tag...这个 tag」那段。后者本来是 `--generate-notes`
           # 给的，但 `gh release edit` 没有这个旗标 —— 用同一个 API 自己取一次，建与重跑才喂同一份正文。
@@ -294,11 +386,11 @@ jobs:
           if gh release view "$TAG" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             echo "Release $TAG 已存在：更新正文（含刚生成的那段）、覆盖附件"
             gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --notes-file "$notes"
-            gh release upload "$TAG" "${installers[@]}" -R "$GITHUB_REPOSITORY" --clobber
+            gh release upload "$TAG" "${artifacts[@]}" -R "$GITHUB_REPOSITORY" --clobber
           else
             args=(--title "Workbench $TAG" --notes-file "$notes")
             if [ -n "$PRERELEASE" ]; then
               args+=(--prerelease)
             fi
-            gh release create "$TAG" "${installers[@]}" -R "$GITHUB_REPOSITORY" "${args[@]}"
+            gh release create "$TAG" "${artifacts[@]}" -R "$GITHUB_REPOSITORY" "${args[@]}"
           fi

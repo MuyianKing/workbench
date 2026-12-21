@@ -99,6 +99,13 @@ export function sanitizeSettings(raw: unknown): StoredSettings {
   value.tokenSyncRepo = sanitizeSyncRepo(value.tokenSyncRepo)
   // 设备认领向导：老数据文件里没有这个字段，默认 false（还没处理过）
   value.deviceClaimGuideDone = value.deviceClaimGuideDone === true
+  // 上次检查更新的时刻（毫秒）：老数据文件里没有，默认 0（没查过）。
+  // 非法值 / 负数一律当没查过，免得「永远不再检查」；只落本机数据文件
+  value.lastUpdateCheckAt = typeof value.lastUpdateCheckAt === 'number'
+    && Number.isFinite(value.lastUpdateCheckAt)
+    && value.lastUpdateCheckAt > 0
+    ? Math.floor(value.lastUpdateCheckAt)
+    : 0
   // 上次停留的页面：老数据文件里没有，认不出来的值回首页
   value.activeView = sanitizeViewId(value.activeView)
   // 行为记忆那几项（上次看的是哪一档 / 怎么排的 / 目录树摊开了哪几层）：

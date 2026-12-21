@@ -38,7 +38,9 @@
   **文件路径只由 Rust 会话持有**，编辑窗口读写命令不接受渲染层传路径 —— 见 [notes.md](docs/modules/notes.md)。
 - Rust 依赖的判据是**不新增编译单元**（先 `cargo tree -e normal -i <crate>` 确认），不要引 `reqwest`、`git2`、`sysinfo`
   这类拉进整套栈的 native / 运行时依赖。例外二：邮箱 TLS（`schannel`，理由见 `mail.rs`）、语音识别 WebSocket + 签名
-  （`tungstenite` 的 `native-tls` + `sha1`/`hmac`，见 [asr.md](docs/modules/asr.md)）—— 知情引入的有限依赖，不推广到别处。
+  （`tungstenite` 的 `native-tls` + `sha1`/`hmac`，见 [asr.md](docs/modules/asr.md)）—— 知情引入的有限依赖，不推广到别处；
+  例外三：应用内更新 `tauri-plugin-updater`（会拉进 `reqwest + rustls/ring + hyper/tokio`，实测 release exe 约 +1.65MB，
+  关掉默认 `zip` feature，见 [update.md](docs/modules/update.md)）—— 同样不推广到别处。
 - 唯一预装的外部程序是 **git**：同步 / 技能版本提交 / 只读探测 / Git 页只读浏览都靠它。直启 `git.exe`（`proc::run_direct`），
   **不要**经 `cmd /C`；子进程带 `GIT_TERMINAL_PROMPT=0`、`-c core.quotepath=false`、`--no-pager`，超时与失败收敛成用户提示。
   **只在用户自己那两个文件夹（笔记本、技能库）所在仓库、项目目录与 Git 页里用户打开的仓库跑 git**：前两处可写，
@@ -130,6 +132,7 @@ Element Plus **按需引入**：不写回 `app.use(ElementPlus)` / 引整包 css
 | Git 页（只读浏览本地仓库 / 提交历史 / 文件历史 / 两个提交的差异） | [git-client](docs/modules/git-client.md) |
 | 环境配置（运行时只读 / MySQL、Redis 启停 / 端口与进程判定） | [environment](docs/modules/environment.md) |
 | 语音识别（全局热键 / waveIn 采集 / 腾讯云 ASR WebSocket / 写剪贴板） | [asr](docs/modules/asr.md) |
+| 应用内更新（GitHub Release / tauri-plugin-updater / minisign / latest.json） | [update](docs/modules/update.md) |
 
 没有列入表的模块（首页、项目、技能、样式、视频、快捷启动）也在 [docs/modules/](docs/modules/) 下各有一份文档，动手前先读「约束」一节。
 

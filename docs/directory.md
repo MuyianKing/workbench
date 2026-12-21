@@ -52,6 +52,7 @@ apps/desktop/            桌面应用（自包含：渲染层 + Rust + 随包资
   src/http.rs            WinHTTP 极简 HTTP 客户端 —— 注解见 modules/ipc-and-state.md
   src/weather.rs         实时天气宿主侧 —— 注解见 modules/home.md
   src/ai_news.rs         AI 热点：源白名单、ETag 条件请求与缓存落盘 —— 注解见 modules/home.md
+  src/update.rs          应用内更新：检查 / 下载安装 / 进度事件（tauri-plugin-updater）—— 注解见 modules/update.md
   src/mail.rs            邮箱（IMAP/SMTP 传输）—— 注解见 modules/mail.md
   src/mail_watch.rs      邮件后台监视（按设置周期的新邮件检查 + 系统通知）—— 注解见 modules/mail.md
   src/zentao.rs          禅道：后台检查用的 API 认证与会话、只读单页请求、可见产品清单，

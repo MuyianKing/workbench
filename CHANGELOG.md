@@ -8,6 +8,10 @@
 
 ## [未发布]
 
+### 新特性
+
+- **应用内自动更新**：设置 → 关于可手动检查更新并一键下载安装（NSIS 安装后自动重启）；启动时每天静默检查一次，发现新版本在顶栏设置按钮显示小圆点。更新包经 minisign 签名校验，发布流水线自动生成 `latest.json`。
+
 ### 调整
 
 - 校验与发版流程补齐：新增 `pnpm run verify:rust`（与 CI 同款 clippy `--all-targets` + 测试 + 构建）；`git-commit-push` 加提交前校验闸门；新增 `release-version` 发版 skill；`release.yml` 对齐 `ci.yml` 并补齐 Rust 校验，发版要求等 CI 绿再打 tag。

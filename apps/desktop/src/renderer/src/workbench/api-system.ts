@@ -1,7 +1,7 @@
-import type { AppSettings, EffectiveTheme, InstallablePackageManager, PortCheckResult, WindowState, WorkbenchApi } from '@/types'
+import type { AppSettings, EffectiveTheme, InstallablePackageManager, PortCheckResult, UpdateProgress, UpdateRelease, WindowState, WorkbenchApi } from '@/types'
 import { ok } from '@workbench/core'
 import { notifyWarning } from '@/notify'
-import { errorText, guard, invoke } from './bridge'
+import { errorText, guard, invoke, listen } from './bridge'
 import * as nrm from './nrm'
 import * as nvm from './nvm'
 import * as state from './state'
@@ -264,4 +264,9 @@ export const systemApi = {
     void invoke('set_app_name', { name })
   },
   getAppVersion: () => invoke<string>('app_version').catch(() => '—'),
+  // 应用更新：Rust 侧 update.rs 包了 tauri-plugin-updater 的检查 / 下载 / 安装
+  checkUpdate: () => guard(invoke<UpdateRelease | null>('update_check'), '检查更新失败'),
+  installUpdate: () => guard(invoke<null>('update_install'), '安装更新失败'),
+  onUpdateProgress: (fn: (progress: UpdateProgress) => void) =>
+    listen<UpdateProgress>('update:progress', fn),
 } as Partial<WorkbenchApi>
