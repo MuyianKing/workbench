@@ -5,11 +5,29 @@ description = "前端项目控制台"
 authors = ["muyian"]
 edition = "2021"
 rust-version = "1.90"
+license = "AGPL-3.0-only"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+# 远程协助（docs/modules/remote-desk.md）：从 PPDesk（AGPL-3.0-only，© 2026 prompt2app）移植的
+# 七个 crate（SPAKE2 认证 / 信令 / 抓屏编码 / 键鼠注入 / webrtc-rs 被控会话 / 核心会话状态机），
+# 以 path 依赖形式放在 crates/ 下（AGENTS.md 第 1 节的知情依赖例外）。
+ppdesk-auth = { path = "crates/ppdesk-auth" }
+ppdesk-signal = { path = "crates/ppdesk-signal" }
+ppdesk-media = { path = "crates/ppdesk-media" }
+ppdesk-input = { path = "crates/ppdesk-input" }
+ppdesk-rtc = { path = "crates/ppdesk-rtc" }
+ppdesk-host = { path = "crates/ppdesk-host" }
+ppdesk-core = { path = "crates/ppdesk-core" }
+# 原生控制端（docs/modules/remote-desk.md）：控制端画面改由 Rust 收流 + H.264 硬解 +
+# D3D11 渲染（画在透明 WebView2 下面），根治 WebView2 软解 1440p 的解码瓶颈；
+# 仍是同一份 PPDesk AGPL 知情依赖例外，只做 Windows。
+ppdesk-viewer = { path = "crates/ppdesk-viewer" }
+# 已经因 tauri 在编译图里（tauri 的 async_runtime 就是 tokio），这里只是把实现直接用起来
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net"] }
+log = "0.4"
 # protocol-asset：工作区背景图由 webview 按文件直接加载（asset 协议），
 # 不再由我们在 Rust 里解码 / 缩放 / 编码成 data URL（见 commands.rs 的 allow_background）
 tauri = { version = "2", features = ["tray-icon", "protocol-asset"] }
@@ -169,6 +187,15 @@ windows-future = "0.3"
 
 # 开发档位：只留行号级调试信息。Windows 上链接时间的大头就是调试信息，
 # 这一条直接决定改一行之后要等多久（见 docs/dev-notes/build-performance.md）。
+# 远程协助（移植自 PPDesk）：SPAKE2 的 2048 位 modpow 与抓屏/编码的逐像素循环在 debug 下慢
+# （上游 root Cargo.toml 同样给这几包单独开优化），只覆盖这几个包、不给整棵依赖树买单选。
+[profile.dev.package.num-bigint]
+opt-level = 3
+[profile.dev.package.ppdesk-auth]
+opt-level = 3
+[profile.dev.package.ppdesk-media]
+opt-level = 3
+
 [profile.dev]
 debug = "line-tables-only"
 
@@ -226,3 +253,9 @@ opt-level = 3
 opt-level = 3
 [profile.release.package.base64]
 opt-level = 3
+
+# 远程协助：webrtc-rs 0.21.2 的上游补丁（ppdesk vendor/，原样保留，见 crates/ppdesk 各文件头）
+[patch.crates-io]
+rtc-sctp = { path = "vendor/rtc-sctp" }
+webrtc = { path = "vendor/webrtc" }
+rtc = { path = "vendor/rtc" }

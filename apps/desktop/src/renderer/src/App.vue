@@ -23,6 +23,7 @@ import ProjectGrid from '@/components/ProjectGrid.vue'
 import ProjectsView from '@/components/ProjectsView.vue'
 import QuickAppDialog from '@/components/QuickAppDialog.vue'
 import QuitConfirmDialog from '@/components/QuitConfirmDialog.vue'
+import RemoteView from '@/components/RemoteView.vue'
 import SkillsView from '@/components/SkillsView.vue'
 import StylesView from '@/components/StylesView.vue'
 import TerminalPanel from '@/components/TerminalPanel.vue'
@@ -80,6 +81,7 @@ const VIEWS: Record<ViewId, Component> = {
   etf: EtfView,
   git: GitView,
   env: EnvView,
+  remote: RemoteView,
 }
 
 const currentView = computed(() => VIEWS[nav.activeView])

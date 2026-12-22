@@ -51,6 +51,8 @@ mod proc;
 mod project_git;
 mod qoder_cleanup;
 mod relay_core;
+mod remote;
+mod native;
 mod repo_git;
 mod screen;
 mod session;
@@ -593,6 +595,9 @@ fn main() {
     // 开发版（`pnpm dev`）刻意不注册：它要和装着的那份同时开。数据目录已经按环境分开
     // （`Workbench-dev` 与 `Workbench`，见 paths.rs），两边各写各的文件；后台轮询与通知仍会各跑一遍，
     // 见 docs/dev-notes/browser-preview-verification.md。
+    // dev 下用一条编译期引用告诉 cargo 这条依赖是「有意不注册」而不是忘了用（消掉 unused_dependencies 警告）。
+    #[cfg(dev)]
+    use tauri_plugin_single_instance as _;
     #[cfg(not(dev))]
     let builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
         // 探测与建窗整个丢给独立线程：markdown_paths 会对每个参数做 is_file() / canonicalize，
@@ -940,6 +945,37 @@ fn main() {
             ball::ball_drag,
             net::net_counters,
             net_proc::net_process_usage,
+            remote::remote_get_state,
+            remote::remote_set_allow_remote,
+            remote::remote_set_verify_mode,
+            remote::remote_refresh_temp_code,
+            remote::remote_set_fixed_password,
+            remote::remote_set_settings,
+            remote::remote_connect,
+            remote::remote_get_devices,
+            remote::remote_copy_text,
+            remote::remote_viewer_get_session,
+            remote::remote_session_subscribe,
+            remote::remote_session_send_signal,
+            remote::remote_viewer_submit_code,
+            remote::remote_viewer_close,
+            remote::remote_viewer_ended,
+            remote::remote_viewer_set_capture_keys,
+            remote::remote_viewer_set_title,
+            remote::remote_viewer_set_full_screen,
+            remote::remote_viewer_is_full_screen,
+            remote::remote_viewer_remember,
+            remote::remote_clip_read,
+            remote::remote_clip_write,
+            remote::remote_log_page,
+            native::native_attach,
+            native::native_dc_send,
+            native::native_dc_send_bin,
+            native::native_dc_buffered,
+            native::native_stats,
+            native::native_layout,
+            native::native_close,
+            native::native_lat,
         ])
         .setup(|app| {
             let handle = app.handle().clone();
@@ -978,6 +1014,8 @@ fn main() {
             let hidden = args.iter().any(|arg| arg == "--hidden");
             create_main_window(&handle, opened == 0 && !hidden)?;
             create_tray(&handle)?;
+            // 远程协助：会话状态机与信令在后台常驻，主界面「远程协助」页按需展示
+            remote::init(&handle);
             if let Err(err) = create_battery_tray(&handle) {
                 crate::error_log::error("设备电量", format!("建托盘图标失败：{err}"));
             }
@@ -1020,9 +1058,10 @@ fn main() {
         })
         .build(tauri::generate_context!())
         .expect("Workbench 初始化失败")
-        .run(|_app, event| {
+        .run(|app, event| {
             // 退出前同步落盘，防止防抖窗口内的改动丢失
             if let tauri::RunEvent::ExitRequested { .. } = event {
+                remote::shutdown(app);
                 commands::flush_all();
             }
             // 这里**不收进程**：收不收是托盘退出确认里那个选择的事，而选择在 request_quit 里

@@ -1,0 +1,42 @@
+[package]
+name = "ppdesk-viewer"
+description = "PP远程原生控制端：webrtc-rs 收流、组帧与 NACK/PLI、H.264 硬件解码（Media Foundation）、D3D11 + DirectComposition 呈现（移植自 ppdesk，仅 Windows）"
+version = "0.2.14"
+edition = "2021"
+license = "AGPL-3.0-only"
+
+[dependencies]
+ppdesk-rtc = { path = "../ppdesk-rtc" }
+webrtc = { version = "=0.21.2", default-features = false, features = ["runtime-tokio", "crypto-ring"] }
+rtc = { version = "=0.21.2", default-features = false, features = ["crypto-ring"] }
+bytes = "1.12"
+async-trait = "0.1.89"
+tokio = { version = "1.44", features = ["rt-multi-thread", "macros", "sync", "time", "net"] }
+serde_json = "1"
+log = "0.4"
+
+[target.'cfg(windows)'.dependencies]
+# 与 ppdesk-host / ppdesk-media 同一个 windows 0.101（Cargo.lock 已在），不新增编译单元。
+windows = { version = "=0.101.0", features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Direct3D",
+  "Win32_Graphics_Direct3D_Fxc",
+  "Win32_Graphics_Direct3D11",
+  "Win32_Graphics_DirectComposition",
+  "Win32_Graphics_Dwm",
+  "Win32_Graphics_Dxgi",
+  "Win32_Graphics_Dxgi_Common",
+  "Win32_Graphics_Gdi",
+  "Win32_Media_MediaFoundation",
+  "Win32_System_Com",
+  "Win32_System_LibraryLoader",
+  "Win32_System_Performance",
+  "Win32_System_Threading",
+  "Win32_System_Variant",
+  "Win32_UI_WindowsAndMessaging",
+] }
+
+[features]
+default = []
+# VP8 软件解码（libvpx）：本项目被控端只发 H.264，默认关；要连 Electron 版 PPDesk（VP8）时打开并备好 libvpx。
+vp8 = []

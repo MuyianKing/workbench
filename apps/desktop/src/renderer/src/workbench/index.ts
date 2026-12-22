@@ -38,6 +38,7 @@ import { markdownWindowApi } from './markdown-window'
 import * as note from './note'
 import * as orphan from './orphan'
 import * as piSkill from './pi-skill'
+import { remoteApi } from './remote'
 import * as session from './session'
 import * as skill from './skill'
 import * as state from './state'
@@ -307,6 +308,7 @@ const implementedApi = {
   ...environmentApi,
   ...systemApi,
   ...eventsApi,
+  ...remoteApi,
 }
 
 /**

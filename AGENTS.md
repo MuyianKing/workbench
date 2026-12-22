@@ -40,7 +40,9 @@
   这类拉进整套栈的 native / 运行时依赖。例外二：邮箱 TLS（`schannel`，理由见 `mail.rs`）、语音识别 WebSocket + 签名
   （`tungstenite` 的 `native-tls` + `sha1`/`hmac`，见 [asr.md](docs/modules/asr.md)）—— 知情引入的有限依赖，不推广到别处；
   例外三：应用内更新 `tauri-plugin-updater`（会拉进 `reqwest + rustls/ring + hyper/tokio`，实测 release exe 约 +1.65MB，
-  关掉默认 `zip` feature，见 [update.md](docs/modules/update.md)）—— 同样不推广到别处。
+  关掉默认 `zip` feature，见 [update.md](docs/modules/update.md)）—— 同样不推广到别处；
+  例外四：远程协助（`crates/ppdesk-*` 与 `vendor/`：webrtc-rs、tokio、Windows DXGI / Media Foundation API 等，
+  从 PPDesk 移植，见 [remote-desk.md](docs/modules/remote-desk.md)）—— 知情同意的例外，同样不推广到别处。
 - 唯一预装的外部程序是 **git**：同步 / 技能版本提交 / 只读探测 / Git 页只读浏览都靠它。直启 `git.exe`（`proc::run_direct`），
   **不要**经 `cmd /C`；子进程带 `GIT_TERMINAL_PROMPT=0`、`-c core.quotepath=false`、`--no-pager`，超时与失败收敛成用户提示。
   **只在用户自己那两个文件夹（笔记本、技能库）所在仓库、项目目录与 Git 页里用户打开的仓库跑 git**：前两处可写，
@@ -131,6 +133,7 @@ Element Plus **按需引入**：不写回 `app.use(ElementPlus)` / 引整包 css
 | ETF 资金流（份额 / 净值 / 净申赎 / 五年回填） | [etf](docs/modules/etf.md) |
 | Git 页（只读浏览本地仓库 / 提交历史 / 文件历史 / 两个提交的差异） | [git-client](docs/modules/git-client.md) |
 | 环境配置（运行时只读 / MySQL、Redis 启停 / 端口与进程判定） | [environment](docs/modules/environment.md) |
+| 远程协助（设备 ID + 验证码 / WebRTC 远控 / 被控端抓屏编码与键鼠注入） | [remote-desk](docs/modules/remote-desk.md) |
 | 语音识别（全局热键 / waveIn 采集 / 腾讯云 ASR WebSocket / 写剪贴板） | [asr](docs/modules/asr.md) |
 | 应用内更新（GitHub Release / tauri-plugin-updater / minisign / latest.json） | [update](docs/modules/update.md) |
 

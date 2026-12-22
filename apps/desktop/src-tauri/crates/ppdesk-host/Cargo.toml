@@ -1,0 +1,32 @@
+[package]
+name = "ppdesk-host"
+description = "PP远程被控端会话：webrtc-rs（发 offer、H.264 视频轨、ctrl/file 通道）、视频管线、自适应码率、剪贴板、文件接收、输入分发（移植自 ppdesk）"
+version = "0.2.14"
+edition = "2021"
+license = "AGPL-3.0-only"
+
+[dependencies]
+ppdesk-media = { path = "../ppdesk-media" }
+ppdesk-input = { path = "../ppdesk-input" }
+ppdesk-auth = { path = "../ppdesk-auth" }
+ppdesk-rtc = { path = "../ppdesk-rtc" }
+webrtc = { version = "=0.21.2", default-features = false, features = ["runtime-tokio", "crypto-ring"] }
+rtc = { version = "=0.21.2", default-features = false, features = ["crypto-ring"] }
+bytes = "1.12"
+async-trait = "0.1.89"
+png = "0.18.1"
+tokio = { version = "1.44", features = ["rt-multi-thread", "macros", "sync", "time", "net"] }
+serde_json = "1"
+log = "0.4"
+uuid = { version = "1", features = ["v4"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "=0.101.0", features = [
+    "Win32_Foundation",
+    "Win32_System_Com",
+    "Win32_System_Ole",
+    "Win32_System_Variant",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_UI_WindowsAndMessaging",
+] }

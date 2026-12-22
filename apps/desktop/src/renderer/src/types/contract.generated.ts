@@ -77,6 +77,18 @@ export interface ImageMigrationResult {
   log: string
 }
 
+export interface NativeEvents {
+  events: unknown[]
+}
+
+export interface NativeLatency {
+  samples: unknown[]
+}
+
+export interface NativeStats {
+  items: unknown[]
+}
+
 export interface NoteRepoStateWire {
   isRepo: boolean
   origin: string
@@ -121,6 +133,55 @@ export interface ProjectGitBranches {
 export interface ProjectGitPull {
   branch: string
   received: boolean
+}
+
+export interface RemoteDevice {
+  id: string
+  name: string
+  platform: string
+  remark: string
+  favorite: boolean
+  lastConnectedAt: number
+  savedPassword: boolean
+  online: boolean | null
+}
+
+export interface RemoteSessionInfo {
+  connId: string
+  role: string
+  peerId: string
+  peerName: string
+  startedAt: number
+}
+
+export interface RemoteState {
+  deviceId: string | null
+  deviceName: string
+  online: boolean
+  serverUrl: string
+  serverInsecure: boolean
+  serverSecure: boolean
+  serverError: string | null
+  allowRemote: boolean
+  verifyMode: string
+  tempCode: string
+  hasFixedPassword: boolean
+  refreshAfterSession: boolean
+  requireConfirm: boolean
+  defaultQuality: string
+  activeSessions: RemoteSessionInfo[]
+  hostLockedUntil: number
+  version: string
+}
+
+export interface RemoteViewerSession {
+  connId: string
+  peerId: string
+  peerName: string
+  peerPlatform: string
+  iceServers: unknown[]
+  relayFull: boolean
+  defaultQuality: string
 }
 
 export interface RepoGitFile {

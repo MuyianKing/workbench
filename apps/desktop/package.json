@@ -5,6 +5,7 @@
   "type": "module",
   "description": "前端开发工作台：管项目、记工作、看 AI 用量",
   "author": "muyian",
+  "license": "AGPL-3.0-only",
   "scripts": {
     "dev": "node scripts/vendor-pi.mjs && tauri dev",
     "build": "tauri build",

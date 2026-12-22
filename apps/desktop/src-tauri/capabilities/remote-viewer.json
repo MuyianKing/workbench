@@ -1,0 +1,9 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "remote-viewer",
+  "description": "远程协助控制端窗口（viewer-*）的能力：只有核心 API 的事件订阅（listen 本窗口的 remote:signal / remote:focus），其余全部经 remote_* 自定义命令，命令本身不走 ACL。",
+  "windows": ["viewer-*"],
+  "permissions": [
+    "core:default"
+  ]
+}

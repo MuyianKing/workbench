@@ -1,0 +1,18 @@
+[package]
+name = "ppdesk-rtc"
+description = "PP远程 webrtc-rs 公共部分：ICE 服务器过滤、DTLS 指纹二次核对、候选 JSON 互转、SDP 摘要（移植自 ppdesk）"
+version = "0.2.14"
+edition = "2021"
+license = "AGPL-3.0-only"
+
+[dependencies]
+ppdesk-auth = { path = "../ppdesk-auth" }
+webrtc = { version = "=0.21.2", default-features = false, features = ["runtime-tokio", "crypto-ring"] }
+rtc = { version = "=0.21.2", default-features = false, features = ["crypto-ring"] }
+serde_json = "1"
+log = "0.4"
+tokio = { version = "1.44", features = ["rt-multi-thread", "macros", "sync", "time", "net"] }
+igd-next = { version = "0.18", default-features = false, features = ["aio_tokio"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "=0.101.0", features = ["Win32_Foundation", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Networking_WinSock", "Win32_System_IO"] }
