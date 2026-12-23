@@ -1,7 +1,7 @@
 //! Windows 抓屏：DXGI Desktop Duplication（每个显示器一个 IDXGIOutputDuplication），失败时回退 GDI BitBlt。
 //!
-//! - 画面在 GPU 上用 Video Processor 缩放并转成 NV12 纹理（[`GpuConvert::blit`]），直接作为 [`FrameData::Gpu`]
-//!   交给硬件编码 MFT（零回读）；GPU 转换建不起来才把 BGRA 读回 CPU 走原来的 CPU 转换。DXGI 本身不带光标，
+//! - 画面在 GPU 上用 Video Processor 缩放并转成 NV12 纹理（[`GpuConvert::blit`]），作为 [`FrameData::Gpu`]
+//!   交给编码线程（经 `download` 读回系统内存 NV12 再进编码器）；GPU 转换建不起来才把 BGRA 读回 CPU 走原来的 CPU 转换。DXGI 本身不带光标，
 //!   **也不再合成光标**（GDI 路径同样不画）：光标位置和形状由 [`crate::cursor`] 单独取、经 ctrl 的 `cur` 消息同步，
 //!   控制端用本机系统光标显示（SPEC-RS §18.9）。只动鼠标时 DXGI 返回的帧没有画面更新（LastPresentTime 为 0），不出新帧。
 //! - 按画质档位限宽缩小后转 NV12（BT.709 limited），帧率不超过档位上限。
@@ -19,6 +19,9 @@
 //! - 只用 DXGI 后，DXGI 每 1.5 秒没出帧就用 GDI 抽查一次画面，两次抽查之间画面变了而 DXGI 没给帧 → 改用 WGC
 //!   （别的程序开着 WGC 时开头的比较会被骗过，见 capture_policy::PROBE_EVERY）。
 //! - 路径变化写日志（「抓屏路径 A → B」），当前路径经 [`CaptureStream::path`] 给会话统计用。
+//! - 安全桌面（锁屏 / 登录界面 / UAC 确认框，输入桌面不是 `Default`）上 DXGI `DuplicateOutput` 报拒绝访问、
+//!   GDI `BitBlt` 失败，只有 WGC（DWM 合成）拿得到画面：此时只用 WGC（路径显示 `WGC(安全桌面)`），
+//!   离开安全桌面立刻恢复 DXGI 抓屏（见 [`super::secure_desktop_active`]）。
 //! - 抓屏线程用 [`crate::catch_panic`] 包住，出错时经 [`CaptureStream::failed`] 报告，只结束本会话。
 
 use super::convert::GpuConvert;
@@ -151,8 +154,82 @@ fn run(stop: Arc<AtomicBool>, d: DisplayInfo, size: (u32, u32), fps: u32, sink: 
     let mut wgc_buf: Vec<u8> = vec![];
     // 只用 DXGI 时上一次 GDI 抽查的画面
     let mut probe_px: Option<Vec<u8>> = None;
+    let mut secure = false;
+    let mut last_secure_check: Option<Instant> = None;
     while !stop.load(Ordering::SeqCst) {
         let now = Instant::now();
+        // 安全桌面（锁屏 / 登录界面 / UAC 确认框）：输入桌面不是 Default。此时 DXGI DuplicateOutput 报拒绝访问、
+        // GDI BitBlt 失败，只有 WGC（DWM 合成）拿得到画面；离开安全桌面再恢复 DXGI 抓屏。
+        // 每 200ms 查一次输入桌面就够（抓屏循环里 WGC 连续出帧时转得很快）
+        let on_secure = if last_secure_check.is_some_and(|t| now.saturating_duration_since(t) < Duration::from_millis(200)) {
+            secure
+        } else {
+            last_secure_check = Some(now);
+            super::secure_desktop_active()
+        };
+        if on_secure != secure {
+            secure = on_secure;
+            dxgi = None;
+            pending_gpu = None;
+            probe_px = None;
+            dirty = false;
+            if secure {
+                log::info!("[capture] 进入安全桌面（锁屏 / UAC），抓屏改用 WGC {}", d.id);
+                wgc_next_try = None;
+            } else {
+                log::info!("[capture] 离开安全桌面，恢复 DXGI 抓屏 {}", d.id);
+                policy.dxgi_lost();
+            }
+        }
+        if secure {
+            if wgc.is_none() && wgc_next_try.is_none_or(|t| now >= t) {
+                match super::wgc::Wgc::new(d.bounds.x as i32, d.bounds.y as i32) {
+                    Ok(w) => {
+                        wgc = Some(w);
+                        wgc_err_logged = false;
+                    }
+                    Err(e) => {
+                        if !wgc_err_logged {
+                            log::warn!("[capture] 安全桌面下 WGC 不可用（{e}），稍后重试");
+                            wgc_err_logged = true;
+                        }
+                        wgc_next_try = Some(now + WGC_RETRY);
+                    }
+                }
+            }
+            let label = "WGC(安全桌面)";
+            if logged_path != Some(label) {
+                log::info!("[capture] 抓屏路径 {} → {label} {} {}x{}", logged_path.unwrap_or("（开始）"), d.id, d.width, d.height);
+                *path_out.lock().unwrap_or_else(|p| p.into_inner()) = label;
+                logged_path = Some(label);
+            }
+            if let Some(cap) = wgc.as_mut() {
+                last_gdi = Some(Instant::now());
+                match cap.poll(size, &mut pending_gpu, &mut wgc_buf) {
+                    Ok(super::wgc::WgcFrame::Gpu) => {
+                        dirty = true;
+                        desk_from_gdi = false;
+                    }
+                    Ok(super::wgc::WgcFrame::Bgra(w, h)) => {
+                        if let Some(old) = desk.replace(Desk { w, h, px: std::mem::take(&mut wgc_buf) }) {
+                            wgc_buf = old.px;
+                        }
+                        dirty = true;
+                        desk_from_gdi = false;
+                        pending_gpu = None;
+                    }
+                    Ok(super::wgc::WgcFrame::None) => {}
+                    Err(e) => {
+                        log::warn!("[capture] 安全桌面下 WGC 抓屏出错（{e}），稍后重试");
+                        wgc = None;
+                        wgc_next_try = Some(Instant::now() + WGC_RETRY);
+                        pending_gpu = None;
+                    }
+                }
+            } else {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        } else {
         // WGC 正在顶替不出帧的 DXGI 时不再试 DXGI（WGC 开着会让 DXGI 假装有帧，见文件头）
         let wgc_replaces_dxgi = policy.path() == Path::GdiFallback && wgc.is_some();
         if dxgi.is_none() && !wgc_replaces_dxgi && policy.should_try_dxgi(now) {
@@ -285,6 +362,7 @@ fn run(stop: Arc<AtomicBool>, d: DisplayInfo, size: (u32, u32), fps: u32, sink: 
                     continue;
                 }
             }
+        }
         }
         if !dirty || last_emit.is_some_and(|t| t.elapsed() < interval) {
             continue;

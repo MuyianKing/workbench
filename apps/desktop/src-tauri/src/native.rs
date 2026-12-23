@@ -1,8 +1,7 @@
 //! 原生控制端的应用壳一侧（移植自 PPDesk SPEC-RS §18）：把 SessionManager 的 NativeOffer / NativeSignal / NativeStop 接到 ppdesk-viewer，
 //! 并提供页面里 NativePeer 垫片用的命令（native_*）。
 //!
-//! 模式选择：mac / Windows 且未设 `PPDESK_VIEWER=webview`（正式版也认这个变量，便于用户自行回退）时尝试原生；
-//! 建立前任一步失败（能力检测、插入画面视图、建解码器、协商）都在发 answer 之前，offer 改交页面走 WebView 播放，用户无感。
+//! 没有 WebView 回退：建立前任一步失败（能力检测、插入画面视图、建解码器、协商）都结束本次连接并提示用户「重新连接」。
 
 use crate::remote::require_viewer;
 use ppdesk_core::Core;
@@ -37,21 +36,6 @@ pub struct NativeStats {
 #[serde(transparent)]
 pub struct NativeLatency {
     pub samples: Vec<Value>,
-}
-
-/// 是否尝试原生控制端
-pub fn enabled() -> bool {
-    if std::env::var("PPDESK_VIEWER").map(|v| v.eq_ignore_ascii_case("webview")).unwrap_or(false) {
-        log::info!("[native] PPDESK_VIEWER=webview：控制端用 WebView 播放");
-        return false;
-    }
-    match ppdesk_viewer::native_capable() {
-        Ok(()) => true,
-        Err(e) => {
-            log::info!("[native] 原生控制端不可用（{e}），用 WebView 播放");
-            false
-        }
-    }
 }
 
 struct Entry {
@@ -127,7 +111,7 @@ impl NativeManager {
                     core.with(|a| a.sm.native_result(&label, &conn_id, true, ""));
                 }
                 Err(e) => {
-                    log::warn!("[native] 原生控制端建立失败，改用 WebView 播放 {conn_id}：{e}");
+                    log::error!("[native] 原生控制端建立失败，结束连接 {conn_id}：{e}");
                     core.with(|a| a.sm.native_result(&label, &conn_id, false, &e));
                 }
             }

@@ -333,7 +333,7 @@ mod tests {
         let out: Arc<Mutex<Vec<EncodedFrame>>> = Arc::default();
         let o = out.clone();
         let mut enc = VtEncoder::new(
-            EncoderConfig { width: 1280, height: 720, bitrate: 2_000_000, fps: 30 },
+            EncoderConfig { width: 1280, height: 720, bitrate: 2_000_000, fps: 30, codec: crate::VideoCodec::H264 },
             Arc::new(move |f| o.lock().unwrap().push(f)),
         )
         .expect("VT 编码器");

@@ -1,4 +1,5 @@
-//! Windows H.264 解码（SPEC-RS §18.7）：系统自带的 Microsoft H.264 解码 MFT（同步 MFT），同步一进一出。
+//! Windows H.264 / H.265 解码（SPEC-RS §18.7）：系统自带的同步解码 MFT（H.264：Microsoft H.264；H.265：HEVC 视频扩展），
+//! 同步一进一出。
 //!
 //! - **开始流之前**设 `CODECAPI_AVLowLatencyMode = TRUE`，否则 MS 解码器会为重排攒几帧（延迟多 2–4 帧）；
 //! - 有硬件 GPU 时把共用的 D3D11 设备经 `IMFDXGIDeviceManager` 交给 MFT（DXVA）：输出是解码器纹理池里的一片，
@@ -9,9 +10,10 @@
 
 use super::{ensure_mf, shared, D3d, NvTex, TexFrame};
 use crate::decode::{ColorInfo, DecodedFrame, Decoder, Planes};
+use crate::depack::Codec;
 use std::mem::ManuallyDrop;
 use std::sync::Arc;
-use windows::core::{Interface, GUID};
+use windows::core::{GUID, Interface};
 use windows::Win32::Graphics::Direct3D::D3D11_SRV_DIMENSION_TEXTURE2D;
 use windows::Win32::Graphics::Direct3D11::{
     ID3D11ShaderResourceView, ID3D11Texture2D, D3D11_BIND_SHADER_RESOURCE, D3D11_BOX, D3D11_FORMAT_SUPPORT_SHADER_SAMPLE,
@@ -22,13 +24,14 @@ use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_FORMAT, DXGI_FORMAT_NV12, DXGI_FORMAT_R8G8_UNORM, DXGI_FORMAT_R8_UNORM, DXGI_SAMPLE_DESC,
 };
 use windows::Win32::Media::MediaFoundation::{
-    CLSID_MSH264DecoderMFT, CODECAPI_AVLowLatencyMode, ICodecAPI, IMF2DBuffer, IMFDXGIBuffer, IMFDXGIDeviceManager, IMFMediaType,
-    IMFSample, IMFTransform, MFCreateDXGIDeviceManager, MFCreateMediaType, MFCreateMemoryBuffer, MFCreateSample, MFMediaType_Video,
-    MFNominalRange_0_255, MFVideoArea, MFVideoFormat_H264, MFVideoFormat_NV12, MFVideoInterlace_Progressive, MFVideoTransferMatrix_BT601,
-    MFVideoTransferMatrix_BT709, MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, MFT_MESSAGE_NOTIFY_START_OF_STREAM, MFT_MESSAGE_SET_D3D_MANAGER,
-    MFT_OUTPUT_DATA_BUFFER, MFT_OUTPUT_STREAM_PROVIDES_SAMPLES, MF_E_NOTACCEPTING, MF_E_TRANSFORM_NEED_MORE_INPUT,
-    MF_E_TRANSFORM_STREAM_CHANGE, MF_MT_DEFAULT_STRIDE, MF_MT_FRAME_SIZE, MF_MT_GEOMETRIC_APERTURE, MF_MT_INTERLACE_MODE, MF_MT_MAJOR_TYPE,
-    MF_MT_MINIMUM_DISPLAY_APERTURE, MF_MT_SUBTYPE, MF_MT_VIDEO_NOMINAL_RANGE, MF_MT_YUV_MATRIX, MF_SA_D3D11_AWARE,
+    CLSID_MSH264DecoderMFT, CLSID_MSH265DecoderMFT, CODECAPI_AVLowLatencyMode, ICodecAPI, IMF2DBuffer, IMFDXGIBuffer,
+    IMFDXGIDeviceManager, IMFMediaType, IMFSample, IMFTransform, MFCreateDXGIDeviceManager, MFCreateMediaType, MFCreateMemoryBuffer,
+    MFCreateSample, MFMediaType_Video, MFNominalRange_0_255, MFVideoArea, MFVideoFormat_H264, MFVideoFormat_HEVC, MFVideoFormat_NV12,
+    MFVideoInterlace_Progressive, MFVideoTransferMatrix_BT601, MFVideoTransferMatrix_BT709, MFT_MESSAGE_NOTIFY_BEGIN_STREAMING,
+    MFT_MESSAGE_NOTIFY_START_OF_STREAM, MFT_MESSAGE_SET_D3D_MANAGER, MFT_OUTPUT_DATA_BUFFER, MFT_OUTPUT_STREAM_PROVIDES_SAMPLES,
+    MF_E_NOTACCEPTING, MF_E_TRANSFORM_NEED_MORE_INPUT, MF_E_TRANSFORM_STREAM_CHANGE, MF_MT_DEFAULT_STRIDE, MF_MT_FRAME_SIZE,
+    MF_MT_GEOMETRIC_APERTURE, MF_MT_INTERLACE_MODE, MF_MT_MAJOR_TYPE, MF_MT_MINIMUM_DISPLAY_APERTURE, MF_MT_SUBTYPE,
+    MF_MT_VIDEO_NOMINAL_RANGE, MF_MT_YUV_MATRIX, MF_SA_D3D11_AWARE, MF_MT_FRAME_RATE,
 };
 use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
 use windows::Win32::System::Variant::VARIANT;
@@ -77,12 +80,14 @@ fn unpack(v: u64) -> (u32, u32) {
 }
 
 impl MfDecoder {
-    pub fn new() -> Result<MfDecoder, String> {
+    /// `size`：H.265 解码 MFT 的输入类型必须带画面尺寸（`MF_MT_FRAME_SIZE`），没有尺寸时用 1280×720 占位
+    /// （只用于能力预检时立即释放；真正解码要用 SPS 里的尺寸建）
+    pub fn new(codec: Codec, size: Option<(u32, u32)>) -> Result<MfDecoder, String> {
         ensure_mf()?;
         let mode = std::env::var("PPDESK_MF_DXVA").unwrap_or_default();
         if mode != "0" {
             match shared() {
-                Ok(d3d) if d3d.hardware || mode.eq_ignore_ascii_case("force") => match Self::build(Some(d3d)) {
+                Ok(d3d) if d3d.hardware || mode.eq_ignore_ascii_case("force") => match Self::build(Some(d3d), codec, size) {
                     Ok(d) => return Ok(d),
                     Err(e) => log::warn!("[viewer] DXVA 解码不可用，改用软件解码：{e}"),
                 },
@@ -90,25 +95,33 @@ impl MfDecoder {
                 Err(e) => log::warn!("[viewer] {e}，用软件解码"),
             }
         }
-        Self::build(None)
+        Self::build(None, codec, size)
     }
 
-    fn create_transform() -> Result<IMFTransform, String> {
+    fn create_transform(codec: Codec) -> Result<IMFTransform, String> {
+        let (clsid, subtype, label): (GUID, GUID, &str) = match codec {
+            Codec::H265 => (CLSID_MSH265DecoderMFT, MFVideoFormat_HEVC, "H.265"),
+            _ => (CLSID_MSH264DecoderMFT, MFVideoFormat_H264, "H.264"),
+        };
         // SAFETY: 标准 COM 创建；失败时按系统枚举到的第一个同步解码 MFT
         unsafe {
-            match CoCreateInstance::<_, IMFTransform>(&CLSID_MSH264DecoderMFT, None, CLSCTX_INPROC_SERVER) {
+            match CoCreateInstance::<_, IMFTransform>(&clsid, None, CLSCTX_INPROC_SERVER) {
                 Ok(t) => Ok(t),
                 Err(e) => {
-                    let list = super::decoder_activates()?;
-                    let a = list.first().ok_or_else(|| format!("没有 H.264 解码 MFT（{e}）"))?;
+                    let list = super::decoder_activates(subtype)?;
+                    let a = list.first().ok_or_else(|| format!("没有 {label} 解码 MFT（{e}）"))?;
                     a.ActivateObject::<IMFTransform>().map_err(err("ActivateObject"))
                 }
             }
         }
     }
 
-    fn build(d3d: Option<Arc<D3d>>) -> Result<MfDecoder, String> {
-        let t = Self::create_transform()?;
+    fn build(d3d: Option<Arc<D3d>>, codec: Codec, size: Option<(u32, u32)>) -> Result<MfDecoder, String> {
+        let t = Self::create_transform(codec)?;
+        let subtype = match codec {
+            Codec::H265 => MFVideoFormat_HEVC,
+            _ => MFVideoFormat_H264,
+        };
         // SAFETY: 标准 MF 调用，返回值都经过检查
         unsafe {
             let attrs = t.GetAttributes().map_err(err("GetAttributes"))?;
@@ -137,8 +150,14 @@ impl MfDecoder {
             }
             let it = MFCreateMediaType().map_err(err("MFCreateMediaType"))?;
             it.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video).map_err(err("MAJOR_TYPE"))?;
-            it.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_H264).map_err(err("SUBTYPE"))?;
+            it.SetGUID(&MF_MT_SUBTYPE, &subtype).map_err(err("SUBTYPE"))?;
             it.SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32).map_err(err("INTERLACE_MODE"))?;
+            if codec == Codec::H265 {
+                // HEVC 解码 MFT（HEVC 视频扩展）要求输入类型带尺寸，否则 SetOutputType 报 MF_E_ATTRIBUTENOTFOUND
+                let (w, h) = size.unwrap_or((1280, 720));
+                it.SetUINT64(&MF_MT_FRAME_SIZE, ((w as u64) << 32) | h as u64).map_err(err("FRAME_SIZE"))?;
+                it.SetUINT64(&MF_MT_FRAME_RATE, ((30u64) << 32) | 1).map_err(err("FRAME_RATE"))?;
+            }
             t.SetInputType(0, &it, 0).map_err(err("SetInputType"))?;
             let mut d = MfDecoder {
                 t,
@@ -152,7 +171,7 @@ impl MfDecoder {
             d.set_output()?;
             d.t.ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0).map_err(err("BEGIN_STREAMING"))?;
             d.t.ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0).map_err(err("START_OF_STREAM"))?;
-            log::info!("[viewer] H.264 解码器：{}", d.name);
+            log::info!("[viewer] {} 解码器：{}", codec.name(), d.name);
             Ok(d)
         }
     }
@@ -162,15 +181,24 @@ impl MfDecoder {
         // SAFETY: 标准 MF 调用
         unsafe {
             let mut chosen: Option<IMFMediaType> = None;
+            let mut last_err: Option<windows::core::Error> = None;
             for i in 0..32 {
                 let Ok(m) = self.t.GetOutputAvailableType(0, i) else { break };
-                if m.GetGUID(&MF_MT_SUBTYPE).ok() == Some(MFVideoFormat_NV12) {
-                    chosen = Some(m);
-                    break;
+                if m.GetGUID(&MF_MT_SUBTYPE).ok() != Some(MFVideoFormat_NV12) {
+                    continue;
+                }
+                match self.t.SetOutputType(0, &m, 0) {
+                    Ok(()) => {
+                        chosen = Some(m);
+                        break;
+                    }
+                    Err(e) => last_err = Some(e),
                 }
             }
-            let m = chosen.ok_or("解码 MFT 没有 NV12 输出")?;
-            self.t.SetOutputType(0, &m, 0).map_err(err("SetOutputType"))?;
+            let m = chosen.ok_or_else(|| match last_err {
+                Some(e) => format!("SetOutputType：{e}"),
+                None => "解码 MFT 没有 NV12 输出".to_string(),
+            })?;
             let info = self.t.GetOutputStreamInfo(0).map_err(err("GetOutputStreamInfo"))?;
             self.provides_samples = info.dwFlags & MFT_OUTPUT_STREAM_PROVIDES_SAMPLES.0 as u32 != 0;
             self.out_size = info.cbSize;
@@ -433,7 +461,7 @@ mod tests {
 
     #[test]
     fn rejects_garbage_without_crash() {
-        let mut d = match MfDecoder::new() {
+        let mut d = match MfDecoder::new(Codec::H264, None) {
             Ok(d) => d,
             Err(e) => {
                 println!("H.264 解码 MFT 不可用：{e}");

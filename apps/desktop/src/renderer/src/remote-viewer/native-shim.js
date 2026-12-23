@@ -5,7 +5,7 @@
 // 画面由 Rust 收流 + H.264 硬解 + D3D11 画在透明 WebView2 下面；#video 只占位（尺寸/事件），页面报布局给 Rust。
   // 收到 {kind:'offer', native:true} 时（Rust 已用 webrtc-rs 建好连接、发了 answer），把 window.RTCPeerConnection 换成 NativePeer：
   // viewer.js 不用改，它照常 new RTCPeerConnection、设描述、绑定 DataChannel；画面由 Rust 用 Metal 画在透明 WebView 下面，
-  // #video 元素只负责占位（尺寸、事件），页面按它的位置报告布局。收到普通 offer（含 SDP）时恢复浏览器自己的实现（WebView 播放）。
+  // #video 元素只负责占位（尺寸、事件），页面按它的位置报告布局。没有 WebView 回退：普通 SDP offer 不再出现。
 /**
  * @param {object} deps
  * @param {(cmd: string, args?: object) => Promise<any>} deps.call

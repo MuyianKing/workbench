@@ -12,6 +12,7 @@ pub mod clip;
 pub mod cursor;
 pub mod drop_dir;
 pub mod files;
+pub mod log_tail;
 pub mod resolution;
 pub mod rtc_conn;
 pub mod session;

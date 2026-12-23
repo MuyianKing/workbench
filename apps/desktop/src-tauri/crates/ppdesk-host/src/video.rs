@@ -18,8 +18,9 @@
 
 use crate::FakePanic;
 use bytes::Bytes;
-use ppdesk_media::{CaptureParams, CaptureStream, DisplayInfo, EncodedFrame, Encoder, EncoderConfig, Frame};
+use ppdesk_media::{CaptureParams, CaptureStream, DisplayInfo, EncodedFrame, Encoder, EncoderConfig, Frame, VideoCodec};
 use rtc::rtp::codec::h264::H264Payloader;
+use rtc::rtp::codec::h265::HevcPayloader;
 use rtc::rtp::packetizer::Payloader;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -46,6 +47,8 @@ struct Shared {
     slot: Mutex<Option<Frame>>,
     cv: Condvar,
     stop: AtomicBool,
+    /// 编码格式（会话开始时选定，创建编码器时用）
+    codec: VideoCodec,
     /// 必须尽快出的 IDR（会话开始、连上、切换抓屏、本地丢了编码帧）：只受 IDR_MIN_INTERVAL 限制
     force_idr: AtomicBool,
     /// 控制端的 PLI/FIR：另按上一个 IDR 的大小限流
@@ -82,16 +85,23 @@ pub struct VideoStats {
 
 impl VideoPipeline {
     /// 启动编码线程；输出送进 `tx`（满了丢帧并请求 IDR）
-    pub fn new(bitrate: u32, fps: u32, tx: mpsc::Sender<EncodedFrame>) -> VideoPipeline {
-        Self::with_fake_panic(bitrate, fps, tx, FakePanic::None)
+    pub fn new(bitrate: u32, fps: u32, codec: VideoCodec, tx: mpsc::Sender<EncodedFrame>) -> VideoPipeline {
+        Self::with_fake_panic(bitrate, fps, codec, tx, FakePanic::None)
     }
 
     /// 同 [`VideoPipeline::new`]；`fake_panic` 为 Capture / Encode 时在第 30 帧故意 panic（测试出错处理）
-    pub fn with_fake_panic(bitrate: u32, fps: u32, tx: mpsc::Sender<EncodedFrame>, fake_panic: FakePanic) -> VideoPipeline {
+    pub fn with_fake_panic(
+        bitrate: u32,
+        fps: u32,
+        codec: VideoCodec,
+        tx: mpsc::Sender<EncodedFrame>,
+        fake_panic: FakePanic,
+    ) -> VideoPipeline {
         let shared = Arc::new(Shared {
             slot: Mutex::new(None),
             cv: Condvar::new(),
             stop: AtomicBool::new(false),
+            codec,
             force_idr: AtomicBool::new(true),
             want_idr: AtomicBool::new(false),
             last_key_bytes: AtomicU64::new(0),
@@ -273,8 +283,9 @@ fn encode_loop(sh: Arc<Shared>, tx: mpsc::Sender<EncodedFrame>) {
                 height: frame.height,
                 bitrate: sh.bitrate.load(Ordering::SeqCst),
                 fps: sh.fps.load(Ordering::SeqCst),
+                codec: sh.codec,
             };
-            match ppdesk_media::create_encoder_for(cfg, sink.clone(), &frame.data) {
+            match ppdesk_media::create_encoder(cfg, sink.clone()) {
                 Ok(e) => {
                     log::info!("[video] 编码器 {} {}x{} {}bps {}fps", e.name(), cfg.width, cfg.height, cfg.bitrate, cfg.fps);
                     *sh.encoder_name.lock().unwrap_or_else(|p| p.into_inner()) = e.name();
@@ -450,9 +461,15 @@ pub async fn send_loop(
     }
 }
 
-/// H.264 RTP 打包：RTP 时间戳 = 抓屏时刻（90kHz），SPS/PPS 由 payloader 合成 STAP-A
+/// H.264 / H.265 RTP 打包：RTP 时间戳 = 抓屏时刻（90kHz）；H.264 的 SPS/PPS 由 payloader 合成 STAP-A，
+/// H.265 的 VPS/SPS/PPS 按 RFC 7798 聚合（Aggregation Packet）或单 NAL 发出
+enum PayloaderKind {
+    H264(H264Payloader),
+    H265(HevcPayloader),
+}
+
 pub struct RtpPacketizer {
-    payloader: H264Payloader,
+    payloader: PayloaderKind,
     seq: u16,
     ts_base: u32,
     t0: Instant,
@@ -461,11 +478,14 @@ pub struct RtpPacketizer {
 }
 
 impl RtpPacketizer {
-    pub fn new(ssrc: u32, payload_type: u8, t0: Instant) -> RtpPacketizer {
+    pub fn new(ssrc: u32, payload_type: u8, codec: VideoCodec, t0: Instant) -> RtpPacketizer {
         let r = uuid::Uuid::new_v4();
         let b = r.as_bytes();
         RtpPacketizer {
-            payloader: H264Payloader::default(),
+            payloader: match codec {
+                VideoCodec::H264 => PayloaderKind::H264(H264Payloader::default()),
+                VideoCodec::H265 => PayloaderKind::H265(HevcPayloader),
+            },
             seq: u16::from_be_bytes([b[0], b[1]]),
             ts_base: u32::from_be_bytes([b[2], b[3], b[4], b[5]]),
             t0,
@@ -480,7 +500,12 @@ impl RtpPacketizer {
     }
 
     pub fn packetize(&mut self, f: &EncodedFrame) -> Vec<rtc::rtp::Packet> {
-        let payloads = match self.payloader.payload(RTP_MTU, &Bytes::copy_from_slice(&f.data)) {
+        let payload = Bytes::copy_from_slice(&f.data);
+        let r = match &mut self.payloader {
+            PayloaderKind::H264(p) => p.payload(RTP_MTU, &payload),
+            PayloaderKind::H265(p) => p.payload(RTP_MTU, &payload),
+        };
+        let payloads = match r {
             Ok(p) => p,
             Err(e) => {
                 log::warn!("[video] RTP 打包失败 {e}");
@@ -519,7 +544,7 @@ mod tests {
     #[test]
     fn packetizer_timestamps_follow_capture_time() {
         let t0 = Instant::now();
-        let mut p = RtpPacketizer::new(1234, 102, t0);
+        let mut p = RtpPacketizer::new(1234, 102, VideoCodec::H264, t0);
         let base = p.rtp_timestamp(t0);
         assert_eq!(p.rtp_timestamp(t0 + Duration::from_millis(1000)), base.wrapping_add(90_000));
         assert_eq!(p.rtp_timestamp(t0 + Duration::from_micros(33_333)), base.wrapping_add(2999));
@@ -531,6 +556,25 @@ mod tests {
         assert!(pkts.len() >= 5, "{}", pkts.len());
         assert_eq!(pkts[0].payload[0] & 0x1f, 24, "第一个包是 STAP-A（SPS+PPS）");
         assert!(pkts.iter().all(|k| k.header.timestamp == base.wrapping_add(900) && k.header.ssrc == 1234 && k.header.payload_type == 102));
+        assert!(pkts.last().unwrap().header.marker && !pkts[0].header.marker);
+        assert!(pkts.windows(2).all(|w| w[1].header.sequence_number == w[0].header.sequence_number.wrapping_add(1)));
+        assert!(pkts.iter().all(|k| k.payload.len() <= RTP_MTU));
+    }
+
+    #[test]
+    fn packetizer_h265_vps_sps_pps_and_fu() {
+        let t0 = Instant::now();
+        let mut p = RtpPacketizer::new(1234, 102, VideoCodec::H265, t0);
+        let base = p.rtp_timestamp(t0);
+        // VPS + SPS + PPS + 大 IDR：聚合包（Aggregation Packet，类型 48）+ 分片（FU，类型 49）
+        let mut data = vec![0, 0, 0, 1, 0x40, 0x01, 0xaa, 0, 0, 0, 1, 0x42, 0x01, 0xbb, 0, 0, 0, 1, 0x44, 0x01, 0xcc, 0, 0, 0, 1, 0x26, 0x01];
+        data.extend(std::iter::repeat_n(0xab, 5000));
+        let f = EncodedFrame { data, key: true, ts: t0 + Duration::from_millis(10), width: 1280, height: 720 };
+        let pkts = p.packetize(&f);
+        assert!(pkts.len() >= 5, "{}", pkts.len());
+        assert_eq!((pkts[0].payload[0] >> 1) & 0x3f, 48, "第一个包是 Aggregation Packet（VPS+SPS+PPS）");
+        assert!(pkts.iter().any(|k| (k.payload[0] >> 1) & 0x3f == 49), "大 IDR 走分片");
+        assert!(pkts.iter().all(|k| k.header.timestamp == base.wrapping_add(900) && k.header.ssrc == 1234));
         assert!(pkts.last().unwrap().header.marker && !pkts[0].header.marker);
         assert!(pkts.windows(2).all(|w| w[1].header.sequence_number == w[0].header.sequence_number.wrapping_add(1)));
         assert!(pkts.iter().all(|k| k.payload.len() <= RTP_MTU));
@@ -620,7 +664,7 @@ mod tests {
         // 弱网下控制端每 50ms 一个 PLI，码率已降到 300kbps：IDR 间隔要按上一个 IDR 的大小拉开，
         // 否则 VT 低延迟码控下每 500ms 一个上百 KB 的 IDR，实际码率是目标的好几倍
         let (tx, mut rx) = mpsc::channel(1024);
-        let v = VideoPipeline::new(300_000, 30, tx);
+        let v = VideoPipeline::new(300_000, 30, VideoCodec::H264, tx);
         let (w, h) = (1280u32, 720u32);
         let mut s = 0x9e37_79b9u32;
         let mut data = vec![128u8; (w * h * 3 / 2) as usize];
@@ -671,7 +715,7 @@ mod tests {
         // 测试画面开 1fps 抓屏：编码仍应接近 IDLE_FPS（静止时不掉到 0~1fps）。
         // CI 虚拟机没有硬件编码器，VT 软件编码器创建可能要一两秒，所以从第一帧编码完成开始计时
         let (tx, mut rx) = mpsc::channel(256);
-        let mut v = VideoPipeline::new(2_000_000, 30, tx);
+        let mut v = VideoPipeline::new(2_000_000, 30, VideoCodec::H264, tx);
         v.capture(&ppdesk_media::fake::fake_display(), CaptureParams { max_width: 0, fps: 1 }).unwrap();
         let t0 = Instant::now();
         while v.stats().frames_encoded == 0 && t0.elapsed() < Duration::from_secs(15) {

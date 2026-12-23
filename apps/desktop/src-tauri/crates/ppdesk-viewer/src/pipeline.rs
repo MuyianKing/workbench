@@ -342,19 +342,25 @@ impl Drop for Pipeline {
 }
 
 fn video_thread(codec: Codec, rx: mpsc::Receiver<RtpIn>, sh: &Shared, ev: &EventSink) {
-    let mut dec = match decode::create(codec) {
-        Ok(d) => d,
-        Err(e) => {
-            ev(PipeEvent::Fatal(format!("建解码器失败：{e}")));
-            return;
+    // H.265 的懒惰创建：HEVC 解码 MFT 要先知道画面尺寸（从关键帧 SPS 里取），H.264 / VP8 照旧现在建
+    let mut dec: Option<Box<dyn decode::Decoder>> = if codec == Codec::H265 {
+        None
+    } else {
+        match decode::create(codec) {
+            Ok(d) => Some(d),
+            Err(e) => {
+                ev(PipeEvent::Fatal(format!("建解码器失败：{e}")));
+                return;
+            }
         }
     };
-    if let Ok(mut s) = sh.stats.lock() {
-        s.decoder = dec.name();
+    if let (Some(d), Ok(mut s)) = (&dec, sh.stats.lock()) {
+        s.decoder = d.name();
     }
     let fake_decode_fail = crate::fake_fail() == Some("decode");
     let mut asm = Assembler::new(codec);
     let mut guard = DecodeGuard::new(codec);
+    let mut dec_size: Option<(u32, u32)> = None;
     let mut size = (0u32, 0u32);
     let mut key_fail = 0u32;
     let mut last_stats = Instant::now();
@@ -416,8 +422,37 @@ fn video_thread(codec: Codec, rx: mpsc::Receiver<RtpIn>, sh: &Shared, ev: &Event
                 }
                 break;
             }
+            // H.265：从关键帧 SPS 取尺寸，第一次建解码器、分辨率变化时重建（HEVC 解码 MFT 的输入类型带尺寸）
+            if codec == Codec::H265 && f.key {
+                let Some(sz @ (w, h)) = depack::h265_sps_size(&f.data).filter(|&(w, h)| decode::size_ok(w, h)) else {
+                    log::warn!("[viewer] 关键帧的 SPS 解析不出合法尺寸，请求关键帧");
+                    asm.on_decode_error(Instant::now());
+                    if asm.take_pli() {
+                        ev(PipeEvent::Pli);
+                    }
+                    break;
+                };
+                if dec_size != Some(sz) {
+                    match decode::create_with_size(codec, Some(sz)) {
+                        Ok(d) => {
+                            if matches!(dec_size, Some(_)) {
+                                log::info!("[viewer] H.265 分辨率变化 {}x{} → {w}x{h}，重建解码器", size.0, size.1);
+                            }
+                            if let Ok(mut s) = sh.stats.lock() {
+                                s.decoder = d.name();
+                            }
+                            dec = Some(d);
+                            dec_size = Some(sz);
+                        }
+                        Err(e) => {
+                            ev(PipeEvent::Fatal(format!("建解码器失败：{e}")));
+                            return;
+                        }
+                    }
+                }
+            }
             let t0 = Instant::now();
-            let r = decode_checked(dec.as_mut(), &f, fake_decode_fail);
+            let r = decode_checked(dec.as_deref_mut().expect("解码器已建"), &f, fake_decode_fail);
             let decoded = Instant::now();
             if r.is_ok() && guard.after(matches!(r, Ok(Some(_)))) {
                 log::warn!("[viewer] 连续 {STARVE_FRAMES} 帧解码器没有输出，请求关键帧");
@@ -440,7 +475,7 @@ fn video_thread(codec: Codec, rx: mpsc::Receiver<RtpIn>, sh: &Shared, ev: &Event
                         s.total_decode_ms += (decoded - t0).as_secs_f64() * 1000.0;
                         s.width = frame.width;
                         s.height = frame.height;
-                        s.decoder = dec.name();
+                        s.decoder = dec.as_ref().map(|d| d.name()).unwrap_or_default();
                     }
                     let p = Pending { frame: Arc::new(frame), recv: f.first_arrival, assembled: f.complete, decoded };
                     if let Ok(mut s) = sh.slot.lock() {
@@ -508,15 +543,29 @@ impl DecodeGuard {
 
     /// 能不能交给解码器
     fn before(&mut self, f: &AssembledFrame) -> Result<(), String> {
-        if self.codec != Codec::H264 || !f.key {
+        if !f.key {
             return Ok(());
         }
-        let nals = depack::annexb_nals(&f.data);
-        let has = |t: u8| nals.iter().any(|n| n[0] & 0x1f == t);
-        if has(depack::NAL_SPS) && has(depack::NAL_PPS) {
-            self.have_params = true;
-        } else if !self.have_params {
-            return Err("关键帧缺 SPS/PPS（参数集的包丢了），解码器还没见过参数集".into());
+        match self.codec {
+            Codec::H265 => {
+                let nals = depack::annexb_nals(&f.data);
+                let has = |t: u8| nals.iter().any(|n| n.len() >= 2 && (n[0] >> 1) & 0x3f == t);
+                if has(depack::H265_VPS) && has(depack::H265_SPS) && has(depack::H265_PPS) {
+                    self.have_params = true;
+                } else if !self.have_params {
+                    return Err("关键帧缺 VPS/SPS/PPS（参数集的包丢了），解码器还没见过参数集".into());
+                }
+            }
+            Codec::H264 => {
+                let nals = depack::annexb_nals(&f.data);
+                let has = |t: u8| nals.iter().any(|n| !n.is_empty() && n[0] & 0x1f == t);
+                if has(depack::NAL_SPS) && has(depack::NAL_PPS) {
+                    self.have_params = true;
+                } else if !self.have_params {
+                    return Err("关键帧缺 SPS/PPS（参数集的包丢了），解码器还没见过参数集".into());
+                }
+            }
+            Codec::Vp8 => {}
         }
         Ok(())
     }

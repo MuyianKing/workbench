@@ -3,9 +3,12 @@
 //! - 鼠标移动用 ABSOLUTE | VIRTUALDESK，坐标按虚拟桌面（物理像素）归一化到 0..65535；
 //!   本进程是 Per-Monitor DPI Aware（Tauri 默认清单），显示器 bounds 也是物理像素，不需要再换算。
 //! - 键盘带扫描码和扩展键标志（部分游戏 / 远程软件只认扫描码）；按虚拟键码注入，输入法正常组字。
-//! - UIPI：普通权限进程无法向管理员窗口和 UAC 安全桌面注入（系统静默丢弃），会话开始时应用壳会提示。
+//! - UIPI：普通权限进程无法向管理员窗口和 UAC 安全桌面注入（系统静默丢弃）。锁屏 / 安全桌面的输入由
+//!   SYSTEM 辅助进程（[`crate::win_helper`]）注入，那里注入线程每次注入前跟随当前输入桌面
+//!   （`OpenInputDesktop` + `SetThreadDesktop`）。
 
 use crate::keymap::Key;
+use crate::win_helper::DesktopFollower;
 use crate::Backend;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     MapVirtualKeyW, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_EXTENDEDKEY,
@@ -19,14 +22,20 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 pub struct WinBackend {
     failed: bool,
+    /// 锁屏辅助进程（SYSTEM）：跟随当前输入桌面（Default ↔ Winlogon）；应用进程的普通注入不需要
+    follow: Option<DesktopFollower>,
 }
 
 impl WinBackend {
-    pub fn new() -> Result<WinBackend, String> {
-        Ok(WinBackend { failed: false })
+    pub fn new(follow_desktop: bool) -> Result<WinBackend, String> {
+        Ok(WinBackend { failed: false, follow: follow_desktop.then(DesktopFollower::new) })
     }
 
     fn send(&mut self, inputs: &[INPUT]) {
+        // 注入前确认线程在当前的输入桌面上（安全桌面切换后 SendInput 才会落到锁屏界面）
+        if let Some(f) = self.follow.as_mut() {
+            f.ensure();
+        }
         // SAFETY: inputs 是有效的 INPUT 数组
         let n = unsafe { SendInput(inputs, std::mem::size_of::<INPUT>() as i32) };
         if (n as usize) < inputs.len() && !self.failed {

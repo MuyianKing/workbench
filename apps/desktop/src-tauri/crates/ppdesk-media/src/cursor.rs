@@ -197,6 +197,8 @@ mod win {
     #[derive(Default)]
     pub struct Probe {
         handles: Vec<(isize, &'static str)>,
+        /// 安全桌面状态缓存（每 15 次采样约 240ms 查一次）
+        secure: Option<bool>,
     }
 
     impl Probe {
@@ -211,6 +213,14 @@ mod win {
         }
 
         pub fn sample(&mut self, d: &DisplayInfo, tick: u32) -> CursorSample {
+            // 安全桌面（锁屏 / UAC）上注入光标在 Winlogon 桌面，GetCursorInfo 读到的是 Default 桌面的旧光标：
+            // 这里报 None（控制端先隐藏），位置由会话按远程鼠标事件合成后经 cur 发过去
+            if self.secure.is_none() || tick % 15 == 1 {
+                self.secure = Some(crate::win::secure_desktop_active());
+            }
+            if self.secure == Some(true) {
+                return CursorSample { pos: None, shape: None };
+            }
             // 每 3 秒左右重新取一次系统光标句柄（用户换了指针方案时句柄会变）
             if self.handles.is_empty() || tick.is_multiple_of(190) {
                 self.refresh();

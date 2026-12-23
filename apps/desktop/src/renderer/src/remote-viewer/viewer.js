@@ -809,7 +809,8 @@
       // 剪贴板图片 / 文件能力（旧版被控端不认识，忽略）；被控端报了 clip-caps 才会发
       sendCtrl({ t: 'clip-caps', img: true, files: true });
       // 网络中断后能处理被控端的 ICE 重启 offer（旧版被控端不认识，忽略；收不到这条的被控端不会重启 ICE）
-      sendCtrl({ t: 'net-caps', iceRestart: true, relayOnly: !!st.relayOnly });
+      // hostLog：被控端支持把本次会话的日志经 ctrl 同步到本机（写进本机 ppdesk.log，排查不用去被控端拷）
+      sendCtrl({ t: 'net-caps', iceRestart: true, relayOnly: !!st.relayOnly, hostLog: true });
       sendCtrl({ t: 'clip-sync', on: !!st.clipSync });
       syncClipboardToPeer();
       clearTimer('ping');
@@ -830,6 +831,12 @@
         case 'abr': if (typeof msg.bitrate === 'number' && typeof msg.ceiling === 'number') onAbr(msg); break;
         // Rust 被控端每 10 秒发一次：抓屏路径（DXGI / GDI…）与抓屏、编码帧率，写进下一行 [视频] 日志方便排查帧率低
         case 'host-stats': st.hostStats = msg; break;
+        // 被控端把本次会话新追加的日志行同步过来（每 0.5s 一批）：console.log 经 installLogForward 写进本机日志
+        case 'host-log':
+          if (Array.isArray(msg.lines)) {
+            for (var hi = 0; hi < msg.lines.length; hi++) console.log('[host] ' + String(msg.lines[hi]));
+          }
+          break;
         case 'ssh-pair-result': onSshPairResult(msg); break;
         // 被控端的 NAT 类型（锥形可打洞 / 对称型打不通 / 有没有公网 IPv6），排查「为什么走了中转」
         case 'nat': if (msg.nat && typeof msg.nat === 'object') { st.peerNat = msg.nat; vlog('[ICE] 对方网络', String(msg.nat.label || msg.nat.kind || '未知'), '映射', (msg.nat.mapped || []).join(' / ') || '无', 'IPv6', msg.nat.ipv6 ? '有公网地址' : '无'); } break; // i18n-ignore
@@ -2028,7 +2035,7 @@
         toast(st.clipSync ? t('剪贴板同步已开启') : t('剪贴板同步已关闭'));
         break;
       case 'file':
-        $('file-input').click();
+        pickFiles();
         break;
       case 'ssh':
         sshPair();
@@ -2202,6 +2209,17 @@
     ch.onclose = function () { failPendingTransfers(t('连接已断开')); };
   }
 
+  /** 把 Rust 端登记的文件伪装成 File（R.sendFile 只用 name / size / slice(a,b).arrayBuffer()），字节按需经 Rust 读 */
+  function pickedFileLike(f) {
+    return {
+      name: f.name,
+      size: f.size,
+      slice: function (a, b) {
+        return { arrayBuffer: function () { return ED.readPickedFile(f.id, a, b - a); } };
+      }
+    };
+  }
+
   /** drop：拖进远程画面时松开的位置（当前显示器上 0..1），被控端按它找落点处的文件夹；点「发送文件」选的没有 */
   function enqueueFiles(fileList, drop) {
     var files = Array.prototype.slice.call(fileList || []);
@@ -2215,6 +2233,43 @@
     });
     $('transfers').classList.add('show');
     pumpFiles();
+  }
+
+  /** 工具栏「发送文件」：系统文件选择框由 Rust 弹（发布版是提权进程，WebView2 自带的 <input type=file> 不弹框） */
+  function pickFiles() {
+    if (st.phase !== 'streaming' || !ED.pickFiles) return;
+    Promise.resolve().then(function () { return ED.pickFiles(); }).then(function (picked) {
+      if (!picked || !picked.length) return;
+      if (!st.file || st.file.readyState !== 'open') { toast(t('文件通道尚未就绪，请稍后再试')); return; }
+      enqueueFiles(picked.map(pickedFileLike));
+    }).catch(function (e) {
+      toast(t('选择文件失败：{msg}', { msg: (e && e.message) || e }), 4000);
+    });
+  }
+
+  /** 拖进窗口的文件：Tauri 窗口事件给的路径先交给 Rust 登记，再照旧走 file 通道；位置是物理像素 */
+  function dropPaths(ev) {
+    if (st.phase !== 'streaming' || !ev || !ev.paths || !ev.paths.length || !ED.dropFiles) return;
+    Promise.resolve().then(function () { return ED.dropFiles(ev.paths); }).then(function (res) {
+      if (res.dirs) toast(t('暂不支持发送文件夹，请压缩后再发送'));
+      if (!res.files || !res.files.length) {
+        if (!res.dirs) toast(t('没有拿到拖入的文件，请从文件资源管理器拖入，或点工具栏的「发送文件」'), 4000);
+        return;
+      }
+      if (!st.file || st.file.readyState !== 'open') { toast(t('文件通道尚未就绪，请稍后再试')); return; }
+      // 松开的位置在远程画面上：对方把文件存到那里的文件夹（资源管理器窗口 / 桌面），鼠标也移过去
+      var drop = null;
+      if (ev.position) {
+        var dpr = window.devicePixelRatio || 1;
+        var p = mapPoint(ev.position.x / dpr, ev.position.y / dpr);
+        drop = p && p.inside ? { x: clamp01(p.x), y: clamp01(p.y) } : null;
+      }
+      if (drop) sendMove(drop, true);
+      vlog('drop-at', drop ? drop.x.toFixed(3) + ',' + drop.y.toFixed(3) : '-'); // i18n-ignore
+      enqueueFiles(res.files.map(pickedFileLike), drop);
+    }).catch(function (e) {
+      toast(t('读取拖入的文件失败：{msg}', { msg: (e && e.message) || e }), 4000);
+    });
   }
 
   // ================================================================ 剪贴板图片 / 文件（与被控端互相同步）
@@ -2438,11 +2493,6 @@
     if (!transfers.length) $('transfers').classList.remove('show');
   });
 
-  $('file-input').addEventListener('change', function (e) {
-    enqueueFiles(e.target.files);
-    e.target.value = '';
-  });
-
   // 拖拽发送
   var dragDepth = 0;
   var dragIdle = null;
@@ -2511,6 +2561,36 @@
     vlog('drop-at', drop ? drop.x.toFixed(3) + ',' + drop.y.toFixed(3) : '-'); // i18n-ignore
     enqueueFiles(files, drop);
   });
+
+  // 拖拽发送（Tauri）：wry 默认接管窗口拖放并关掉 WebView2 外部拖放，DOM 的 drop 收不到；
+  // 改从窗口事件拿路径与落点（位置是物理像素）。提权运行时 Windows 本身会拦截来自普通权限资源管理器的拖放。
+  if (ED.onDragDrop) {
+    ED.onDragDrop(function (ev) {
+      if (ev.kind === 'enter') {
+        if (st.phase === 'streaming') document.body.classList.add('dragging');
+        return;
+      }
+      if (ev.kind === 'over') {
+        clearTimeout(dragIdle);
+        if (st.phase === 'streaming') {
+          document.body.classList.add('dragging');
+          dragIdle = setTimeout(function () { document.body.classList.remove('dragging'); }, 1000);
+        }
+        return;
+      }
+      if (ev.kind === 'leave') {
+        clearTimeout(dragIdle);
+        document.body.classList.remove('dragging');
+        return;
+      }
+      if (ev.kind === 'drop') {
+        clearTimeout(dragIdle);
+        document.body.classList.remove('dragging');
+        vlog('drop-tauri n=' + (ev.paths ? ev.paths.length : 0), 'phase=' + st.phase); // i18n-ignore
+        dropPaths(ev);
+      }
+    });
+  }
 
   // ================================================================ 信令
 

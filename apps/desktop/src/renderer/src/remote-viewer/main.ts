@@ -5,7 +5,7 @@
  *
  * 这个窗口只装适配层，不装主界面那套 store（它是独立的 JS 上下文）。
  */
-import type { RemoteViewerSession } from '@/types'
+import type { RemoteDropResult, RemotePickedFile, RemoteViewerSession } from '@/types'
 /** 原生控制端垫片：收到 {kind:'offer', native:true} 时替换 window.RTCPeerConnection（上游脚本，eslint 排除） */
 // @ts-expect-error 上游普通脚本，无类型声明
 import { createNativeShim } from './native-shim.js'
@@ -20,6 +20,17 @@ interface TauriGlobal {
     }
   }
 }
+
+/** 系统拖放事件（Tauri 窗口级，位置为物理像素） */
+interface DragDropPayload {
+  paths?: string[]
+  position?: { x: number, y: number }
+}
+
+type ViewerDragDrop
+  = | { kind: 'enter' | 'over', paths?: string[], position?: { x: number, y: number } }
+    | { kind: 'drop', paths: string[], position?: { x: number, y: number } }
+    | { kind: 'leave' }
 
 const T = (window as unknown as { __TAURI__?: TauriGlobal }).__TAURI__
 
@@ -43,7 +54,7 @@ function isNativeSignal(data: unknown): boolean {
   return kind === 'answer' || kind === 'ice'
 }
 
-/** offer 带 native=true 表示 Rust 已用原生管线建好连接；普通 offer 含 SDP，走 WebView 播放 */
+/** offer 只带 native=true（Rust 原生管线建好连接）；没有 WebView 回退，普通 SDP offer 不再出现 */
 function isOfferSignal(data: unknown): boolean {
   return !!data && typeof data === 'object' && (data as { kind?: unknown }).kind === 'offer'
 }
@@ -102,7 +113,7 @@ function setupBridge(): void {
     },
     // 先注册监听再通知 Rust 开始投递（订阅前收到的 challenge 等会排队补发）
     onSignal: (cb: (data: unknown) => void) => subscribe('remote:signal', (payload) => {
-      // offer 带 native=true 时切到原生垫片；普通 offer（含 SDP）恢复 WebView 播放
+      // offer 带 native=true 时切到原生垫片（没有 WebView 回退，普通 offer 不再出现）
       if (isOfferSignal(payload))
         nativeShim.select((payload as { native?: boolean }).native === true)
       cb(payload)
@@ -145,6 +156,42 @@ function setupBridge(): void {
     rememberDevice: (dev: unknown) => {
       if (dev && typeof dev === 'object')
         fire('remote_viewer_remember', { device: dev })
+    },
+    // 发送文件：选择框与按范围读字节都由 Rust 做（提权运行下 WebView2 自己的 <input type=file> 不弹框）
+    pickFiles: () => call<RemotePickedFile[]>('remote_viewer_pick_files'),
+    dropFiles: (paths: string[]) => call<RemoteDropResult>('remote_viewer_drop_files', {
+      paths: (paths || []).map(String),
+    }),
+    readPickedFile: (id: string, offset: number, len: number) => call<ArrayBuffer>('remote_viewer_read_file', {
+      id: String(id),
+      offset: Math.max(0, Math.floor(Number(offset) || 0)),
+      len: Math.max(0, Math.floor(Number(len) || 0)),
+    }),
+    // Tauri 默认接管了窗口拖放（WebView2 外部拖放被关掉），文件拖进来走这里而不是 DOM drop
+    onDragDrop: (cb: (ev: ViewerDragDrop) => void) => {
+      if (typeof cb !== 'function')
+        return () => {}
+      const payloadOf = (p: unknown): DragDropPayload =>
+        p && typeof p === 'object'
+          ? (p as DragDropPayload)
+          : {}
+      const unsubs = [
+        subscribe('tauri://drag-enter', p => cb({
+          kind: 'enter',
+          ...payloadOf(p),
+        })),
+        subscribe('tauri://drag-over', p => cb({
+          kind: 'over',
+          ...payloadOf(p),
+        })),
+        subscribe('tauri://drag-drop', p => cb({
+          kind: 'drop',
+          ...payloadOf(p),
+          paths: payloadOf(p).paths ?? [],
+        })),
+        subscribe('tauri://drag-leave', () => cb({ kind: 'leave' })),
+      ]
+      return () => unsubs.forEach(u => u())
     },
     // WebView 里拿不到本地路径；rtc-common.js 用 File.slice().arrayBuffer() 读文件，不需要路径
     getPathForFile: () => '',

@@ -376,6 +376,7 @@ impl Assembler {
         let recovered = pkts.iter().any(|p| p.recovered);
         let payloads = pkts.iter().map(|p| p.payload.as_ref());
         let r = match self.codec {
+            Codec::H265 => depack::h265_frame(payloads).map(|(d, i)| (d, i.idr)),
             Codec::H264 => depack::h264_frame(payloads).map(|(d, i)| (d, i.idr)),
             Codec::Vp8 => depack::vp8_frame(payloads),
         };

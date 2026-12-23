@@ -225,19 +225,21 @@ fn rs_to_rs_full_auth_and_fmac() {
     assert_eq!(ok[0]["data"]["matched"], "temp", "0.1.10 起被控端带 matched（同 via），见 docs/protocol.md");
     assert_eq!(ok[0]["data"]["confirm"].as_str().unwrap().len(), 64);
 
-    // 被控端发 offer（附 fmac），控制端校验后交给 viewer
+    // 被控端发 offer（附 fmac），控制端校验后交给原生会话
     a.sm.host_send_signal(&conn, &json!({"kind": "offer", "sdp": SDP_HOST}));
     srv.pump(&mut [&mut a, &mut b]);
     let offer = srv.sent_by("111111111", |m| m["data"]["kind"] == "offer")[0].clone();
     assert_eq!(offer["data"]["fmac"].as_str().unwrap().len(), 64);
-    assert!(viewer_msgs(&b, &label).iter().any(|m| m == &json!({"kind": "offer", "sdp": SDP_HOST})));
+    assert!(native_fx(&b).iter().any(|e| matches!(e, Effect::NativeOffer { label: l, sdp, .. } if l == &label && sdp == SDP_HOST)));
 
-    // viewer 的 answer 由 Rust 附 fmac，被控端校验后交给管线
-    b.sm.viewer_send_signal(&label, &json!({"kind": "answer", "sdp": SDP_VIEWER}));
-    b.sm.viewer_send_signal(
+    // 原生会话的 answer / ice 由 Rust 附 fmac，被控端校验后交给管线
+    b.sm.native_send_signal(&label, &conn, &json!({"kind": "answer", "sdp": SDP_VIEWER}));
+    b.sm.native_send_signal(
         &label,
+        &conn,
         &json!({"kind": "ice", "candidate": {"candidate": "candidate:1 1 udp 1 127.0.0.1 9 typ host", "sdpMid": "0", "sdpMLineIndex": 0}}),
     );
+    b.sm.native_result(&label, &conn, true, "");
     srv.pump(&mut [&mut a, &mut b]);
     let host_sig: Vec<Value> =
         a.fx.iter()
@@ -571,7 +573,6 @@ fn native_fx(n: &Node) -> Vec<Effect> {
 
 /// B 连 A 并认证通过，A 发 offer + ice，返回 (label, connId)
 fn native_setup(srv: &mut Server, a: &mut Node, b: &mut Node) -> (String, String) {
-    b.sm.native_viewer = true;
     let label = open(srv, a, b);
     b.sm.viewer_submit_code(&label, "LR7BWUPQ", false);
     srv.pump(&mut [a, b]);
@@ -618,16 +619,15 @@ fn native_viewer_routes_offer_and_ice_to_rust() {
     srv.pump(&mut [&mut a, &mut b]);
     assert_eq!(native_fx(&b).iter().filter(|e| matches!(e, Effect::NativeSignal { .. })).count(), 2);
     assert!(!viewer_msgs(&b, &label).iter().any(|m| m["kind"] == "ice"));
-    // 运行中出错：结束连接、本窗口以后不再用原生
+    // 运行中出错：结束连接并提示重新连接（没有 WebView 回退）
     b.sm.native_failed(&label, &conn, "decode");
     srv.pump(&mut [&mut a, &mut b]);
     assert!(native_fx(&b).iter().any(|e| matches!(e, Effect::NativeStop { .. })));
     assert!(viewer_msgs(&b, &label).iter().any(|m| m["kind"] == "bye" && m["reason"].as_str().unwrap().contains("重新连接")));
-    assert!(b.sm.controller_by_label(&label).unwrap().no_native);
 }
 
 #[test]
-fn native_viewer_falls_back_before_answer() {
+fn native_failure_ends_connection() {
     let clock = Arc::new(FakeClock(AtomicU64::new(1_000_000)));
     let mut a = node("111111111", "主机A", &clock);
     let mut b = node("222222222", "主机B", &clock);
@@ -636,14 +636,10 @@ fn native_viewer_falls_back_before_answer() {
     b.sm.native_result(&label, &conn, false, "没有 Metal 设备");
     let fx = b.sm.take_effects();
     b.fx.extend(fx);
-    // 原 offer 和存着的 ice 按顺序交给页面，走 WebView 播放
-    let msgs: Vec<Value> = viewer_msgs(&b, &label).into_iter().filter(|m| m["kind"] == "offer" || m["kind"] == "ice").collect();
-    assert_eq!(msgs[0], json!({"kind": "offer", "sdp": SDP_HOST}));
-    assert_eq!(msgs[1]["kind"], "ice");
-    // 页面的 answer 照常发出
-    b.sm.viewer_send_signal(&label, &json!({"kind": "answer", "sdp": SDP_VIEWER}));
-    srv.pump(&mut [&mut a, &mut b]);
-    assert_eq!(srv.sent_by("222222222", |m| m["data"]["kind"] == "answer").len(), 1);
+    // 没有 WebView 回退：offer / ice 不交给页面，直接结束并提示重新连接
+    assert!(!viewer_msgs(&b, &label).iter().any(|m| m["kind"] == "offer" || m["kind"] == "ice"));
+    assert!(viewer_msgs(&b, &label).iter().any(|m| m["kind"] == "bye" && m["reason"].as_str().unwrap().contains("重新连接")));
+    assert_eq!(b.sm.controller_by_label(&label).unwrap().state, CState::Ended);
     // 过期的结果被忽略
     b.sm.native_result(&label, "stale", true, "");
     assert!(b.sm.take_effects().iter().all(|e| !matches!(e, Effect::ViewerSignal { .. })));
@@ -678,33 +674,16 @@ fn host_restart_offer_routes_by_native_state() {
     assert_eq!(srv.sent_by("222222222", |m| m["data"]["kind"] == "answer").len(), 2);
     assert!(srv.sent_by("111111111", |m| m["type"] == "bye").is_empty(), "重启的 answer 不能被当成攻击");
 
-    // 原生会话还在建：换成新 offer、丢掉旧 ice，回退到页面时用新 offer
+    // 原生会话还在建：换成新 offer、丢掉旧 ice，不重复发 NativeOffer
     let mut a = node("111111111", "主机A", &clock);
     let mut b = node("222222222", "主机B", &clock);
     let mut srv = Server::default();
     let (label, conn) = native_setup(&mut srv, &mut a, &mut b);
     a.sm.host_send_signal(&conn, &json!({"kind": "offer", "sdp": SDP_RESTART}));
     srv.pump(&mut [&mut a, &mut b]);
-    b.sm.native_result(&label, &conn, false, "没有 Metal 设备");
-    let fx = b.sm.take_effects();
-    b.fx.extend(fx);
-    let msgs: Vec<Value> = viewer_msgs(&b, &label).into_iter().filter(|m| m["kind"] == "offer" || m["kind"] == "ice").collect();
-    assert_eq!(msgs, vec![json!({"kind": "offer", "sdp": SDP_RESTART})]);
-
-    // 页面（WebView）播放：重启 offer 交给页面
-    let mut a = node("111111111", "主机A", &clock);
-    let mut b = node("222222222", "主机B", &clock);
-    let mut srv = Server::default();
-    let label = open(&mut srv, &mut a, &mut b);
-    b.sm.viewer_submit_code(&label, "LR7BWUPQ", false);
-    srv.pump(&mut [&mut a, &mut b]);
-    let conn = host_started(&a)[0].clone();
-    a.sm.host_send_signal(&conn, &json!({"kind": "offer", "sdp": SDP_HOST}));
-    a.sm.host_send_signal(&conn, &json!({"kind": "offer", "sdp": SDP_RESTART}));
-    srv.pump(&mut [&mut a, &mut b]);
-    let offers: Vec<Value> = viewer_msgs(&b, &label).into_iter().filter(|m| m["kind"] == "offer").collect();
-    assert_eq!(offers, vec![json!({"kind": "offer", "sdp": SDP_HOST}), json!({"kind": "offer", "sdp": SDP_RESTART})]);
-    assert!(native_fx(&b).is_empty());
+    assert_eq!(native_fx(&b).iter().filter(|e| matches!(e, Effect::NativeOffer { .. })).count(), 1);
+    assert!(!viewer_msgs(&b, &label).iter().any(|m| m["kind"] == "offer" || m["kind"] == "ice"));
+    assert!(b.sm.native_pending(&label, &conn));
 }
 
 /// 审查问题：旧连接的原生结果晚到时，不能把新连接 Pending 状态里的 offer / ice 丢掉；NativeStop 只停旧连接

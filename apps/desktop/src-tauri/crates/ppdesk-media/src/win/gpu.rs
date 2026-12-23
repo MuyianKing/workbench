@@ -1,10 +1,10 @@
 //! GPU 常驻帧与共享 D3D11 设备（Windows 被控端媒体管线）：
-//! - 抓屏转换（[`convert::GpuConvert`]）直接写进池里的 NV12 纹理，不再 `Map` 回 CPU；
+//! - 抓屏转换（[`convert::GpuConvert`]）直接写进池里的 NV12 纹理，不在抓屏线程 `Map` 回 CPU；
 //! - 帧经 [`GpuFrame`] 以 Arc 引用计数在抓屏线程和编码线程之间传递，纹理池只在没人引用时复用；
-//! - 硬件编码 MFT 直接吃这张纹理（见 `mf_hw.rs`）；软件编码 / 不支持 D3D11 输入的硬件编码器用
-//!   [`GpuFrame::download`] 取回系统内存 NV12（只在回退路径发生，复用 staging 纹理与目标缓冲）。
+//! - 编码线程用 [`GpuFrame::download`] 取回系统内存 NV12 再交给编码器（复用 staging 纹理与目标缓冲）。
+//!   纹理不直接交给硬件编码 MFT：与 DXGI 抓屏共用设备时实测每帧编码耗时涨到几十到上千毫秒。
 //!
-//! 同一设备上的立即上下文开了多线程保护，抓屏线程的 VideoProcessorBlt / Map 与编码线程的 MF 上传
+//! 同一设备上的立即上下文开了多线程保护，抓屏线程的 VideoProcessorBlt 与编码线程的 Map / 上传
 //! 串行在设备驱动层，不会互相覆盖。
 
 use std::sync::{Arc, Mutex};
@@ -192,15 +192,6 @@ impl GpuFrame {
 
     pub fn height(&self) -> u32 {
         self.inner.h
-    }
-
-    pub fn device(&self) -> ID3D11Device {
-        self.inner.shared.device.clone()
-    }
-
-    /// 设备对象身份（判断编码器建在哪块设备上）
-    pub fn device_raw(&self) -> isize {
-        self.inner.shared.device.as_raw() as isize
     }
 
     pub(crate) fn texture(&self) -> &ID3D11Texture2D {

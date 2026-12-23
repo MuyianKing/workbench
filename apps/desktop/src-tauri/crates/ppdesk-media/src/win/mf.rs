@@ -5,7 +5,7 @@
 //!   IDR 主要靠 CODECAPI_AVEncVideoForceKeyFrame 按需产生。
 //! - 输出是 Annex-B；关键帧前若没有 SPS/PPS，从输出类型的 MF_MT_MPEG_SEQUENCE_HEADER 补上。
 //! - 码率可以随时改（CODECAPI_AVEncCommonMeanBitRate）；分辨率变化时重建编码器。
-//! - 输入是系统内存 NV12：GPU 帧（`FrameData::Gpu`）先经 `download` 读回并复用缓冲（只在软件回退路径发生）。
+//! - 输入是系统内存 NV12：GPU 帧（`FrameData::Gpu`）先经 `download` 读回并复用缓冲。
 
 use super::ensure_com;
 use crate::annexb::{nal_types, START_CODE};
@@ -15,7 +15,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Once;
 use std::time::{Duration, Instant};
 use windows::core::{Interface, PWSTR};
-use windows::Win32::Graphics::Direct3D11::ID3D11Device;
 use windows::Win32::Media::MediaFoundation::{
     eAVEncCommonRateControlMode_CBR, eAVEncH264VProfile_Base, eAVEncH264VProfile_ConstrainedBase, CODECAPI_AVEncCommonMeanBitRate,
     CODECAPI_AVEncCommonRateControlMode, CODECAPI_AVEncMPVDefaultBPictureCount, CODECAPI_AVEncMPVGOPSize, CODECAPI_AVEncVideoForceKeyFrame,
@@ -61,26 +60,35 @@ pub struct MfEncoder {
     out_size: u32,
     seq_header: Vec<u8>,
     name: String,
-    /// 回退路径下载 GPU 帧用的复用 NV12 缓冲
+    /// 下载 GPU 帧用的复用 NV12 缓冲
     cpu_buf: Vec<u8>,
 }
 
 // SAFETY: MfEncoder 只在一个线程（视频管线的编码线程）里使用；COM 对象是 MTA 自由线程的
 unsafe impl Send for MfEncoder {}
 
-/// 创建 Windows H.264 编码器：优先显卡硬件异步 MFT（有 GPU 设备时接 D3D11 纹理输入），失败回退到同步软件 MFT
-pub fn create_encoder(cfg: EncoderConfig, sink: EncodedSink, gpu: Option<ID3D11Device>) -> Result<Box<dyn Encoder>, String> {
-    match super::mf_hw::HwMfEncoder::new_with_gpu(cfg, sink.clone(), gpu) {
-        Ok(e) => Ok(Box::new(e)),
-        Err(e) => {
-            log::warn!("[encoder] 没有可用的硬件 H.264 编码器（{e}），回退软件编码");
-            MfEncoder::new(cfg, sink).map(|e| Box::new(e) as Box<dyn Encoder>)
-        }
+/// 创建 Windows 视频编码器：H.265 只有硬件异步 MFT（没有软件 HEVC 编码器，失败即返回 Err）；
+/// H.264 优先硬件异步 MFT，失败回退同步软件 MFT
+pub fn create_encoder(cfg: EncoderConfig, sink: EncodedSink) -> Result<Box<dyn Encoder>, String> {
+    match cfg.codec {
+        crate::VideoCodec::H265 => super::mf_hw::HwMfEncoder::new(cfg, sink)
+            .map(|e| Box::new(e) as Box<dyn Encoder>)
+            .map_err(|e| format!("没有可用的硬件 H.265 编码器：{e}")),
+        crate::VideoCodec::H264 => match super::mf_hw::HwMfEncoder::new(cfg, sink.clone()) {
+            Ok(e) => Ok(Box::new(e)),
+            Err(e) => {
+                log::warn!("[encoder] 没有可用的硬件 H.264 编码器（{e}），回退软件编码");
+                MfEncoder::new(cfg, sink).map(|e| Box::new(e) as Box<dyn Encoder>)
+            }
+        },
     }
 }
 
 impl MfEncoder {
     pub fn new(cfg: EncoderConfig, sink: EncodedSink) -> Result<MfEncoder, String> {
+        if cfg.codec != crate::VideoCodec::H264 {
+            return Err("Windows 没有内置的软件 H.265 编码器".into());
+        }
         Self::build(cfg, sink, Instant::now())
     }
 
@@ -373,7 +381,7 @@ mod tests {
         let got: Arc<Mutex<Vec<EncodedFrame>>> = Arc::default();
         let g = got.clone();
         let sink: EncodedSink = Arc::new(move |f| g.lock().unwrap().push(f));
-        let mut enc = match MfEncoder::new(EncoderConfig { width: 1280, height: 720, bitrate: 2_000_000, fps: 30 }, sink) {
+        let mut enc = match MfEncoder::new(EncoderConfig { width: 1280, height: 720, bitrate: 2_000_000, fps: 30, codec: crate::VideoCodec::H264 }, sink) {
             Ok(e) => e,
             Err(e) => {
                 println!("MF 编码器不可用：{e}");

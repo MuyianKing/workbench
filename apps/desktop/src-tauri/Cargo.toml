@@ -21,9 +21,8 @@ ppdesk-input = { path = "crates/ppdesk-input" }
 ppdesk-rtc = { path = "crates/ppdesk-rtc" }
 ppdesk-host = { path = "crates/ppdesk-host" }
 ppdesk-core = { path = "crates/ppdesk-core" }
-# 原生控制端（docs/modules/remote-desk.md）：控制端画面改由 Rust 收流 + H.264 硬解 +
-# D3D11 渲染（画在透明 WebView2 下面），根治 WebView2 软解 1440p 的解码瓶颈；
-# 仍是同一份 PPDesk AGPL 知情依赖例外，只做 Windows。
+# 原生控制端（docs/modules/remote-desk.md）：控制端画面一律由 Rust 收流 + H.265 / H.264 硬解 +
+# D3D11 渲染（画在透明 WebView2 下面），没有 WebView 回退；仍是同一份 PPDesk AGPL 知情依赖例外，只做 Windows。
 ppdesk-viewer = { path = "crates/ppdesk-viewer" }
 # 已经因 tauri 在编译图里（tauri 的 async_runtime 就是 tokio），这里只是把实现直接用起来
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net"] }
@@ -174,6 +173,11 @@ windows = { version = "0.62", features = [
     "Win32_UI_Accessibility",
     "Win32_System_Com",
     "Win32_System_Com_StructuredStorage",
+    # 远程协助控制端拖入文件（viewer_drop.rs）：提权窗口靠传统 WM_DROPFILES 接收资源管理器的拖放
+    # （RevokeDragDrop 在 Win32_System_Ole，ChangeWindowMessageFilterEx / WM_DROPFILES 在
+    # Win32_UI_WindowsAndMessaging）—— 仍是同一个 crate 加 feature，不新增编译单元
+    "Win32_System_Ole",
+    "Win32_UI_WindowsAndMessaging",
     # 微信取字（wechat_ocr.rs）：LoadLibraryW / GetProcAddress 装 mmmojo_64.dll、
     # RegGetValueW 读微信安装路径 —— 同一个 crate 加 feature，不新增编译单元
     "Win32_System_LibraryLoader",

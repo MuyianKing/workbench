@@ -1,6 +1,6 @@
 //! GPU 抓屏转换：D3D11 Video Processor 把 BGRA8 桌面纹理缩放 + 转成 NV12（BT.709 limited），
-//! 输出直接写进调用方给的 GPU 纹理（[`GpuConvert::blit`]），不再 `Map` 回 CPU——
-//! 帧以 GPU 常驻纹理交给硬件编码 MFT（见 `gpu.rs` / `mf_hw.rs`）。
+//! 输出直接写进调用方给的 GPU 纹理（[`GpuConvert::blit`]），不在抓屏线程 `Map` 回 CPU——
+//! 帧以 GPU 常驻纹理交给编码线程，编码前再经 [`super::gpu::GpuFrame::download`] 读回系统内存。
 //!
 //! 画质口径不变：输出仍是 BT.709 limited NV12，尺寸由调用方决定（`scaled_size`）。
 

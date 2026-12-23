@@ -41,10 +41,7 @@ pub const VIEWER_KINDS: [&str; 5] = ["answer", "ice", "hangup", "punch", "renego
 pub const HOST_KINDS: [&str; 3] = ["offer", "ice", "hangup"];
 /// 原生控制端出错结束时交给页面的原因（页面没有对应的代码，按「原因：…」原样显示）
 pub fn native_failed_reason() -> &'static str {
-    pick(
-        "本机画面解码出错，已改用兼容播放模式，请点击「重新连接」",
-        "This computer failed to decode the picture, so compatible playback is used. Click \"Reconnect\".",
-    )
+    pick("本机画面播放出错，请点击「重新连接」", "This computer failed to play the picture. Click \"Reconnect\".")
 }
 
 /// 提示框里的对方：有名字时「名字（ID）」（英文「名字 (ID)」），没有名字只写 ID
@@ -149,7 +146,7 @@ pub enum Effect {
     /// 悬浮条会话列表（空表示关闭悬浮条）
     Overlay(Vec<Value>),
     /// 原生控制端（SPEC-RS §18）：offer 已通过 fmac 校验，交给 Rust 收流；外层建好后调用
-    /// [`SessionManager::native_result`]（失败则 offer 改交页面，走 WebView 播放）
+    /// [`SessionManager::native_result`]（失败则结束本次连接，没有 WebView 回退）
     NativeOffer {
         label: String,
         conn_id: String,
@@ -168,10 +165,10 @@ pub enum Effect {
     },
 }
 
-/// 控制端的媒体走哪条路（SPEC-RS §18.3）
+/// 控制端原生会话的状态（没有 WebView 回退：失败即结束本次连接）
 #[derive(Clone, Debug, PartialEq)]
 pub enum NativeState {
-    /// WebView 播放（页面自己的 RTCPeerConnection）
+    /// 还没开始（刚建好的连接）
     Off,
     /// offer 已交给原生会话、还没有结果：对方的 ice 先存着
     Pending { offer: Value, ice: Vec<Value> },
@@ -222,8 +219,6 @@ pub struct Controller {
     allow_close: bool,
     close_prompt: bool,
     pub native: NativeState,
-    /// 本窗口的原生控制端出过错：之后（含「重新连接」）一律用 WebView 播放
-    pub no_native: bool,
     /// 服务器告知中转会话已满（relay-full）：这次只试直连（去掉 TURN），直连失败时页面提示人数已满
     pub relay_full: bool,
 }
@@ -269,8 +264,6 @@ pub struct SessionManager {
     pending_signals: std::sync::Mutex<Vec<(u64, Value)>>,
     presence: HashMap<String, bool>,
     effects: Vec<Effect>,
-    /// 是否尝试原生控制端（外层按平台能力和 PPDESK_VIEWER 设置）
-    pub native_viewer: bool,
 }
 
 pub fn fmt_id(id: &str) -> String {
@@ -346,7 +339,6 @@ impl SessionManager {
             pending_signals: Default::default(),
             presence: HashMap::new(),
             effects: vec![],
-            native_viewer: false,
         }
     }
 
@@ -613,7 +605,6 @@ impl SessionManager {
             allow_close: false,
             close_prompt: false,
             native: NativeState::Off,
-            no_native: false,
             relay_full: false,
         });
         self.fx(Effect::OpenViewer {
@@ -831,7 +822,7 @@ impl SessionManager {
                     msg["rebind"] = json!(true);
                 }
                 let c = &mut self.controllers[i];
-                if self.native_viewer && !c.no_native && c.native == NativeState::Off {
+                if c.native == NativeState::Off {
                     c.native = NativeState::Pending { offer: sdp.clone(), ice: vec![] };
                     let label = c.label.clone();
                     let relay_full = c.relay_full;
@@ -846,16 +837,13 @@ impl SessionManager {
                         let label = c.label.clone();
                         log::info!("[session] 被控端重新协商网络（ICE 重启） {conn_id}");
                         self.fx(Effect::NativeSignal { label, data: msg });
-                        return;
                     }
                     NativeState::Pending { offer, ice } => {
                         *offer = sdp;
                         ice.clear();
-                        return;
                     }
                     NativeState::Off => {}
                 }
-                self.deliver_viewer(&conn_id, msg);
             }
             _ => {
                 // 其余消息（ice / hangup / toast 等）只在认证通过后转给 viewer
@@ -1016,7 +1004,7 @@ impl SessionManager {
         self.send_from_viewer(i, data);
     }
 
-    /// 原生控制端建立的结果：成功则告诉页面用 NativePeer 垫片（不含 SDP 的 offer），失败则把原 offer 交给页面走 WebView 播放
+    /// 原生控制端建立的结果：成功则告诉页面用 NativePeer 垫片（不含 SDP 的 offer）；失败则结束本次连接（没有 WebView 回退）
     pub fn native_result(&mut self, label: &str, conn_id: &str, ok: bool, reason: &str) {
         let stop = Effect::NativeStop { label: label.to_string(), conn_id: conn_id.to_string() };
         let Some(i) = self.ctl_idx_label(label) else {
@@ -1033,7 +1021,7 @@ impl SessionManager {
             }
             return;
         }
-        let NativeState::Pending { offer, ice } = std::mem::replace(&mut c.native, NativeState::Off) else { return };
+        let NativeState::Pending { offer: _, ice } = std::mem::replace(&mut c.native, NativeState::Off) else { return };
         if c.state != CState::Active {
             if ok {
                 self.fx(stop);
@@ -1049,22 +1037,19 @@ impl SessionManager {
                 self.fx(Effect::NativeSignal { label: label.to_string(), data });
             }
         } else {
-            log::warn!("[session] 原生控制端不可用（{reason}），改用 WebView 播放 {conn_id}");
-            self.deliver_viewer(&conn_id, json!({"kind": "offer", "sdp": offer}));
-            for data in ice {
-                self.deliver_viewer(&conn_id, data);
-            }
+            log::error!("[session] 原生控制端建立失败，结束连接 {conn_id}：{reason}");
+            self.send_bye(&conn_id, "viewer-error");
+            self.end_controller(&conn_id, native_failed_reason(), true);
         }
     }
 
-    /// 原生控制端运行中出错（解码器反复失败等）：结束本次连接，本窗口之后的连接改用 WebView 播放。
-    /// 连接已建立后没法无缝切换（页面需要重新协商，而重新连接要重新输入验证码），所以如实告诉用户并请他重新连接。
+    /// 原生控制端运行中出错（解码器反复失败等）：结束本次连接并如实告诉用户，请他「重新连接」。
+    /// 没有 WebView 回退：连接已建立后没法无缝切换（页面需要重新协商，而重新连接要重新输入验证码）。
     pub fn native_failed(&mut self, label: &str, conn_id: &str, detail: &str) {
         let Some(i) = self.ctl_idx_label(label) else { return };
         if self.controllers[i].conn_id != conn_id {
             return;
         }
-        self.controllers[i].no_native = true;
         if self.controllers[i].state == CState::Ended {
             self.stop_native(i);
             return;

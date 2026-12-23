@@ -1,7 +1,9 @@
-//! webrtc-rs 连接的搭建（SPEC-RS §4.5）：只注册 H.264（PT 102，42e01f，packetization-mode=1），
+//! webrtc-rs 连接的搭建（SPEC-RS §4.5）：按会话选定的格式注册 H.265（video/H265，RFC 7798）或 H.264（PT 102，42e01f，
+//! packetization-mode=1）；只 offer 一种编码（被控端只编这一种）。
 //! NACK 响应（发送缓冲 [`NACK_BUFFER`] 包）、FlexFEC-03 修复流（[`FLEXFEC_PT`]，对方 answer 不带就不发）、RTCP 报告、TWCC 拦截器 + 把 PLI/FIR 交给应用的拦截器；ICE 服务器只用 stun: 和 UDP 的 turn:
 //! （webrtc-rs 不支持 TURN over TCP/TLS）；本机所有网卡的 UDP 候选，mDNS 只查询（能解析浏览器的 .local 候选）。
 
+use ppdesk_media::VideoCodec;
 use rtc::interceptor::{
     Attribute, FlexFec03SendBuilder, Interceptor, NackResponderBuilder, Packet, Registry, Slot, StreamInfo, TaggedPacket,
 };
@@ -22,7 +24,11 @@ use webrtc::peer_connection::{
 };
 
 pub const H264_PT: u8 = 102;
+/// H.265 也用 102：offer 里只注册一种编码（看被控端有没有硬件 HEVC 编码器）
+pub const H265_PT: u8 = 102;
 pub const H264_FMTP: &str = "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f";
+/// H.265 的 fmtp：Main profile、8-bit、level 5.1（4K60 封顶；解码端不按 level 拒绝）
+pub const H265_FMTP: &str = "profile-id=1;tier-flag=0;level-id=153";
 pub use ppdesk_rtc::{ice_servers, sdp_summary, MAX_ICE_SERVERS, MAX_MESSAGE_SIZE};
 /// NACK 响应的发送缓冲（包数，须为 2 的幂）：默认 1024 包在 12Mbps 时不到 1 秒，大 IDR 之后的 NACK 可能已找不到包；
 /// 4096 包约 3 秒（SPEC-RS §18.6）
@@ -64,6 +70,24 @@ pub fn h264_codec() -> RTCRtpCodec {
         channels: 0,
         sdp_fmtp_line: H264_FMTP.to_owned(),
         rtcp_feedback: vec![],
+    }
+}
+
+pub fn h265_codec() -> RTCRtpCodec {
+    RTCRtpCodec {
+        mime_type: "video/H265".to_owned(),
+        clock_rate: 90000,
+        channels: 0,
+        sdp_fmtp_line: H265_FMTP.to_owned(),
+        rtcp_feedback: vec![],
+    }
+}
+
+/// 编码格式 → (RTP 编码描述, PT)
+pub fn codec_for(codec: VideoCodec) -> (RTCRtpCodec, u8) {
+    match codec {
+        VideoCodec::H265 => (h265_codec(), H265_PT),
+        VideoCodec::H264 => (h264_codec(), H264_PT),
     }
 }
 
@@ -220,10 +244,16 @@ pub fn has_keyframe_request(pkts: &[Box<dyn rtc::rtcp::Packet>]) -> bool {
     pkts.iter().any(|p| p.as_any().is::<PictureLossIndication>() || p.as_any().is::<FullIntraRequest>())
 }
 
-pub async fn build(ice: &Value, net_loss: f64, events: mpsc::UnboundedSender<PcEvent>) -> Result<Arc<dyn PeerConnection>, String> {
+pub async fn build(
+    ice: &Value,
+    net_loss: f64,
+    codec: VideoCodec,
+    events: mpsc::UnboundedSender<PcEvent>,
+) -> Result<Arc<dyn PeerConnection>, String> {
     let mut me = MediaEngine::default();
-    me.register_codec(RTCRtpCodecParameters { rtp_codec: h264_codec(), payload_type: H264_PT }, RtpCodecKind::Video)
-        .map_err(|e| format!("注册 H.264 失败：{e}"))?;
+    let (rtp_codec, pt) = codec_for(codec);
+    me.register_codec(RTCRtpCodecParameters { rtp_codec, payload_type: pt }, RtpCodecKind::Video)
+        .map_err(|e| format!("注册 {} 失败：{e}", codec.name()))?;
     // 浏览器只有在 SDP 里看到 ccm fir / nack pli 时才会发关键帧请求
     me.register_feedback(
         rtc::rtp_transceiver::rtp_sender::RTCPFeedback { typ: "ccm".into(), parameter: "fir".into() },
@@ -287,5 +317,45 @@ mod tests {
         assert_eq!(flexfec_config(Some("2,3")), None);
         assert_eq!(flexfec_config(Some("49,1")), None);
         assert_eq!(flexfec_config(Some("x")), None);
+    }
+
+    #[tokio::test]
+    async fn offer_advertises_selected_codec_only() {
+        use rtc::media_stream::{MediaStreamId, MediaStreamTrack, MediaStreamTrackId};
+        use rtc::rtp_transceiver::rtp_sender::{RTCRtpCodingParameters, RTCRtpEncodingParameters};
+        use rtc::rtp_transceiver::{RTCRtpTransceiverDirection, RTCRtpTransceiverInit};
+        use webrtc::media_stream::track_local::static_rtp::TrackLocalStaticRTP;
+        use webrtc::media_stream::track_local::TrackLocal;
+        for (codec, want, not) in [
+            (VideoCodec::H265, vec!["H265/90000", "profile-id=1"], "H264/90000"),
+            (VideoCodec::H264, vec!["H264/90000", "profile-level-id=42e01f"], "H265/90000"),
+        ] {
+            let (tx, _rx) = mpsc::unbounded_channel();
+            let pc = build(&serde_json::json!([]), 0.0, codec, tx).await.expect("建连接");
+            let (video_codec, _pt) = codec_for(codec);
+            let track = Arc::new(TrackLocalStaticRTP::new(MediaStreamTrack::new(
+                MediaStreamId::from(format!("ppdesk-{}", uuid::Uuid::new_v4().simple())),
+                MediaStreamTrackId::from(format!("screen-{}", uuid::Uuid::new_v4().simple())),
+                "screen".into(),
+                RtpCodecKind::Video,
+                vec![RTCRtpEncodingParameters {
+                    rtp_coding_parameters: RTCRtpCodingParameters { ssrc: Some(1), ..Default::default() },
+                    codec: video_codec,
+                    ..Default::default()
+                }],
+            )));
+            pc.add_transceiver_from_track(
+                track as Arc<dyn TrackLocal>,
+                Some(RTCRtpTransceiverInit { direction: RTCRtpTransceiverDirection::Sendonly, streams: vec![], send_encodings: vec![] }),
+            )
+            .await
+            .expect("加视频轨");
+            let offer = pc.create_offer(None).await.expect("createOffer");
+            let sdp = offer.sdp;
+            for w in want {
+                assert!(sdp.contains(w), "{} offer 里应有 {w}：{sdp}", codec.name());
+            }
+            assert!(!sdp.contains(not), "{} offer 里不应有 {not}", codec.name());
+        }
     }
 }

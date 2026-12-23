@@ -108,32 +108,50 @@ pub fn set_h264_decoder(f: H264Factory) -> bool {
 
 /// 本构建能解的编码（按偏好顺序之外的能力判断；answer 按 offer 的顺序选第一个能解的）
 pub fn supported(c: Codec) -> bool {
-    // 测试开关：模拟 Windows N（没有 H.264 解码器）
+    // 测试开关：模拟没有 H.264 / H.265 解码器（Windows N 版等）
     if c == Codec::H264 && crate::fake_fail() == Some("no-h264") {
+        return false;
+    }
+    if c == Codec::H265 && crate::fake_fail() == Some("no-h265") {
         return false;
     }
     match c {
         #[cfg(target_os = "macos")]
+        Codec::H265 => false,
+        #[cfg(target_os = "macos")]
         Codec::H264 => true,
-        // Windows N / KN 没有 H.264 解码 MFT（§18.7）：只接受 VP8
+        // Windows：H.265 需要系统装了 HEVC 解码 MFT（「HEVC 视频扩展」），H.264 是系统自带的
+        #[cfg(windows)]
+        Codec::H265 => crate::win::hevc_available(),
         #[cfg(windows)]
         Codec::H264 => crate::win::h264_available(),
+        #[cfg(not(any(target_os = "macos", windows)))]
+        Codec::H265 => false,
         #[cfg(not(any(target_os = "macos", windows)))]
         Codec::H264 => H264_FACTORY.get().is_some(),
         Codec::Vp8 => crate::vpx::available(),
     }
 }
 
-/// 建解码器
+/// 建解码器（H.265 在 Windows 上要带 SPS 里的尺寸，见 [`create_with_size`]；这里用于能力预检，用占位尺寸）
 pub fn create(c: Codec) -> Result<Box<dyn Decoder>, String> {
+    create_with_size(c, None)
+}
+
+/// 同 [`create`]；`size` 是 H.265 解码器建的时候要写进输入媒体类型的画面尺寸（其它编码忽略）
+pub fn create_with_size(c: Codec, size: Option<(u32, u32)>) -> Result<Box<dyn Decoder>, String> {
     if crate::fake_fail() == Some("decoder") {
         return Err("测试开关 PPDESK_FAKE_NATIVE_FAIL=decoder".into());
     }
     match c {
         #[cfg(target_os = "macos")]
+        Codec::H265 => Err("mac 版原生控制端不支持 H.265".into()),
+        #[cfg(target_os = "macos")]
         Codec::H264 => Ok(Box::new(crate::mac::vt::VtDecoder::new())),
         #[cfg(windows)]
-        Codec::H264 => crate::win::mf::MfDecoder::new().map(|d| Box::new(d) as Box<dyn Decoder>),
+        Codec::H265 | Codec::H264 => crate::win::mf::MfDecoder::new(c, size).map(|d| Box::new(d) as Box<dyn Decoder>),
+        #[cfg(not(any(target_os = "macos", windows)))]
+        Codec::H265 => Err("本平台没有原生 H.265 解码".into()),
         #[cfg(not(any(target_os = "macos", windows)))]
         Codec::H264 => match H264_FACTORY.get() {
             Some(f) => f(),

@@ -35,7 +35,7 @@ fn main() {
     let out: Arc<Mutex<(u64, u64, u64)>> = Arc::default();
     let o2 = out.clone();
     let mut enc = ppdesk_media::create_encoder(
-        EncoderConfig { width: w, height: h, bitrate: 5_000_000, fps: 30 },
+        EncoderConfig { width: w, height: h, bitrate: 5_000_000, fps: 30, codec: ppdesk_media::VideoCodec::H264 },
         Arc::new(move |e: EncodedFrame| {
             let mut g = o2.lock().unwrap();
             g.0 += 1;

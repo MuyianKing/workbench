@@ -25,7 +25,7 @@ export * from './api'
  * Rust 侧的线上契约（`// @contract` 结构生成，勿手改）。
  * 生成与门禁：`pnpm run contract:gen` / `pnpm run contract:check`。
  */
-export type { AiRuntimeStatus, AsrConfigState, DeviceClaimState, DeviceShardsDeleted, EnvRuntime, EnvService, EnvSnapshot, NoteRepoStateWire, NrmRegistry, NrmStatus, NvmStatus, PortCheckResult, ProjectGitPull, RemoteDevice, RemoteSessionInfo, RemoteState, RemoteViewerSession, RepoGitFile, TokenDevice, UpdateProgress, UpdateRelease } from './contract.generated'
+export type { AiRuntimeStatus, AsrConfigState, DeviceClaimState, DeviceShardsDeleted, EnvRuntime, EnvService, EnvSnapshot, NoteRepoStateWire, NrmRegistry, NrmStatus, NvmStatus, PortCheckResult, ProjectGitPull, RemoteDevice, RemoteDropResult, RemotePickedFile, RemoteSessionInfo, RemoteState, RemoteViewerSession, RepoGitFile, TokenDevice, UpdateProgress, UpdateRelease } from './contract.generated'
 export * from './etf'
 export * from './gateway'
 export * from './settings'

@@ -7,7 +7,7 @@
 //!
 //! - 帧池用 CreateFreeThreaded（不需要 DispatcherQueue），抓屏线程轮询 TryGetNextFrame，只取最新一帧；
 //! - 不画光标（光标经 ctrl `cur` 单独同步）、不要黄色边框（Win11 支持，旧系统设置失败就算了）；
-//! - 转换直接用 GPU Video Processor 写进共享设备的 NV12 纹理池（[`FrameData::Gpu`]，零回读），
+//! - 转换直接用 GPU Video Processor 写进共享设备的 NV12 纹理池（[`FrameData::Gpu`]，编码线程再 `download` 回读），
 //!   转换不可用才把画面拷到 staging 纹理再 Map 回 CPU 输出紧凑 BGRA。
 
 use super::convert::GpuConvert;

@@ -150,6 +150,17 @@ export interface RemoteDevice {
   online: boolean | null
 }
 
+export interface RemoteDropResult {
+  files: RemotePickedFile[]
+  dirs: number
+}
+
+export interface RemotePickedFile {
+  id: string
+  name: string
+  size: number
+}
+
 export interface RemoteSessionInfo {
   connId: string
   role: string

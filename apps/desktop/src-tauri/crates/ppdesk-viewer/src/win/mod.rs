@@ -8,7 +8,7 @@ pub mod render;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Once, OnceLock};
-use windows::core::Interface;
+use windows::core::{GUID, Interface};
 use windows::Win32::Foundation::HMODULE;
 use windows::Win32::Graphics::Direct3D::{
     D3D_DRIVER_TYPE, D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP, D3D_FEATURE_LEVEL, D3D_FEATURE_LEVEL_10_0, D3D_FEATURE_LEVEL_10_1,
@@ -22,7 +22,7 @@ use windows::Win32::Graphics::Direct3D11::{
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_NV12, DXGI_SAMPLE_DESC};
 use windows::Win32::Graphics::Dxgi::{IDXGIDevice, DXGI_ADAPTER_FLAG_SOFTWARE};
 use windows::Win32::Media::MediaFoundation::{
-    IMFActivate, MFMediaType_Video, MFStartup, MFTEnumEx, MFVideoFormat_H264, MFSTARTUP_NOSOCKET, MFT_CATEGORY_VIDEO_DECODER,
+    IMFActivate, MFMediaType_Video, MFStartup, MFTEnumEx, MFVideoFormat_H264, MFVideoFormat_HEVC, MFSTARTUP_NOSOCKET, MFT_CATEGORY_VIDEO_DECODER,
     MFT_ENUM_FLAG_LOCALMFT, MFT_ENUM_FLAG_SORTANDFILTER, MFT_ENUM_FLAG_SYNCMFT, MFT_REGISTER_TYPE_INFO, MF_VERSION,
 };
 use windows::Win32::System::Com::{CoInitializeEx, CoTaskMemFree, COINIT_MULTITHREADED};
@@ -191,20 +191,32 @@ pub fn shared() -> Result<Arc<D3d>, String> {
 pub fn h264_available() -> bool {
     static R: OnceLock<bool> = OnceLock::new();
     *R.get_or_init(|| {
-        let n = decoder_activates().map(|v| v.len()).unwrap_or(0);
+        let n = decoder_activates(MFVideoFormat_H264).map(|v| v.len()).unwrap_or(0);
         if n == 0 {
-            log::info!("[viewer] 没有 H.264 解码 MFT（Windows N 版？）：原生控制端只接受 VP8");
+            log::info!("[viewer] 没有 H.264 解码 MFT（Windows N 版？）");
         }
         n > 0
     })
 }
 
-/// 系统里的同步 H.264 解码 MFT（按系统推荐顺序；硬件厂商的解码 MFT 是异步的，不在其中）
-pub(crate) fn decoder_activates() -> Result<Vec<IMFActivate>, String> {
+/// 本机有没有 H.265 解码 MFT（来自「HEVC 视频扩展」，干净系统可能没装；结果缓存）
+pub fn hevc_available() -> bool {
+    static R: OnceLock<bool> = OnceLock::new();
+    *R.get_or_init(|| {
+        let n = decoder_activates(MFVideoFormat_HEVC).map(|v| v.len()).unwrap_or(0);
+        if n == 0 {
+            log::info!("[viewer] 没有 H.265 解码 MFT（未安装 HEVC 视频扩展）：只接受 H.264 / VP8");
+        }
+        n > 0
+    })
+}
+
+/// 系统里的同步解码 MFT（按系统推荐顺序；硬件厂商的解码 MFT 是异步的，不在其中）
+pub(crate) fn decoder_activates(subtype: GUID) -> Result<Vec<IMFActivate>, String> {
     ensure_mf()?;
     // SAFETY: 标准 MF 枚举；activate 数组用 CoTaskMemFree 释放，元素逐个 drop
     unsafe {
-        let input = MFT_REGISTER_TYPE_INFO { guidMajorType: MFMediaType_Video, guidSubtype: MFVideoFormat_H264 };
+        let input = MFT_REGISTER_TYPE_INFO { guidMajorType: MFMediaType_Video, guidSubtype: subtype };
         let mut acts: *mut Option<IMFActivate> = std::ptr::null_mut();
         let mut n = 0u32;
         MFTEnumEx(
@@ -243,13 +255,14 @@ pub fn capable() -> Result<(), String> {
 
 fn capable_inner() -> Result<(), String> {
     let d = shared()?;
-    if !h264_available() && !crate::vpx::available() {
-        return Err("既没有 H.264 解码 MFT，也没有 libvpx".into());
+    if !h264_available() && !hevc_available() && !crate::vpx::available() {
+        return Err("既没有 H.264 / H.265 解码 MFT，也没有 libvpx".into());
     }
     log::info!(
-        "[viewer] 原生控制端可用：{}，H.264 {}，VP8 {}",
+        "[viewer] 原生控制端可用：{}，H.264 {}，H.265 {}，VP8 {}",
         d.adapter,
         if h264_available() { "MF" } else { "无" },
+        if hevc_available() { "MF" } else { "无" },
         if crate::vpx::available() { "libvpx" } else { "无" }
     );
     Ok(())

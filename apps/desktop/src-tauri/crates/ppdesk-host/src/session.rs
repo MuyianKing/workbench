@@ -7,6 +7,7 @@ use crate::abr::{self, AbrState, Clarity, Quality};
 use crate::clip::{self, ClipKind, Inbox, Meta, OutBatch};
 use crate::cursor::{CursorPoller, CursorSender};
 use crate::files::{FileRx, WriteResult};
+use crate::log_tail::LogTail;
 use crate::rtc_conn::{self, PcEvent};
 use crate::video::{send_loop, RtpPacketizer, SendState, VideoPipeline};
 use crate::{Cmd, FakePanic, HostConfig, HostEnv};
@@ -242,6 +243,11 @@ struct Session {
     pli_task: bool,
     got_pong: bool,
     started: Instant,
+    /// 本次会话新追加的日志行经 ctrl `host-log` 实时同步到控制端（写进控制端本机 ppdesk.log）
+    log_tail: LogTail,
+    /// 控制端支持 `host-log`（net-caps.hostLog）
+    log_peer: bool,
+    next_log_tail: Option<Instant>,
 }
 
 /// 连上后的断网重连 / 中转切回直连状态
@@ -313,6 +319,8 @@ impl Session {
         enc_tx: mpsc::Sender<EncodedFrame>,
         enc_rx: mpsc::Receiver<EncodedFrame>,
     ) -> Result<Session, (&'static str, String)> {
+        // 日志回传从会话开始时的文件末尾起读（含本会话启动后写的每一行）
+        let log_tail = LogTail::new(cfg.user_data.join("logs").join("ppdesk.log"));
         ppdesk_media::cursor::set_fake_in_frame(cfg.fake_cursor_in_frame);
         let displays = list_displays(&cfg);
         // 没有可抓的屏幕：mac 未授权屏幕录制，或 Windows 远程桌面会话已断开 / 最小化
@@ -321,10 +329,16 @@ impl Session {
         let quality = abr::quality(&cfg.quality).unwrap_or(abr::BALANCED);
         let ab = AbrState::new(quality.max_bitrate);
         let params = capture_params(&quality, Clarity::Auto, false, &current);
-        let mut video = VideoPipeline::with_fake_panic(ab.bitrate, quality.max_fps, enc_tx, cfg.fake_panic);
+        // H.265 优先：有硬件 HEVC 编码器就发 H.265，没有（老显卡）才退回 H.264（硬件优先、不行再软件）
+        let codec = if ppdesk_media::hardware_encode_available(ppdesk_media::VideoCodec::H265) {
+            ppdesk_media::VideoCodec::H265
+        } else {
+            ppdesk_media::VideoCodec::H264
+        };
+        let mut video = VideoPipeline::with_fake_panic(ab.bitrate, quality.max_fps, codec, enc_tx, cfg.fake_panic);
         let size = video.capture(&current, params).map_err(|e| ("capture-failed", e))?;
         log::info!(
-            "[host] 会话 {} 控制端 {} 抓屏 {} {}x{} → {}x{} 画质 {}",
+            "[host] 会话 {} 控制端 {} 抓屏 {} {}x{} → {}x{} 画质 {} 编码 {}",
             cfg.conn_id,
             cfg.peer_id,
             current.id,
@@ -332,10 +346,11 @@ impl Session {
             current.height,
             size.0,
             size.1,
-            quality.level
+            quality.level,
+            codec.name()
         );
 
-        let pc = rtc_conn::build(&cfg.ice_servers, cfg.fake_net_loss, pc_tx).await.map_err(|e| ("host-error", e))?;
+        let pc = rtc_conn::build(&cfg.ice_servers, cfg.fake_net_loss, codec, pc_tx).await.map_err(|e| ("host-error", e))?;
         {
             let (ice, tx) = (cfg.ice_servers.clone(), dc_tx.clone());
             tokio::task::spawn_blocking(move || {
@@ -345,6 +360,7 @@ impl Session {
         // 从这里起提前返回（?）也会关闭连接、停止任务
         let mut teardown = Teardown::new(pc.clone());
         let ssrc = rand_u32();
+        let (video_codec, pt) = rtc_conn::codec_for(codec);
         let track = Arc::new(TrackLocalStaticRTP::new(MediaStreamTrack::new(
             // 浏览器要求 msid / cname 非空
             MediaStreamId::from(format!("ppdesk-{}", uuid::Uuid::new_v4().simple())),
@@ -353,7 +369,7 @@ impl Session {
             RtpCodecKind::Video,
             vec![RTCRtpEncodingParameters {
                 rtp_coding_parameters: RTCRtpCodingParameters { ssrc: Some(ssrc), ..Default::default() },
-                codec: rtc_conn::h264_codec(),
+                codec: video_codec,
                 ..Default::default()
             }],
         )));
@@ -388,6 +404,8 @@ impl Session {
                     host_platform: cfg.host_platform.clone(),
                     fake_log: cfg.fake_input.then(|| cfg.user_data.join("input-log.jsonl")),
                     fake_panic: cfg.fake_panic == FakePanic::Input,
+                    privileged: false,
+                    helper_log: Some(cfg.user_data.join("logs").join("ppdesk.log")),
                 },
                 Arc::new(move |m| {
                     let _ = tx.send(DcEvent::Toast(m));
@@ -425,7 +443,7 @@ impl Session {
         teardown.tasks.push(tokio::spawn(send_loop(
             enc_rx,
             track.clone(),
-            RtpPacketizer::new(ssrc, rtc_conn::H264_PT, Instant::now()),
+            RtpPacketizer::new(ssrc, pt, codec, Instant::now()),
             send.clone(),
             cfg.conn_id.clone(),
         )));
@@ -486,6 +504,9 @@ impl Session {
             pli_task: false,
             got_pong: false,
             started: Instant::now(),
+            log_tail,
+            log_peer: false,
+            next_log_tail: None,
         })
     }
 
@@ -980,6 +1001,14 @@ impl Session {
         if self.next_vstat.is_some_and(|t| now >= t) {
             self.next_vstat = Some(now + VSTAT_INTERVAL);
             self.vstat_tick(now).await;
+        }
+        // 被控端日志实时同步到控制端本机（控制端报 net-caps.hostLog 才发；旧版控制端不认识）
+        if self.ctrl_open && self.log_peer && self.next_log_tail.is_none_or(|t| now >= t) {
+            self.next_log_tail = Some(now + LOG_TAIL_INTERVAL);
+            let lines = self.log_tail.poll();
+            if !lines.is_empty() {
+                self.send_ctrl(&json!({"t": "host-log", "lines": lines})).await;
+            }
         }
     }
 
@@ -1734,6 +1763,8 @@ impl Session {
                 }
                 self.net.peer_restart = restart;
                 self.net.peer_relay_only = msg.get("relayOnly").and_then(|v| v.as_bool()).unwrap_or(false);
+                // 控制端能把被控端日志写进它本机 ppdesk.log（见 log_tail）
+                self.log_peer = msg.get("hostLog").and_then(|v| v.as_bool()).unwrap_or(false);
             }
             "clip-caps" => {
                 if !self.clip.peer_caps {
@@ -1820,16 +1851,21 @@ impl Session {
         }
         let msg_from = ppdesk_input::from_platform_of(&msg);
         let from = ppdesk_input::effective_from_platform(&evt, &self.cfg.peer_platform, msg_from.as_deref()).to_string();
-        if self.cfg.host_platform == "win" {
-            if let InputEvent::Combo { keys } = &evt {
-                if ppdesk_input::is_ctrl_alt_del(keys) {
-                    // 与 host.js 相同：被控端是 Windows 时直接拒绝，不交给注入层
-                    self.toast_coded("Windows 系统限制，无法远程发送 Ctrl+Alt+Del", "ctrl-alt-del-blocked", Value::Null).await;
-                    return;
-                }
+        // 安全桌面（锁屏 / UAC）上光标轮询读不到 Winlogon 桌面的光标：位置按远程鼠标事件合成发过去，
+        // 控制端光标才会跟着远程移动走（见 ppdesk_media::cursor 的 win::Probe::sample）
+        let synthetic = if cfg!(windows) && ppdesk_media::secure_desktop_active() {
+            match &evt {
+                InputEvent::Move { x, y } => Some(CursorSample { pos: Some((*x, *y)), shape: Some("arrow") }),
+                _ => None,
             }
-        }
+        } else {
+            None
+        };
+        // Ctrl+Alt+Del 不在这里拦：注入层在 Windows 上走 SendSAS（见 ppdesk-input 的 win_helper）
         self.input.handle(evt, &from, &self.target());
+        if let Some(s) = synthetic {
+            self.send_cursor(&s).await;
+        }
     }
 
     /// 拖进远程画面的文件（file-start 带 drop:{x,y}，当前显示器上 0..1 的落点）：查落点处的文件夹；
@@ -1881,6 +1917,8 @@ fn accept_move_seq(seq: &mut f64, msg: &Value) -> bool {
 
 /// 被控端视频统计的间隔（与控制端 [视频] 日志一致）
 pub const VSTAT_INTERVAL: Duration = Duration::from_secs(10);
+/// 被控端日志回传到控制端的检查间隔
+pub const LOG_TAIL_INTERVAL: Duration = Duration::from_millis(500);
 
 /// 等显示器 id 的像素尺寸不再是 old（分辨率切换生效），超时就算了（阻塞调用）
 fn wait_display_changed(id: &str, old: (u32, u32), timeout: Duration) {

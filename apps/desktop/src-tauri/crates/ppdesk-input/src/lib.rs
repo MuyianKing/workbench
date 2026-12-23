@@ -8,6 +8,8 @@
 //!   记录按下的键和鼠标键，`release-all` / 会话结束时全部抬起，避免「粘键」。
 //! - 后端：mac CGEvent（kCGHIDEventTap，按物理键码）、Windows SendInput；
 //!   `PPDESK_FAKE_INPUT` 时不注入，写 `<userData>/input-log.jsonl`（字段与 Electron 版完全相同）。
+//! - 锁屏 / 安全桌面（Windows）：应用进程打不到 `WinSta0\Winlogon`，输入事件转发给 SYSTEM 辅助进程注入
+//!   （见 [`win_helper`]）；`Ctrl+Alt+Del` 走 `SendSAS`。
 //! - 坐标：控制端发 0~1 的相对坐标，按当前显示器的 `bounds` 映射；mac 是全局逻辑点（Retina 不需要再乘缩放），
 //!   Windows 是虚拟桌面的物理像素。
 
@@ -17,6 +19,8 @@ pub mod keymap;
 mod mac;
 #[cfg(windows)]
 mod win;
+#[cfg(windows)]
+pub mod win_helper;
 
 use serde_json::{json, Map, Value};
 use std::collections::VecDeque;
@@ -112,6 +116,24 @@ impl InputEvent {
             InputEvent::ReleaseAll => "release-all",
         }
     }
+
+    /// 输入事件 → ctrl 通道同款 JSON（转发给锁屏输入辅助进程用；与 [`InputEvent::parse`] 互逆）
+    pub fn to_wire(&self) -> Value {
+        match self {
+            InputEvent::Move { x, y } => json!({"t": "mm", "x": x, "y": y}),
+            InputEvent::Button { down, b, n } => {
+                let mut v = json!({"t": if *down { "md" } else { "mu" }, "b": b});
+                if let Some(n) = n {
+                    v["n"] = json!(n);
+                }
+                v
+            }
+            InputEvent::Wheel { dx, dy } => json!({"t": "wh", "dx": dx, "dy": dy}),
+            InputEvent::Key { down, code, key } => json!({"t": if *down { "kd" } else { "ku" }, "code": code, "key": key}),
+            InputEvent::Combo { keys } => json!({"t": "combo", "keys": keys}),
+            InputEvent::ReleaseAll => json!({"t": "release-all"}),
+        }
+    }
 }
 
 /// 控制端消息里的 fromPlatform（≤16 字符）
@@ -179,6 +201,23 @@ pub struct InputConfig {
     pub fake_log: Option<PathBuf>,
     /// 测试用（PPDESK_FAKE_PANIC=input）：处理第一个鼠标按下时故意 panic，验证出错只丢弃该事件
     pub fake_panic: bool,
+    /// 已在 SYSTEM 锁屏输入辅助进程里：直接注入，不再转发
+    pub privileged: bool,
+    /// 辅助进程的日志文件（应用侧传 `data/remote/logs/ppdesk.log`，辅助进程写同一份）
+    pub helper_log: Option<PathBuf>,
+}
+
+/// 辅助进程入口（`main` 开头拦截 `--ppdesk-input-helper` 后调用）；非 Windows 返回 1
+pub fn run_helper_cli(args: &[std::ffi::OsString]) -> i32 {
+    #[cfg(windows)]
+    {
+        win_helper::run_cli(args)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = args;
+        1
+    }
 }
 
 /// 注入出错时给控制端的提示（只提示一次）
@@ -271,6 +310,12 @@ struct State {
     warned: Vec<&'static str>,
     /// PPDESK_FAKE_PANIC=input 已触发过
     panicked: bool,
+    /// 安全桌面输入辅助进程（应用进程用；辅助进程自己直接注入不建）
+    #[cfg(windows)]
+    helper: crate::win_helper::HelperClient,
+    /// 最近一个事件是否转发给了辅助进程（切回本地前要发 release-all）
+    #[cfg(windows)]
+    via_helper: bool,
 }
 
 /// 数字按 JS JSON.stringify 的样子写：整数不带 .0（日志与 Electron 版逐字段一致）
@@ -286,15 +331,16 @@ fn now_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
-fn make_backend(host_platform: &str) -> Result<Box<dyn Backend>, String> {
+fn make_backend(host_platform: &str, privileged: bool) -> Result<Box<dyn Backend>, String> {
     let _ = host_platform;
+    let _ = privileged;
     #[cfg(target_os = "macos")]
     {
         mac::MacBackend::new().map(|b| Box::new(b) as Box<dyn Backend>)
     }
     #[cfg(windows)]
     {
-        win::WinBackend::new().map(|b| Box::new(b) as Box<dyn Backend>)
+        win::WinBackend::new(privileged).map(|b| Box::new(b) as Box<dyn Backend>)
     }
     #[cfg(not(any(target_os = "macos", windows)))]
     {
@@ -307,14 +353,29 @@ fn panic_message(p: &(dyn std::any::Any + Send)) -> String {
 }
 
 fn run(cfg: InputConfig, toast: ToastFn, rx: mpsc::Receiver<Msg>) {
-    let mut st = State { cfg, toast, backend: None, log: None, keys: vec![], buttons: vec![], warned: vec![], panicked: false };
+    #[cfg(windows)]
+    let helper_log = cfg.helper_log.clone();
+    let mut st = State {
+        cfg,
+        toast,
+        backend: None,
+        log: None,
+        keys: vec![],
+        buttons: vec![],
+        warned: vec![],
+        panicked: false,
+        #[cfg(windows)]
+        helper: crate::win_helper::HelperClient::new(helper_log),
+        #[cfg(windows)]
+        via_helper: false,
+    };
     if let Some(p) = st.cfg.fake_log.clone() {
         match std::fs::OpenOptions::new().create(true).append(true).open(&p) {
             Ok(f) => st.log = Some(f),
             Err(e) => log::error!("[input] 打开 {} 失败 {e}", p.display()),
         }
     } else {
-        match make_backend(&st.cfg.host_platform) {
+        match make_backend(&st.cfg.host_platform, st.cfg.privileged) {
             Ok(b) => st.backend = Some(b),
             Err(e) => {
                 log::error!("[input] 输入注入不可用 {e}");
@@ -386,9 +447,25 @@ impl State {
     fn handle(&mut self, evt: InputEvent, from: &str, target: &Target) {
         if let InputEvent::Combo { keys } = &evt {
             if self.cfg.host_platform == "win" && is_ctrl_alt_del(keys) {
-                (self.toast)("Windows 不允许程序模拟 Ctrl+Alt+Del，已忽略".into());
-                let keys = keys.clone();
-                self.fake_log("combo", json!({"keys": keys, "ignored": true}));
+                if self.log.is_some() {
+                    // 测试日志模式保持 Electron 版口径：记为 ignored，不真的发 SAS
+                    (self.toast)("Windows 不允许程序模拟 Ctrl+Alt+Del，已忽略".into());
+                    let keys = keys.clone();
+                    self.fake_log("combo", json!({"keys": keys, "ignored": true}));
+                    return;
+                }
+                #[cfg(windows)]
+                {
+                    let r = if self.cfg.privileged {
+                        crate::win_helper::send_sas()
+                    } else {
+                        self.helper.send_sas()
+                    };
+                    match r {
+                        Ok(()) => log::info!("[input] 已发送 Ctrl+Alt+Del（SendSAS）"),
+                        Err(e) => (self.toast)(format!("无法发送 Ctrl+Alt+Del：{e}")),
+                    }
+                }
                 return;
             }
         }
@@ -414,6 +491,26 @@ impl State {
     fn inject(&mut self, be: &mut dyn Backend, evt: InputEvent, from: &str, target: &Target) {
         if let Some(w) = be.check() {
             self.warn_once("ax", w);
+        }
+        // 安全桌面（锁屏 / UAC）：应用进程打不到 Winlogon 桌面，事件转给 SYSTEM 辅助进程注入；
+        // 回到普通桌面再切回本地注入（切换时各自抬起另一侧按住的键）
+        #[cfg(windows)]
+        if !self.cfg.privileged {
+            let secure = crate::win_helper::secure_desktop_active();
+            if secure != self.via_helper {
+                if secure {
+                    self.release_local(be);
+                } else {
+                    let _ = self.helper.release_all();
+                }
+                self.via_helper = secure;
+            }
+            if secure {
+                match self.helper.forward(&evt, from, target) {
+                    Ok(()) => return,
+                    Err(e) => self.warn_once("helper", format!("锁屏输入辅助进程不可用，无法在锁屏上操作：{e}")),
+                }
+            }
         }
         let host = self.cfg.host_platform.clone();
         match evt {
@@ -507,6 +604,10 @@ impl State {
 
     /// 抬起所有按下的键（后按的先抬）和鼠标键
     fn release_all(&mut self) {
+        #[cfg(windows)]
+        if !self.cfg.privileged {
+            let _ = self.helper.release_all();
+        }
         let keys: Vec<keymap::Key> = self.keys.drain(..).map(|x| x.1).collect();
         let buttons: Vec<u8> = std::mem::take(&mut self.buttons);
         if self.log.is_some() {
@@ -515,11 +616,22 @@ impl State {
             return;
         }
         let Some(be) = self.backend.as_mut() else { return };
+        Self::release_on(&mut **be, &keys, &buttons);
+    }
+
+    /// 抬起本地后端按下的键（切到辅助进程前用）
+    fn release_local(&mut self, be: &mut dyn Backend) {
+        let keys: Vec<keymap::Key> = self.keys.drain(..).map(|x| x.1).collect();
+        let buttons: Vec<u8> = std::mem::take(&mut self.buttons);
+        Self::release_on(be, &keys, &buttons);
+    }
+
+    fn release_on(be: &mut dyn Backend, keys: &[keymap::Key], buttons: &[u8]) {
         for k in keys.iter().rev() {
             be.key(k, false);
         }
         for b in buttons {
-            be.button(b, false, 1);
+            be.button(*b, false, 1);
         }
     }
 }
@@ -571,6 +683,23 @@ mod tests {
     }
 
     #[test]
+    fn wire_roundtrip() {
+        let cases = [
+            InputEvent::Move { x: 0.25, y: 0.75 },
+            InputEvent::Button { down: true, b: 2, n: Some(2) },
+            InputEvent::Button { down: false, b: 0, n: None },
+            InputEvent::Wheel { dx: 0.0, dy: -120.0 },
+            InputEvent::Key { down: true, code: "KeyA".into(), key: "a".into() },
+            InputEvent::Combo { keys: vec!["ControlLeft".into(), "KeyZ".into()] },
+            InputEvent::ReleaseAll,
+        ];
+        for evt in cases {
+            let wire = evt.to_wire();
+            assert_eq!(InputEvent::parse(&wire), Some(evt.clone()), "wire {wire}");
+        }
+    }
+
+    #[test]
     fn platform_choice() {
         let k = InputEvent::Key { down: true, code: "KeyA".into(), key: String::new() };
         let c = InputEvent::Combo { keys: vec!["KeyA".into()] };
@@ -605,7 +734,14 @@ mod tests {
         let toasts: Arc<Mutex<Vec<String>>> = Arc::default();
         let t2 = toasts.clone();
         let s = InputSession::new(
-            InputConfig { conn_id: "c1".into(), host_platform: "win".into(), fake_log: Some(file.clone()), fake_panic: false },
+            InputConfig {
+                conn_id: "c1".into(),
+                host_platform: "win".into(),
+                fake_log: Some(file.clone()),
+                fake_panic: false,
+                privileged: false,
+                helper_log: None,
+            },
             Arc::new(move |m| t2.lock().unwrap().push(m)),
         );
         let target = Target { display_id: "fake-1".into(), bounds: Bounds { x: 0.0, y: 0.0, width: 1280.0, height: 720.0 } };
@@ -657,7 +793,14 @@ mod tests {
         let toasts: Arc<Mutex<Vec<String>>> = Arc::default();
         let t2 = toasts.clone();
         let s = InputSession::new(
-            InputConfig { conn_id: "c1".into(), host_platform: "mac".into(), fake_log: Some(file.clone()), fake_panic: true },
+            InputConfig {
+                conn_id: "c1".into(),
+                host_platform: "mac".into(),
+                fake_log: Some(file.clone()),
+                fake_panic: true,
+                privileged: false,
+                helper_log: None,
+            },
             Arc::new(move |m| t2.lock().unwrap().push(m)),
         );
         let target = Target { display_id: "fake-1".into(), bounds: Bounds { x: 0.0, y: 0.0, width: 1280.0, height: 720.0 } };

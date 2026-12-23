@@ -83,7 +83,7 @@ fn run(label: &str, w: u32, h: u32, bitrate: u32, fps: u32, secs: f64, mut gen: 
     let out: Arc<Mutex<Out>> = Arc::default();
     let o = out.clone();
     let mut enc = ppdesk_media::create_encoder(
-        EncoderConfig { width: w, height: h, bitrate, fps },
+        EncoderConfig { width: w, height: h, bitrate, fps, codec: ppdesk_media::VideoCodec::H264 },
         Arc::new(move |f: EncodedFrame| {
             let mut g = o.lock().unwrap();
             g.lat_us.push(f.ts.elapsed().as_micros() as u64);
@@ -135,7 +135,7 @@ fn idr_sweep() {
             let out: Arc<Mutex<Out>> = Arc::default();
             let o = out.clone();
             let mut enc = ppdesk_media::create_encoder(
-                EncoderConfig { width: w, height: h, bitrate: br, fps: 30 },
+                EncoderConfig { width: w, height: h, bitrate: br, fps: 30, codec: ppdesk_media::VideoCodec::H264 },
                 Arc::new(move |f: EncodedFrame| o.lock().unwrap().sizes.push((f.data.len(), f.key))),
             )
             .expect("创建编码器");

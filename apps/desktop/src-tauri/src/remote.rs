@@ -7,8 +7,8 @@
 //! 2. 实现 [`ppdesk_core::Ui`]：把会话状态机产生的副作用落到 Tauri 窗口 / 事件 / 对话框 / 被控端管线；
 //! 3. 暴露 `remote_*` 通道给主窗口（本机 ID / 验证码 / 连接别人）与控制端 viewer 窗口。
 //!
-//! 上游的会话状态机、SPAKE2 认证、fmac 与 DTLS 指纹核对、抓屏编码管线都原样复用；控制端画面由
-//! WebView2 自带的 RTCPeerConnection 播放（`remote-viewer.html`），原生控制端不在本期范围。
+//! 上游的会话状态机、SPAKE2 认证、fmac 与 DTLS 指纹核对、抓屏编码管线原样复用；控制端画面一律由
+//! 原生控制端（`ppdesk-viewer` + D3D11 画面层）播放，没有 WebView 回退。
 
 use ppdesk_core::session::{fmt_id, Effect};
 use ppdesk_core::{AppInfo, Core, CoreConfig, Ui};
@@ -16,7 +16,9 @@ use ppdesk_host::{HostConfig, HostEnv, HostSession};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow, WebviewWindowBuilder, WebviewUrl};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
@@ -85,6 +87,101 @@ pub struct RemoteViewerSession {
     pub ice_servers: Vec<Value>,
     pub relay_full: bool,
     pub default_quality: String,
+}
+
+// @contract
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemotePickedFile {
+    pub id: String,
+    pub name: String,
+    pub size: u64,
+}
+
+// @contract
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteDropResult {
+    pub files: Vec<RemotePickedFile>,
+    pub dirs: usize,
+}
+
+/// 控制端「发送文件」：只在 Rust 里按不透明 id 记住用户选过 / 拖入的路径，页面读字节时按 id + 偏移取，
+/// 不能自己传任意路径。为什么不让页面用 `<input type=file>`：发布版整个应用以管理员运行（app.manifest），
+/// WebView2 在提权宿主里 `<input type=file>` 的系统选择框静默不弹（WebView2Feedback #802），所以选择框改由
+/// 这里的 `plugin:dialog` 在应用进程里弹。
+#[derive(Default)]
+pub(crate) struct ViewerFiles {
+    seq: AtomicU64,
+    entries: Mutex<HashMap<String, ViewerFileEntry>>,
+}
+
+struct ViewerFileEntry {
+    label: String,
+    path: PathBuf,
+    size: u64,
+}
+
+/// 单次读文件的上限：前端 `sendFile` 按 1MB 一块读，留 4MB 余量
+const FILE_READ_MAX: u64 = 4 * 1024 * 1024;
+
+impl ViewerFiles {
+    fn register(&self, label: &str, path: PathBuf, size: u64) -> RemotePickedFile {
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "file".into());
+        let id = (self.seq.fetch_add(1, Ordering::Relaxed) + 1).to_string();
+        self.entries
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(
+                id.clone(),
+                ViewerFileEntry {
+                    label: label.to_string(),
+                    path,
+                    size,
+                },
+            );
+        RemotePickedFile { id, name, size }
+    }
+
+    fn read(&self, label: &str, id: &str, offset: u64, len: u64) -> Result<Vec<u8>, String> {
+        let (path, size) = {
+            let guard = self.entries.lock().unwrap_or_else(|p| p.into_inner());
+            let entry = guard.get(id).ok_or_else(|| "文件已失效，请重新选择".to_string())?;
+            if entry.label != label {
+                return Err("文件已失效，请重新选择".into());
+            }
+            (entry.path.clone(), entry.size)
+        };
+        if offset >= size || len == 0 {
+            return Ok(Vec::new());
+        }
+        let want = len.min(size - offset).min(FILE_READ_MAX) as usize;
+        let mut file = std::fs::File::open(&path).map_err(|e| format!("打开文件失败：{e}"))?;
+        file.seek(SeekFrom::Start(offset))
+            .map_err(|e| format!("读取文件失败：{e}"))?;
+        let mut buf = vec![0u8; want];
+        let mut got = 0;
+        while got < buf.len() {
+            match file.read(&mut buf[got..]) {
+                Ok(0) => break,
+                Ok(n) => got += n,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(e) => return Err(format!("读取文件失败：{e}")),
+            }
+        }
+        buf.truncate(got);
+        Ok(buf)
+    }
+
+    fn clear_label(&self, label: &str) {
+        self.entries
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .retain(|_, entry| entry.label != label);
+    }
 }
 
 // ---------------------------------------------------------------- 被控端会话管理
@@ -270,6 +367,11 @@ impl WorkbenchUi {
                 }
                 tauri::webview::PageLoadEvent::Finished => {
                     core.with(|a| a.sm.viewer_page_loaded(&label));
+                    // WebView2 的子窗口可能建得晚：加载完再撤一次 OLE drop target（见 viewer_drop.rs）
+                    if let Ok(h) = window.hwnd() {
+                        let raw = h.0 as isize;
+                        let _ = window.run_on_main_thread(move || crate::viewer_drop::refresh(raw));
+                    }
                 }
             }
         })
@@ -281,6 +383,15 @@ impl WorkbenchUi {
                 return;
             }
         };
+        // 提权运行时 UIPI 会拦掉跨完整性级别的 OLE 拖放：改用 WM_DROPFILES 接资源管理器拖入的文件
+        if let Ok(h) = window.hwnd() {
+            let raw = h.0 as isize;
+            let drop_app = self.app.clone();
+            let drop_label = label_owned.clone();
+            let _ = window.run_on_main_thread(move || {
+                crate::viewer_drop::setup(raw, drop_app, drop_label);
+            });
+        }
         let core2 = self.app.state::<Core>().inner().clone();
         window.on_window_event(move |event| match event {
             tauri::WindowEvent::CloseRequested { api, .. } => {
@@ -291,6 +402,8 @@ impl WorkbenchUi {
             tauri::WindowEvent::Destroyed => {
                 core2.with(|a| a.sm.viewer_window_closed(&label_owned));
                 app.state::<crate::native::NativeManager>().window_closed(&label_owned);
+                app.state::<ViewerFiles>().clear_label(&label_owned);
+                crate::viewer_drop::teardown(&label_owned);
             }
             tauri::WindowEvent::Focused(focused) => {
                 let _ = app.emit_to(label_owned.as_str(), "remote:focus", *focused);
@@ -448,13 +561,10 @@ pub fn init(app: &AppHandle) {
             vault: ppdesk_core::vault::platform(),
         })
     });
-    // 原生控制端：Windows 上默认用 Rust 收流 + H.264 硬解 + D3D11 呈现（根治 WebView2 软解
-    // 1440p 的解码瓶颈）；能力不足（无 D3D11 / 无 H.264 MFT）或设了 PPDESK_VIEWER=webview
-    // 时，native.rs 报失败让会话自动回退 WebView 播放，用户无感。
-    core.with(|a| a.sm.native_viewer = crate::native::enabled());
     app.manage(core.clone());
     app.manage(HostManager::default());
     app.manage(crate::native::NativeManager::default());
+    app.manage(ViewerFiles::default());
     let ui = Arc::new(WorkbenchUi { app: app.clone() });
     core.start(ui);
 }
@@ -754,6 +864,78 @@ pub fn remote_viewer_remember(
     Ok(())
 }
 
+/// 控制端「发送文件」：在应用进程里弹系统文件选择框（提权下也可用），选中的路径登记成不透明 id 交给页面
+#[tauri::command]
+pub async fn remote_viewer_pick_files(
+    w: WebviewWindow,
+    files: tauri::State<'_, ViewerFiles>,
+) -> Result<Vec<RemotePickedFile>, String> {
+    require_viewer(&w)?;
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    w.app_handle()
+        .dialog()
+        .file()
+        .set_title(ppdesk_core::i18n::pick("选择要发送的文件", "Choose files to send"))
+        .set_parent(&w)
+        .pick_files(move |paths| {
+            let _ = tx.send(paths);
+        });
+    let picked = rx
+        .await
+        .map_err(|e| format!("选择文件失败：{e}"))?
+        .unwrap_or_default();
+    let label = w.label().to_string();
+    let mut out = Vec::new();
+    for path in picked {
+        let path = match path.into_path() {
+            Ok(p) => p,
+            Err(_) => continue,
+        };
+        let meta = match std::fs::metadata(&path) {
+            Ok(m) if m.is_file() => m,
+            _ => continue,
+        };
+        out.push(files.register(&label, path, meta.len()));
+    }
+    Ok(out)
+}
+
+/// 拖进控制端窗口的文件（Tauri 窗口事件给的路径）：登记成不透明 id 交给页面；文件夹单独计数好提示
+#[tauri::command]
+pub fn remote_viewer_drop_files(
+    w: WebviewWindow,
+    files: tauri::State<'_, ViewerFiles>,
+    paths: Vec<String>,
+) -> Result<RemoteDropResult, String> {
+    require_viewer(&w)?;
+    let label = w.label().to_string();
+    let mut out = Vec::new();
+    let mut dirs = 0;
+    for raw in paths.into_iter().take(200) {
+        let path = PathBuf::from(raw);
+        match std::fs::metadata(&path) {
+            Ok(meta) if meta.is_file() => out.push(files.register(&label, path, meta.len())),
+            Ok(meta) if meta.is_dir() => dirs += 1,
+            _ => {}
+        }
+    }
+    Ok(RemoteDropResult { files: out, dirs })
+}
+
+/// 按不透明 id + 偏移读控制端要发送的文件（二进制 IPC，`sendFile` 按 1MB 一块取）
+#[tauri::command]
+pub fn remote_viewer_read_file(
+    w: WebviewWindow,
+    files: tauri::State<'_, ViewerFiles>,
+    id: String,
+    offset: u64,
+    len: u64,
+) -> Result<tauri::ipc::Response, String> {
+    require_viewer(&w)?;
+    let label = w.label().to_string();
+    Ok(tauri::ipc::Response::new(files.read(&label, &id, offset, len)?))
+}
+
 #[tauri::command]
 pub fn remote_clip_read(w: WebviewWindow) -> Result<String, String> {
     require_viewer(&w)?;
@@ -784,5 +966,32 @@ pub fn remote_log_page(level: String, msg: String) -> Result<(), String> {
 pub fn shutdown(app: &AppHandle) {
     if let Some(core) = app.try_state::<Core>() {
         core.shutdown();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn viewer_files_reads_chunks_and_is_label_scoped() {
+        let dir = std::env::temp_dir().join(format!("wb-remote-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("chunk.bin");
+        std::fs::write(&path, [1u8, 2, 3, 4, 5]).unwrap();
+
+        let files = ViewerFiles::default();
+        let f = files.register("viewer-a", path.clone(), 5);
+        assert_eq!(f.name, "chunk.bin");
+        assert_eq!(f.size, 5);
+        assert_eq!(files.read("viewer-a", &f.id, 1, 3).unwrap(), vec![2, 3, 4]);
+        assert_eq!(files.read("viewer-a", &f.id, 4, 10).unwrap(), vec![5]);
+        assert!(files.read("viewer-a", &f.id, 5, 10).unwrap().is_empty());
+        assert!(files.read("viewer-b", &f.id, 0, 5).is_err());
+
+        files.clear_label("viewer-a");
+        assert!(files.read("viewer-a", &f.id, 0, 5).is_err());
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_dir(&dir);
     }
 }

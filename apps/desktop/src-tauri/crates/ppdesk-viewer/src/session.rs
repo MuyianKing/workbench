@@ -1,5 +1,5 @@
 //! 原生控制端会话（SPEC-RS §18.3–18.5）：webrtc-rs 作为 answerer。
-//! - answer 只含一个编码：按 offer 里的顺序选第一个本机能解的（Electron 被控端 → VP8，Rust 被控端 → H.264），
+//! - answer 只含一个编码：按 offer 里的顺序选第一个本机能解的（Workbench 被控端 → H.265 优先、无 HEVC 编码器时 H.264），
 //!   用 offer 的 PT 和 fmtp 注册，保证双方对得上；反馈声明 nack / nack pli / ccm fir / transport-cc；
 //! - 不用 webrtc-rs 的 NACK 生成器和抖动缓冲：RTP 直接交给 [`crate::pipeline`]，由组帧器决定 NACK / PLI，本模块只负责写 RTCP；
 //! - SDP 与 DTLS 指纹不经过页面；offer 的指纹先由 SessionManager 用 fmac 校验，这里再确认 webrtc-rs 用到的指纹都在其中；
@@ -57,7 +57,7 @@ pub trait ViewerEnv: Send + Sync + 'static {
     fn send_signal(&self, data: Value);
     /// 发给页面的事件（`native:*`）
     fn emit(&self, event: &str, payload: Value);
-    /// 原生管线出现不可恢复的错误（只调用一次）：外层结束会话、下次连接改用 WebView 播放
+    /// 原生管线出现不可恢复的错误（只调用一次）：外层结束本次会话
     fn fatal(&self, detail: &str);
 }
 
@@ -115,6 +115,9 @@ pub fn choose_codec(sdp: &str) -> Option<(Codec, u8, String, String)> {
         let f = fmtp.get(&pt).cloned().unwrap_or_default();
         let codec = if lname.starts_with("vp8/") {
             Codec::Vp8
+        } else if lname.starts_with("h265/") || lname.starts_with("hevc/") {
+            // RFC 7798：单 NAL / Aggregation Packet / Fragmentation Unit；只有 HEVC 解码 MFT 可用时才选
+            Codec::H265
         } else if lname.starts_with("h264/") {
             // 只支持 packetization-mode=1（单 NAL、STAP-A、FU-A）
             let pm1 = f.split(';').any(|kv| kv.trim() == "packetization-mode=1");
@@ -225,7 +228,7 @@ pub struct ViewerSession {
 }
 
 impl ViewerSession {
-    /// 建连接并发出 answer。返回 Err 时还没有发 answer，外层可以把 offer 交给页面走 WebView 播放（SPEC-RS §18.13）
+    /// 建连接并发出 answer。返回 Err 时还没有发 answer，外层直接结束本次连接（没有 WebView 回退，SPEC-RS §18.13）
     pub async fn start(cfg: ViewerConfig, env: Arc<dyn ViewerEnv>, presenter: Box<dyn Presenter>) -> Result<ViewerSession, String> {
         let (codec, pt, name, fmtp) = choose_codec(&cfg.offer_sdp).ok_or("offer 里没有本机能解码的视频编码")?;
         // 探测解码器能否建立（测试开关 decoder 在这里生效）
@@ -1105,7 +1108,7 @@ a=fmtp:102 level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01
         if crate::vpx::available() {
             let (codec, pt, name, _) = c.unwrap();
             assert_eq!((codec, pt, name.as_str()), (Codec::Vp8, 96, "VP8/90000"));
-        } else if cfg!(target_os = "macos") {
+        } else if crate::decode::supported(Codec::H264) {
             let (codec, pt, _, f) = c.unwrap();
             assert_eq!((codec, pt), (Codec::H264, 102));
             assert!(f.contains("packetization-mode=1"));
@@ -1113,10 +1116,22 @@ a=fmtp:102 level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01
             assert!(c.is_none());
         }
         let r = choose_codec(RUST_OFFER);
-        if cfg!(target_os = "macos") {
+        if crate::decode::supported(Codec::H264) {
             let (codec, pt, _, f) = r.unwrap();
             assert_eq!((codec, pt), (Codec::H264, 102));
             assert!(f.contains("42e01f"));
+        } else {
+            assert!(r.is_none());
+        }
+        // H.265 offer：本机有 HEVC 解码 MFT 时选 H.265，没有（未装 HEVC 视频扩展）时不选
+        let hevc = "m=video 9 UDP/TLS/RTP/SAVPF 102\r\na=rtpmap:102 H265/90000\r\na=fmtp:102 profile-id=1\r\n";
+        let h = choose_codec(hevc);
+        if crate::decode::supported(Codec::H265) {
+            let (codec, pt, _, f) = h.unwrap();
+            assert_eq!((codec, pt), (Codec::H265, 102));
+            assert!(f.contains("profile-id=1"));
+        } else {
+            assert!(h.is_none());
         }
     }
 

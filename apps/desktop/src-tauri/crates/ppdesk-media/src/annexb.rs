@@ -50,9 +50,14 @@ pub fn split_annexb(data: &[u8]) -> Vec<&[u8]> {
     out
 }
 
-/// NAL 类型（低 5 位）：5 = IDR，7 = SPS，8 = PPS
+/// H.264 NAL 类型（低 5 位）：5 = IDR，7 = SPS，8 = PPS
 pub fn nal_types(data: &[u8]) -> Vec<u8> {
     split_annexb(data).iter().map(|n| n[0] & 0x1f).collect()
+}
+
+/// H.265 NAL 类型（首字节的第 1–6 位）：19/20 = IDR，21 = CRA，32 = VPS，33 = SPS，34 = PPS
+pub fn hevc_nal_types(data: &[u8]) -> Vec<u8> {
+    split_annexb(data).iter().filter_map(|n| n.first().map(|b| (b >> 1) & 0x3f)).collect()
 }
 
 #[cfg(test)]

@@ -29,7 +29,7 @@ pub fn fake_fail() -> Option<&'static str> {
 }
 
 /// 本机能否用原生控制端（能力检测，SPEC-RS §18.13）：mac 有 Metal 设备；Windows 能建 D3D11 设备（硬件或 WARP）且
-/// 至少能解一种编码（H.264 MFT 或 libvpx）；其它平台不支持
+/// 至少能解一种编码（H.264 / H.265 解码 MFT 或 libvpx）；其它平台不支持
 pub fn native_capable() -> Result<(), String> {
     if fake_fail() == Some("init") {
         return Err("测试开关 PPDESK_FAKE_NATIVE_FAIL=init".into());
