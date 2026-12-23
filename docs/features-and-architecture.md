@@ -137,7 +137,7 @@ pnpm run dist         # 产出 NSIS 安装包
 - 安装包里的大头与实测口径见 [ai.md](modules/ai.md) 的 Pi 瘦身一节：Pi 那棵树原来占 44%（压缩后 9.7MB）、壁纸占 17%
   （3.8MB），两处按上面的口径收完约省 8.5MB。
 - release 档位是 thin LTO + 16 个 codegen 单元，链接器换成工具链自带的 `rust-lld`（配置在
-  [`apps/desktop/.cargo/config.toml`](../apps/desktop/.cargo/config.toml)）。**打包前先停掉 `pnpm run dev`**：两者会抢
+  [`.cargo/config.toml`](../.cargo/config.toml)，放仓库根让 verify:rust / dev / 打包共用一套构建缓存）。**打包前先停掉 `pnpm run dev`**：两者会抢
   `target/` 的构建锁并互相拖慢。取舍、实测数据与更多坑见 [`dev-notes/build-performance.md`](dev-notes/build-performance.md)。
 - **应用内更新的产物不在 `tauri build` 里生成**：`bundle.createUpdaterArtifacts` 保持默认 false，由
   `release.yml` 在 SignPath 替换安装包**之后**手动 `tauri signer sign --app-version` 并生成 `latest.json`

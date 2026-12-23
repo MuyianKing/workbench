@@ -27,7 +27,7 @@
   `codegen-units` 由 1 改为 16。fat LTO 会把所有 crate 的 IR 汇进单个 codegen 单元，
   由单个 LLVM 线程做完优化与代码生成，而这一步**改任何一行 Rust 都要整份重付**；
   thin LTO 允许 16 个单元并行，代价是体积涨约一成。
-- `apps/desktop/.cargo/config.toml`，链接器换成工具链自带的 `rust-lld`。
+- `.cargo/config.toml`（仓库根），链接器换成工具链自带的 `rust-lld`。
 
 `strip = true` / `panic = "abort"` / `opt-level = "s"` 保持不动 —— 体积的大头在它们身上，
 拿它们换编译速度不划算。
@@ -216,14 +216,14 @@ worker 池也扫过两轮（定时器账修完之后重量）。默认 `maxWorke
 只有最终 crate 会被重编，这一段的耗时才是每次都要付的那一份。
 
 ```bash
+cd apps/desktop/src-tauri
 touch src/main.rs            # 只动 mtime，不改内容
-cd apps/desktop/src-tauri    # cwd 必须落在这层，理由见下节「坑」
 time cargo build --release
 ```
 
-**cwd 必须落在 `apps/desktop` 或 `apps/desktop/src-tauri`**：`--manifest-path` 只决定编哪个包，
-不影响 cargo 去哪找 `.cargo/config.toml`（它只从 cwd 往上找）。从仓库根跑会读不到 `rust-lld`，
-量到的是 `link.exe` 那个变体，来回切还会让 `target/` 里长出两套互不相认的缓存。
+这层 `cd` 只是让 `src/main.rs` 这个相对路径成立：`.cargo/config.toml` 在仓库根，
+cargo 从 cwd 往上找，仓库里任何目录（仓库根 / `apps/desktop` / `apps/desktop/src-tauri`）读到的
+都是同一份 `rust-lld` 配置、同一套缓存，`pnpm run verify:rust`（仓库根）与 dev / 打包不再互相作废。
 
 cargo 按 mtime 判定新鲜度，所以 `touch` 既触发了重编，又没往仓库里塞任何语义变化。
 对比前后必须用同一条命令、同一个 `touch` 目标，否则量到的不是同一件事。
@@ -298,21 +298,20 @@ cargo tree -e normal -i html5ever@<lock里的版本> --target x86_64-pc-windows-
 评估不确定某个 API 改没改时，别只读 changelog：在临时目录建个最小 cargo 工程、用项目里同款写法写编译探针，
 `cargo check` 报错信息会精确指出要改哪几行。
 
-### `.cargo/config.toml` 的位置：`apps/desktop/.cargo/`，别放 `apps/desktop/src-tauri/` 里
+### `.cargo/config.toml` 的位置：仓库根，别放 `apps/desktop/` 或 `src-tauri/` 下
 
 cargo 只从**当前工作目录及其父目录**找 `.cargo/config.toml`，与 `--manifest-path` 无关。
-monorepo 化后配置放在 `apps/desktop/.cargo/`：`tauri build` 与手敲 `cargo` 的 cwd 都在
-`apps/desktop/src-tauri`，向上找正好命中它。别把配置下沉进 `apps/desktop/src-tauri/.cargo/` ——
-那样它也能被读到（cwd 就在那儿），但 app 根这一层才是这条链路上「所有 cargo 入口」
-都覆盖的位置；将来若从别的目录起 cargo，埋深了就会出现「dev 生效、打包不生效」这种更难查的样子。
+各入口的 cwd 不同：`pnpm run verify:rust` 与 CI 在仓库根，`tauri dev` / `tauri build` 与手敲
+cargo 在 `apps/desktop` 或 `apps/desktop/src-tauri`。配置放在**仓库根** `.cargo/config.toml`，
+这些入口向上找命中的是同一份。
 
-**从仓库根起 cargo 读不到这份配置**（2026-10-10 实测）：cwd 是仓库根时，向上的父目录里没有
-任何 `.cargo/`，linker 与 rustflags 全部回落到默认（`link.exe`）—— 于是同一份代码在 `target/` 里
-是**两套互不相认的缓存**，两边来回切等于每次全量重编；`AGENTS.md` 第 6 节那条
-`cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml` 正是这种写法。两个改法：命令一律在
-`apps/desktop/src-tauri` 下跑（dev / build / 手敲都这样），或把配置提到仓库根 —— 父目录同样覆盖
-`apps/desktop` 与 `src-tauri`，还顺带覆盖「在仓库根起 cargo」这一种，代价是所有机器上 `target/`
-缓存一次性失效。
+**放在 `apps/desktop/.cargo/` 的代价**（2026-10-10 前的位置，2026-12-23 挪回仓库根）：根 cwd 的
+cargo 读不到它，linker 回落到默认 `link.exe`；cargo 指纹里含 config 哈希，两套配置各自全量重编
+并互相覆盖 —— 在 dev / 打包与 `pnpm run verify:rust` 之间切一次，依赖树就重编几分钟。2026-12-23
+实测：同一配置热跑整条 `verify:rust` 22s（其中 654 条 Rust 用例 19s，改过源码 44s）；根 cwd
+读不到配置的那一轮 `cargo test` 单独编了 4m04s（整条更久）。挪到仓库根后第一次要全量重编一次
+（约 4～5 分钟，所有机器各付一次，CI 的 rust-cache 也会失效一次），之后各入口共用一套缓存。
+别再往子目录挪。
 
 验证配置有没有被读到不必真跑一遍构建，用 `cargo metadata` 看 `target_directory` 就够
 （临时往配置里加一行 `[build] target-dir = "target-cfgtest"`，看完删掉）：

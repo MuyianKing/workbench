@@ -1,0 +1,12 @@
+# 链接器换成工具链自带的 rust-lld（lld-link），debug 档位的链接时间明显短于 MSVC link.exe。
+#
+# 这里写裸名字是故意的：rust-lld 并不在 PATH 上，rustc 找不到 PATH 上的同名程序时
+# 会回退到 sysroot 的 lib/rustlib/<target>/bin/，所以在任何装了 rustup 的机器上都成立，
+# 不需要写死绝对路径。
+#
+# 必须放在仓库根（monorepo 根）：cargo 只从「当前工作目录及其父目录」找 .cargo/config.toml，
+# 而各入口的 cwd 不同 —— `pnpm run verify:rust` 与 CI 在仓库根，`tauri dev` / `tauri build` 与
+# 手敲 cargo 在 apps/desktop 或 src-tauri。放子目录会让根 cwd 的入口读不到它、回落到 link.exe，
+# 同一份代码两套指纹互相作废，来回切一次全量重编几分钟（见 docs/dev-notes/build-performance.md）。
+[target.x86_64-pc-windows-msvc]
+linker = "rust-lld.exe"
