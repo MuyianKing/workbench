@@ -29,6 +29,15 @@ export interface ZentaoChannel {
   /** 后台线程到点该查了（取数、比新增与通知都在渲染层接手） */
   onZentaoCheck: (handler: () => void) => Promise<() => void>
 
-  /** 用系统浏览器打开禅道（地址由 Rust 读内嵌配置；通知点击也走它） */
+  /** 用系统浏览器打开禅道（地址由 Rust 读设置；通知点击也走它） */
   zentaoOpenSite: () => Promise<Result<null>>
+
+  /** 测试连接：用表单值走一次登录（密码留空 = 沿用已存的那把），不落配置 */
+  zentaoVerify: (baseUrl: string, account: string, password: string) => Promise<Result<null>>
+
+  /** 保存运行期配置：密码留空沿用已存；返回规范化后的部署地址 */
+  zentaoConfigSave: (baseUrl: string, account: string, password: string) => Promise<Result<string>>
+
+  /** 禅道密码有没有配过（只回布尔，不回显） */
+  zentaoKeyState: () => Promise<Result<boolean>>
 }

@@ -213,9 +213,9 @@ pub(crate) fn bootstrap_script() -> String {
         "settings": data.get("settings").cloned().unwrap_or(Value::Null),
         "themeConfig": commands::theme_store().get(),
         "markdownWindowTheme": crate::md_window::saved_theme(),
-        // 内嵌禅道凭据配齐了没有：顶栏那颗入口图标按它决定显不显示。放进快照是因为
-        // 配置是构建期常量，异步探测会让图标晚一帧冒出来、把旁边几颗按钮挤动一下。
-        "zentaoConfigured": crate::oauth::zentao_config().is_ok(),
+        // 禅道运行期配置是否配齐：顶栏那颗入口图标按它决定显不显示。放进快照是因为
+        // 要在第一帧之前决定布局（异步探测会让图标晚一帧冒出来、把旁边几颗按钮挤动一下）。
+        "zentaoConfigured": crate::zentao::configured(),
     });
     format!("window.__WB_BOOTSTRAP__ = {payload};")
 }
@@ -859,6 +859,9 @@ fn main() {
             env::env_set_service_executable,
             env::env_spawn_detached,
             commands::spawn_session,
+            commands::zentao_verify,
+            commands::zentao_config_save,
+            commands::zentao_key_state,
             commands::session_write,
             commands::frontend_error,
             commands::stop_session,

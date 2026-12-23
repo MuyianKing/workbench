@@ -133,39 +133,10 @@ struct EmbeddedConfig {
     #[serde(default)]
     gitee: ProviderConfig,
     #[serde(default)]
-    zentao: Value,
-    #[serde(default)]
     asr: Value,
 }
 
-#[derive(Deserialize, Default)]
-#[serde(rename_all = "camelCase", default)]
-pub(crate) struct ZentaoConfig {
-    pub base_url: String,
-    pub account: String,
-    pub password: String,
-}
-
-impl ZentaoConfig {
-    fn parse(value: Value) -> Result<Self, String> {
-        let config: Self = serde_json::from_value(value).map_err(|_| {
-            "未配置有效的禅道凭据，请填写 oauth.local.json 的 zentao 并重新构建".to_string()
-        })?;
-        if config.base_url.trim().is_empty()
-            || config.account.trim().is_empty()
-            || config.password.is_empty()
-        {
-            return Err("未配置完整的禅道凭据，请填写 oauth.local.json 的 zentao 并重新构建".into());
-        }
-        Ok(config)
-    }
-}
-
-pub(crate) fn zentao_config() -> Result<ZentaoConfig, String> {
-    ZentaoConfig::parse(embedded().zentao.clone())
-}
-
-/// 腾讯云 ASR 的凭据（asr.rs 用）。与禅道同一套：编译期从 oauth.local.json 内嵌，
+/// 腾讯云 ASR 的凭据（asr.rs 用）：编译期从 oauth.local.json 内嵌，
 /// 只驻 Rust 内存，不回渲染层、不写数据文件。engine 缺省用 16k_zh；
 /// hotwords 是可选热词数组（"node" 或 "node|11"），asr.rs 负责规整成 hotword_list。
 #[derive(Deserialize, Default)]
@@ -1242,36 +1213,6 @@ mod tests {
         assert_eq!(invalid_credentials(), expected);
         clear_invalid("gitee");
         assert!(invalid_credentials().is_empty());
-    }
-
-    #[test]
-    fn zentao_config_requires_all_fields_and_preserves_password() {
-        for value in [
-            Value::Null,
-            json!({}),
-            json!({ "baseUrl": "https://zentao.example", "account": "user" }),
-            json!({ "baseUrl": " ", "account": "user", "password": "secret" }),
-            json!({ "baseUrl": "https://zentao.example", "account": "user", "password": 123 }),
-        ] {
-            assert!(ZentaoConfig::parse(value).is_err());
-        }
-        let config = ZentaoConfig::parse(json!({
-            "baseUrl": "https://zentao.example", "account": " user ", "password": " secret "
-        }))
-        .expect("有效配置");
-        assert_eq!(config.password, " secret ");
-        assert_eq!(config.account, " user ");
-    }
-
-    #[test]
-    fn malformed_zentao_config_does_not_discard_oauth_credentials() {
-        let config: EmbeddedConfig = serde_json::from_value(json!({
-            "github": { "clientId": "mock-id", "clientSecret": "mock-secret" },
-            "zentao": { "password": 123 }
-        }))
-        .expect("分开解析配置");
-        assert_eq!(config.github.client_id, "mock-id");
-        assert!(ZentaoConfig::parse(config.zentao).is_err());
     }
 
     /// 回归用例：回调请求必须真被读到。

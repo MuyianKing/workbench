@@ -655,8 +655,8 @@ export interface BootstrapSnapshot {
    */
   markdownWindowTheme: EffectiveTheme | null
   /**
-   * 内嵌禅道凭据（`oauth.local.json` 的 `zentao` 节）是否配齐。
-   * 构建期常量：没配齐时顶栏不出现那颗禅道入口图标。
+   * 禅道运行期配置（设置里的地址 + 账号 + 凭据管理器里的密码）是否配齐。
+   * 没配齐时顶栏不出现那颗禅道入口图标。
    */
   zentaoConfigured: boolean
 }

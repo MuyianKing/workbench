@@ -65,7 +65,8 @@
   适配层的 `windowsPath()` 是唯一收口（Rust 侧的文件操作两种分隔符都认；别在各调用方各写一遍 `replace`）。
 - 首屏快照：Tauri 没有同步 IPC，建窗口时用 `initialization_script` 注入 `window.__WB_BOOTSTRAP__`（`main.rs` 的
   `bootstrap_script`），渲染层同步读它，第一帧就是用户设置的样子。快照只放**首帧就要用、且运行期不变**的值
-  （设置 / 主题 / 独立窗口明暗 / 构建期能力位，如禅道的 `zentaoConfigured`）：异步探测会晚一帧，把首屏布局挤动一下。
+  （设置 / 主题 / 独立窗口明暗 / 启动时算好的能力位，如禅道的 `zentaoConfigured`）：异步探测会晚一帧，把首屏布局挤动一下。
+  禅道的配置虽然运行期可改，首帧值仍在启动时算好随快照下发（保存后由 store 重算），不改变这条口径。
 
 ### 状态
 
@@ -94,8 +95,9 @@
   `error.log`（错误日志）—— 全在数据目录下（安装版
   `%APPDATA%/Workbench/data/`，开发版 `%APPDATA%/Workbench-dev/data/`；根目录 `%APPDATA%/Workbench` 是 Electron 版留下的
   Chromium 配置目录；老版本也把数据文件写在那儿，启动时由 `migrate_legacy_files` 搬进 `data/`）。
-  **禅道没有数据文件**：后台检查的编号基线只在本机内存（重启后第一轮重新建立，见 [zentao.md](zentao.md)），周期住
-  `workbench-data.json` 的 `zentaoPollMinutes`。**技能没有数据文件**：技能库是用户挑的目录（`skillDir`，与笔记文件夹互不
+  **禅道没有独立数据文件**：后台检查的编号基线只在本机内存（重启后第一轮重新建立，见 [zentao.md](zentao.md)），
+  部署地址 / 账号 / 检查间隔住 `workbench-data.json` 的 `zentaoBaseUrl` / `zentaoAccount` / `zentaoPollMinutes`，
+  密码在 Windows 凭据管理器（`Workbench/zentao/token`）。**技能没有数据文件**：技能库是用户挑的目录（`skillDir`，与笔记文件夹互不
   相干），磁盘文件就是数据；它在哪个仓库由 `skills.rs` 的 `state` 往上找。**独立视频窗口没有数据文件**：播放会话与置顶只在
   Rust 内存（窗口关掉即清），位置 / 尺寸建窗时按主窗口现算、不记账（见 [video.md](video.md)）。
 - **开发版（`pnpm dev`）不注册单实例**，可与装着的那份同时开（正式版之间仍按 identifier 互斥）。两边数据目录按环境分开
@@ -200,7 +202,7 @@
                          默认那条是「HTTPS + 443 + 主机名」的固定形状（那几家的地址钉死在代码里）；
                          另有一条**按 URL 走**的（`request_url`，http / https 与端口都认）——
                          AI 拉模型列表用它，因为地址是用户自己填的（本机服务也在内）；
-                         禅道使用内嵌配置中的地址及显式禁重定向的入口，避免认证信息随跳转离开原部署
+                         禅道使用设置里的部署地址及显式禁重定向的入口，避免认证信息随跳转离开原部署
   src/credentials.rs     Windows 凭据管理器读写（access_token 与**保险库密钥**落在这里，不落 JSON）
   src/encoding.rs        base64 / SHA-256 / UTF-16 宽字符串（前两者用 base64 / sha2）
 

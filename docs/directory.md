@@ -58,17 +58,17 @@ apps/desktop/            桌面应用（自包含：渲染层 + Rust + 随包资
   src/update.rs          应用内更新：检查 / 下载安装 / 进度事件（tauri-plugin-updater）—— 注解见 modules/update.md
   src/mail.rs            邮箱（IMAP/SMTP 传输）—— 注解见 modules/mail.md
   src/mail_watch.rs      邮件后台监视（按设置周期的新邮件检查 + 系统通知）—— 注解见 modules/mail.md
-  src/zentao.rs          禅道：后台检查用的 API 认证与会话、只读单页请求、可见产品清单，
-                         以及用系统浏览器打开站点
+  src/zentao.rs          禅道：运行期配置（设置 + 凭据管理器）、后台检查用的 API 认证与会话、
+                         只读单页请求、可见产品清单，以及用系统浏览器打开站点
                          —— 注解见 modules/zentao.md
   src/notify.rs          Windows toast 的手写 WinRT FFI —— 注解见 modules/mail.md
-  src/credentials.rs     Windows 凭据管理器读写 —— 注解见 modules/ipc-and-state.md
+  src/credentials.rs     Windows 凭据管理器读写（access_token、邮箱授权码、禅道密码与保险库密钥落在这里，不落 JSON）—— 注解见 modules/ipc-and-state.md
   src/vault.rs           密码保险库宿主侧 —— 注解见 modules/vault.md
   src/encoding.rs        base64 / SHA-256 / UTF-16 —— 注解见 modules/ipc-and-state.md
   src/etf.rs             ETF 资金流：三个行情主机的白名单与拉取、缓存落盘 —— 注解见 modules/etf.md
   src/icon.rs            程序图标抽取 —— 注解见 modules/quick-launch.md
   src/imaging.rs         图片解码校验与缩略（背景图核文件头、壁纸缩略图）—— 注解见 modules/ipc-and-state.md
-  oauth.example.json     OAuth 应用凭据与禅道账号密码模板（真实凭据放 oauth.local.json，不入库）
+  oauth.example.json     OAuth 应用凭据与语音识别密钥模板（真实凭据放 oauth.local.json，不入库）
   tauri.conf.json        窗口、打包、资源映射
   app.manifest           应用清单：requireAdministrator（程序排行要管理员采 ETW）—— 注解见 modules/float-ball.md
   nsis-hooks.nsh         卸载钩子：删开机自启的登录任务与旧 Run 项 —— 注解见 modules/float-ball.md

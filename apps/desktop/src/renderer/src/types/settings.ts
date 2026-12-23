@@ -319,6 +319,16 @@ export interface AppSettings {
    */
   mailPollMinutes: number
   /**
+   * 禅道部署地址（运行期配置，设置 → 禅道里填）：保存 / 测试连接时由 Rust 校验并规范化，
+   * 落盘只留 trim 后的原值。只落本机数据文件，不参与外观同步。
+   */
+  zentaoBaseUrl: string
+  /**
+   * 禅道账号（运行期配置）：后台检查登录 API 用；密码不在这里，存 Windows 凭据管理器。
+   * 只落本机数据文件，不参与外观同步。
+   */
+  zentaoAccount: string
+  /**
    * 禅道后台检查间隔（分钟）：0 = 关闭，其余为 1..1440。
    * 只落本机数据文件，不参与外观同步；默认值与收敛由 @workbench/zentao 定义。
    */
@@ -539,6 +549,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   mailBulkSenders: [],
   mailContacts: [],
   mailPollMinutes: 30,
+  zentaoBaseUrl: '',
+  zentaoAccount: '',
   zentaoPollMinutes: ZENTAO_POLL_MINUTES_DEFAULT,
   zentaoUnreadBugs: [],
   tokenSyncRepo: '',

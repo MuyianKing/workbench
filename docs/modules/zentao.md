@@ -7,9 +7,13 @@
 
 ## 约束
 
-- 凭据由 `oauth.local.json` 的 `zentao` 节构建期注入（部署根 + 账号 + 密码）；**没配齐时顶栏那颗入口图标整颗不渲染**
-  （`configured` 是构建期常量，随首屏快照的 `zentaoConfigured` 同步下发，不做运行期探测 —— 异步探测会让图标晚一帧冒出来、
-  挤动旁边几颗按钮）。手动调 `zentao_open_site` 仍会失败，界面弹一句提示（`ElMessage`）。账号密码仅由 Rust 读取，不进渲染层，**也不带进浏览器**（只用于后台检查的 API 会话）。
+- **配置在运行期填**（设置 → 禅道）：部署地址与账号落本机设置的 `zentaoBaseUrl` / `zentaoAccount`，
+  密码只进 Windows 凭据管理器（`Workbench/zentao/token`，DPAPI 按用户加密），不落 JSON、不回渲染层。
+  **地址 + 账号 + 密码都齐了才算配好**；没配齐时顶栏那颗入口图标整颗不渲染（`configured` 在首屏快照里算好同步下发，
+  保存后由 store 重算 —— 异步探测会让图标晚一帧冒出来、挤动旁边几颗按钮）。手动调 `zentao_open_site` 仍会失败，
+  界面弹一句提示（`ElMessage`）。账号密码仅由 Rust 读取，**也不带进浏览器**（只用于后台检查的 API 会话）。
+- **配置不改构建期文件**：不再读 `oauth.local.json` 的 `zentao` 节，也不需重新构建；「测试连接」用表单值走一次登录 API
+  （不落配置），「保存」校验并规范化地址后写设置与凭据管理器，同时清掉现有 API 会话、让 store 立刻重跑一轮建立新基线。
 - **不在应用里内嵌禅道页面**：服务端对每个响应都发 `X-Frame-Options: SAMEORIGIN`，跨源 iframe 会被直接拒绝渲染；独立窗口
   那套（远程 webview + 免登录脚本）已按需求拿掉，不要再加回来。站点交给系统浏览器，是顶层文档、也是用户自己的登录态。
 - **不做自动登录**：外部浏览器没有可注入脚本的地方。浏览器里第一次打开要手登一次，勾「保持登录」后由禅道自己种 30 天
@@ -17,11 +21,11 @@
 - **应用自己发出的请求只读**（唯一一发 POST 是登录换 token），不提供任何写通道；写操作只发生在浏览器里那套禅道自己的界面上。
   别为了「顺便能改状态」再往 Rust 里加写接口。
 - 应用发出的请求固定在配置的部署根与固定端点，不跟 HTTP 重定向；**不提供任意 URL / 方法 / 请求头通道**。
-- API 会话的 token 仅在 Rust 内存中保管，不回渲染层、不写数据文件、日志或凭据管理器；重启清除。个人密码会内嵌到二进制，
-  **不分发带密码的构建**；部署是明文 HTTP，凭据与页面内容都过公网。
-- **后台检查默认 30 分钟**（设置「通用」里的检查间隔可改，0 = 关闭，范围 1..1440）：间隔由 Rust 计时线程计时并到点发
+- API 会话的 token 仅在 Rust 内存中保管，不回渲染层、不写数据文件、日志或凭据管理器；重启清除。个人密码只进 Windows
+  凭据管理器（与邮箱授权码同一档），不进数据文件、不进构建产物。部署是明文 HTTP，凭据与页面内容都过公网。
+- **后台检查默认 30 分钟**（设置 → 禅道里的检查间隔可改，0 = 关闭，范围 1..1440）：间隔由 Rust 计时线程计时并到点发
   `zentao:check`，取数、比新增与弹通知全在渲染层。**计时必须在 Rust**：窗口收进托盘后 WebView 定时器会被节流。只有配置完整、
-  周期非 0 才发检查事件，线程自己不做网络、不持锁 emit。
+  周期非 0 才发检查事件（配置没齐时不推进计时，配好后下一眼立刻补一轮），线程自己不做网络、不持锁 emit。
 - **只有后台检查发现新增才弹通知**：第一轮成功只建立基线；失败不推进基线；按**编号全集**比对（旧 Bug 重新指派给我也算新增；
   类比「指派给我的」这个口径固定）。点通知用浏览器打开站点，不唤主窗口。
 - **未读角标 = 后台发现、还没点开禅道的新 Bug 数**：编号记在设置的 `zentaoUnreadBugs`（本机数据文件、不参与外观同步，
@@ -37,14 +41,27 @@
 `AppHeader.vue` 那一排里的禅道图标（收起 / 展开菜单那颗的右边；`v-if="zentao.configured"`，配置没配齐时整颗不存在）是它唯一的入口：
 `stores/zentao.ts` 的 `open()` → 适配层
 `workbench/zentao.ts` 的 `openSite()` → 命令 `zentao_open_site` → `zentao.rs` 的 `open_site()` → `system::open_external`。
-地址取内嵌配置的部署根下的固定页面 `my.html`（`normalize_base_url` 把配置收敛到根，也接受 `my.html` /
+地址取设置 `zentaoBaseUrl` 收敛到根后拼的固定页面 `my.html`（`normalize_base_url` 把配置收敛到根，也接受 `my.html` /
 `my-work*.html` 页面地址并收敛到根），**不带任何凭据**。每次点击都交给系统默认
 浏览器（浏览器自己决定新开还是复用标签页），应用不跟踪那扇浏览器窗口。系统通知的点击回调在 Rust 侧走同一个 `open_site()`，
 所以通知与顶栏图标的行为一致。
 
+### 配置与设置页
+
+「设置 → 禅道」是运行期配置的唯一入口（`components/settings/ZentaoPane.vue`，`SettingsDialog.vue` 的一屏）：
+部署地址、账号、密码三个输入框 + 「测试连接」「保存」两颗按钮，下方是后台检查间隔与最近一次错误。密码框只写不读：
+打开面板只显示「已配置 / 未配置」（`zentao_key_state`），已配置后留空表示沿用已存的那把。
+
+- `zentao_verify(base_url, account, password)`：用表单值走一次登录（密码留空用已存凭据），不落配置、不动当前会话。
+- `zentao_config_save(base_url, account, password)`：校验地址与账号、写密码（留空沿用已存）、清掉现有 API 会话，
+  返回规范化后的部署根；设置页据此写回 `zentaoBaseUrl` / `zentaoAccount`，再调 store 的 `reloadConfig()`
+  重算入口显示并立刻跑一轮（静默重立基线）。
+- 地址与账号的落盘收敛在 `@workbench/zentao` 的 `sanitizeZentaoBaseUrl` / `sanitizeZentaoAccount`（trim + 长度上限），
+  http(s) 校验在 Rust 的 `normalize_base_url`；密码只写凭据管理器。
+
 ### 会话与传输
 
-`zentao_login` 无凭据入参，由 Rust 读取内嵌配置；token 留在 Tauri managed state，仅返回非机密的本机会话标识、部署根与账号。
+`zentao_login` 无凭据入参，由 Rust 从设置与凭据管理器拼出配置；token 留在 Tauri managed state，仅返回非机密的本机会话标识、部署根与账号。
 `zentao_session` 只读本机状态；`zentao_logout` 只清本机 token，不变更服务器数据。`zentao_page` / `zentao_products` 要求匹配
 当前会话标识，后端构造固定 GET 请求并做字段白名单投影；**这一组全是读**。
 
@@ -107,33 +124,25 @@ HTTP 复用系统 WinHTTP，不增加 Rust 编译单元，也不放宽 WebView C
 - [入口图标](../../apps/desktop/src/renderer/src/components/AppHeader.vue)（收起 / 展开菜单那颗的右边）。
 - [状态](../../apps/desktop/src/renderer/src/stores/zentao.ts)、[适配层](../../apps/desktop/src/renderer/src/workbench/zentao.ts)。
 - [角标](../../apps/desktop/src/renderer/src/components/UnreadBadge.vue)（顶栏那颗图标右上角，与邮箱共用）。
-- [域包](../../packages/zentao/src/zentao.ts)：类型、分页聚合、新增判定、周期收敛、未读编号账本。
+- [域包](../../packages/zentao/src/zentao.ts)：类型、分页聚合、新增判定、周期收敛、未读编号账本、
+  地址 / 账号的落盘收敛。
 - [Rust](../../apps/desktop/src-tauri/src/zentao.rs)、[命令层](../../apps/desktop/src-tauri/src/commands.rs)、
   [主窗口](../../apps/desktop/src-tauri/src/main.rs)。
-- [凭据读取](../../apps/desktop/src-tauri/src/oauth.rs)、[空值模板](../../apps/desktop/src-tauri/oauth.example.json)。
-- [设置](../../apps/desktop/src/renderer/src/components/settings/GeneralPane.vue)、
-  [落盘收敛](../../apps/desktop/src/renderer/src/persisted-data.ts)。
+- [凭据管理器](../../apps/desktop/src-tauri/src/credentials.rs)（密码目标 `Workbench/zentao/token`）。
+- [设置页](../../apps/desktop/src/renderer/src/components/settings/ZentaoPane.vue)、
+  [设置弹窗](../../apps/desktop/src/renderer/src/components/SettingsDialog.vue)、
+  [落盘收敛](../../apps/desktop/src/renderer/src/persisted-data.ts)、
+  [设置类型](../../apps/desktop/src/renderer/src/types/settings.ts)。
 - [页面挂载](../../apps/desktop/src/renderer/src/App.vue)（只挂 `startWatch()`，没有禅道页签）。
 
-`oauth.local.json` 顶层新增（与 `github`、`gitee` 并列）：
-
-```json
-"zentao": {
-  "baseUrl": "http://115.159.41.157:81/zentao/",
-  "account": "",
-  "password": ""
-}
-```
-
-填写真实账号密码后重新构建。沿用 `build.rs` 整份复制、Rust `include_str!` 的流程，运行中的程序不读取磁盘上该文件的新内容；
-配置及二进制都含明文个人凭据，不是加密保存。该文件已忽略，不能提交；模板 `oauth.example.json` 保持空值。密码保留原值，不做
-trim。地址由现有后端校验，也接受该部署的 `my.html` / `my-work*.html` 页面地址并收敛到根目录（打开站点固定去根下的
-`my.html`，即「我的地盘」）。
+运行期配置（设置 → 禅道）落盘两处：地址与账号在 `workbench-data.json` 的 `zentaoBaseUrl` / `zentaoAccount`，
+密码在 Windows 凭据管理器（`Workbench/zentao/token`）。`oauth.local.json` 不再有 `zentao` 节；地址也接受该部署的
+`my.html` / `my-work*.html` 页面地址并收敛到根目录（打开站点固定去根下的 `my.html`，即「我的地盘」）。
 
 ## 已知代价与边界
 
 - 站点在系统浏览器里：观感、明暗主题与登录态都归浏览器与禅道自己，不跟随应用的皮肤。
-- 浏览器里第一次打开要手动登录一次（勾「保持登录」后由禅道种 30 天 cookie）；内嵌的账号密码只用于后台检查的 API 会话，
+- 浏览器里第一次打开要手动登录一次（勾「保持登录」后由禅道种 30 天 cookie）；设置里配的账号密码只用于后台检查的 API 会话，
   不参与网页登录。
 - 每次点击都会交给浏览器一次，浏览器可能新开标签页；应用不跟踪那扇窗口。
 - 部署是明文 HTTP：凭据、会话与页面内容都过公网。
@@ -141,9 +150,10 @@ trim。地址由现有后端校验，也接受该部署的 `my.html` / `my-work*
 ## 验证与边界
 
 纯逻辑测试覆盖多产品、多页汇总、分页异常、编号去重排序、新增比较（首轮静默 / 旧编号重新指派 / 失败不推进基线 / 编号去重）、
-周期收敛与到点判定、用户对象压成文本；store 测试覆盖首轮静默、失败保留基线、通知失败重试不重复、关闭不发请求、并发单航班、
-换账号后基线重立、用浏览器打开的成功与失败；适配层测试覆盖错误收敛、单页请求参数、登录 / 会话契约与打开站点命令；Rust 测试
-覆盖地址规范化、会话守卫、只读端点构造（含 browse 白名单）、产品清单来自账号资料、用户对象压平与字段白名单投影。
+周期收敛与到点判定、地址 / 账号收敛、用户对象压成文本；store 测试覆盖首轮静默、失败保留基线、通知失败重试不重复、关闭不发请求、
+并发单航班、换账号后基线重立、保存配置后重算入口并静默重立基线、用浏览器打开的成功与失败；适配层测试覆盖错误收敛、单页请求参数、
+登录 / 会话契约、测试连接 / 保存 / 密码状态命令与打开站点命令；Rust 测试覆盖运行期配置缺项判定、地址规范化、会话守卫、
+只读端点构造（含 browse 白名单）、测试连接的登录请求、换配置后清会话、产品清单来自账号资料、用户对象压平与字段白名单投影。
 
 **已在本部署上实测过的**：`user.view.products` 拿到 16 个可见产品 id；`tokens` 返回的 token 就是 session id（响应里的
 `zentaosid` 与 token 同值），但拿它请求 HTML 页面仍被 302 到登录页 —— 所以浏览器里的登录没法用 API token 代劳，必须由用户

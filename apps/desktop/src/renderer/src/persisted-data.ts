@@ -28,7 +28,7 @@ import { sanitizeVaultGroupNames } from '@workbench/vault'
 import { sanitizeVideoHistory, sanitizeVideoLastRel, sanitizeVideoRoot, sanitizeVideoTreeExpanded } from '@workbench/video'
 import { sanitizeWeatherCity } from '@workbench/weather'
 import { sanitizeWorkRange, sanitizeWorkRangeBounds, sanitizeWorkSort } from '@workbench/work-log'
-import { sanitizeZentaoPollMinutes, sanitizeZentaoUnreadBugs } from '@workbench/zentao'
+import { sanitizeZentaoAccount, sanitizeZentaoBaseUrl, sanitizeZentaoPollMinutes, sanitizeZentaoUnreadBugs } from '@workbench/zentao'
 import { DEFAULT_SETTINGS } from './types'
 
 /** 数据文件里该存的那部分设置的默认值：完整默认设置摘掉外观项（stripAppearance 来自外观包） */
@@ -228,6 +228,10 @@ export function sanitizeSettings(raw: unknown): StoredSettings {
   // 后台新邮件检查的周期（分钟，0 = 关闭）：老数据文件里没有，默认 30。
   // 与 mailBulkSenders 同一待遇：只对本机成立，不参与外观同步
   value.mailPollMinutes = sanitizeMailPollMinutes(value.mailPollMinutes)
+  // 禅道运行期配置：地址与账号落本机数据文件（密码在 Windows 凭据管理器），
+  // 老数据文件里没有，默认空串 = 未配置
+  value.zentaoBaseUrl = sanitizeZentaoBaseUrl(value.zentaoBaseUrl)
+  value.zentaoAccount = sanitizeZentaoAccount(value.zentaoAccount)
   // 禅道检查间隔：老数据使用域包默认，只落本机数据文件，不参与外观同步
   value.zentaoPollMinutes = sanitizeZentaoPollMinutes(value.zentaoPollMinutes)
   // 禅道角标上还没点开过的新 Bug 编号（点开禅道才清）：同样只落本机，不参与外观同步

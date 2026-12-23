@@ -6,11 +6,10 @@ import { APP_NAME_DEFAULT, APP_NAME_MAX_LENGTH } from '@workbench/appearance'
 import { accountLabel } from '@workbench/auth'
 import { EDITOR_HOTKEY_ACTIONS, EDITOR_HOTKEY_DEFAULTS, EDITOR_HOTKEY_LABELS, NOTE_PAGE_SIZES, resolveEditorHotkeyConflict } from '@workbench/notes'
 import { WEATHER_CITY_MAX } from '@workbench/weather'
-import { sanitizeZentaoPollMinutes } from '@workbench/zentao'
 import { ElMessage } from 'element-plus'
 /**
  * 设置 · 通用：程序（名称 / 快捷键 / 开机自启 / 网速球）、网关（TBuddy
- * 的随程序启动与福利每天自动）、天气、禅道、笔记（图片仓库）、账号与同步仓库。
+ * 的随程序启动与福利每天自动）、天气、笔记（图片仓库）、账号与同步仓库。
  *
  * 四个文本项都是「草稿字段」（useDraftField）：边打边存会把半截内容写进设置，
  * 失焦 / 回车才提交，提交后由 store 收敛、收敛后的值回推草稿。
@@ -25,14 +24,12 @@ import { useDraftField } from '@/composables/use-draft-field'
 import { useAuthStore } from '@/stores/auth'
 import { usePerksAutoStore } from '@/stores/perks-auto'
 import { useSettingsStore } from '@/stores/settings'
-import { useZentaoStore } from '@/stores/zentao'
 
 // 设置弹窗统一按这个 prop 传；本屏用它来重新读网关的「随程序启动」开关
 const props = defineProps<{ open: boolean }>()
 
 const settings = useSettingsStore()
 const auth = useAuthStore()
-const zentao = useZentaoStore()
 
 const account = computed(() => auth.status?.account ?? null)
 
@@ -386,36 +383,6 @@ function resetEditorHotkey(action: string): void {
           @change="commitWeatherCity"
         />
       </div>
-    </div>
-
-    <div class="block">
-      <h3 class="block__title">
-        禅道
-      </h3>
-
-      <div class="row">
-        <div class="row__text">
-          <span class="row__label">检查间隔（分钟）</span>
-          <span class="row__hint">0 = 关闭</span>
-        </div>
-        <el-input-number
-          :model-value="settings.settings.zentaoPollMinutes"
-          size="small"
-          :min="0"
-          :max="1440"
-          :step="1"
-          :precision="0"
-          @change="(value: number | undefined) => save({ zentaoPollMinutes: sanitizeZentaoPollMinutes(value) })"
-        />
-      </div>
-
-      <!--
-        后台检查 / 通知失败时的原因。禅道页面在系统浏览器里，应用自己的话没地方贴在它上面，
-        所以这句话落在配置检查间隔的同一块里 —— 通知突然不响了，来这里看。
-      -->
-      <p v-if="zentao.error" class="row__error" role="alert">
-        {{ zentao.error }}
-      </p>
     </div>
 
     <!--

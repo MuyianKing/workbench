@@ -67,7 +67,7 @@ export function initialMarkdownWindowTheme(): EffectiveTheme | null {
 }
 
 /**
- * 内嵌禅道凭据是否配齐（构建期常量，随首屏快照同步带下来）。
+ * 禅道运行期配置是否配齐（地址 + 账号 + 密码，随首屏快照同步带下来）。
  * 没配齐时顶栏不出现那颗入口图标；拿不到快照（预览 / 测试）一律按没配处理。
  */
 export function initialZentaoConfigured(): boolean {

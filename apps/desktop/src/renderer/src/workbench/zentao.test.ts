@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { bugs, login, logout, openSite, session } from './zentao'
+import { bugs, configSave, keyState, login, logout, openSite, session, verify } from './zentao'
 
 const invoke = vi.fn<(command: string, args?: Record<string, unknown>) => Promise<unknown>>()
 
@@ -86,8 +86,38 @@ describe('禅道适配层', () => {
     expect(await openSite()).toEqual({ ok: true, data: null })
     expect(invoke).toHaveBeenLastCalledWith('zentao_open_site', undefined)
 
-    invoke.mockRejectedValue('请填写 oauth.local.json 的 zentao 并重新构建')
-    expect(await openSite()).toEqual({ ok: false, error: '请填写 oauth.local.json 的 zentao 并重新构建' })
+    invoke.mockRejectedValue('未配置禅道地址，请在设置 → 禅道里填写')
+    expect(await openSite()).toEqual({ ok: false, error: '未配置禅道地址，请在设置 → 禅道里填写' })
+  })
+
+  it('运行期配置通道：测试连接 / 保存 / 密码状态按契约传参并收敛失败', async () => {
+    invoke.mockResolvedValue(null)
+    expect(await verify('http://z.example/zentao/', 'alice', 'pw')).toEqual({ ok: true, data: null })
+    expect(invoke).toHaveBeenLastCalledWith('zentao_verify', {
+      baseUrl: 'http://z.example/zentao/',
+      account: 'alice',
+      password: 'pw',
+    })
+
+    invoke.mockResolvedValue('http://z.example/zentao')
+    expect(await configSave('http://z.example/zentao/', ' alice ', 'pw')).toEqual({
+      ok: true,
+      data: 'http://z.example/zentao',
+    })
+    expect(invoke).toHaveBeenLastCalledWith('zentao_config_save', {
+      baseUrl: 'http://z.example/zentao/',
+      account: ' alice ',
+      password: 'pw',
+    })
+
+    invoke.mockResolvedValue(true)
+    expect(await keyState()).toEqual({ ok: true, data: true })
+    expect(invoke).toHaveBeenLastCalledWith('zentao_key_state', undefined)
+
+    invoke.mockRejectedValue(new Error('连接禅道失败'))
+    expect((await verify('', '', '')).ok).toBe(false)
+    expect((await configSave('', '', '')).ok).toBe(false)
+    expect((await keyState()).ok).toBe(false)
   })
 
   it('分页失败不返回部分列表，并保留认证过期标记', async () => {

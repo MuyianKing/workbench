@@ -64,8 +64,23 @@ export function onOpened(handler: () => void): Promise<() => void> {
 
 /**
  * 用系统浏览器打开禅道（顶栏那颗图标与通知点击都走它）。
- * 地址由 Rust 从内嵌配置读取；浏览器里没有应用的登录态，登录由用户自己在那里做。
+ * 地址由 Rust 从设置里读取；浏览器里没有应用的登录态，登录由用户自己在那里做。
  */
 export function openSite(): Promise<Result<null>> {
   return guard(invoke<null>('zentao_open_site'), '在浏览器中打开禅道失败')
+}
+
+/** 测试连接：用表单值走一次登录（密码留空 = 沿用已存的那把），不落配置 */
+export function verify(baseUrl: string, account: string, password: string): Promise<Result<null>> {
+  return guard(invoke<null>('zentao_verify', { baseUrl, account, password }), '连接禅道失败')
+}
+
+/** 保存运行期配置：密码留空沿用已存；返回规范化后的部署地址 */
+export function configSave(baseUrl: string, account: string, password: string): Promise<Result<string>> {
+  return guard(invoke<string>('zentao_config_save', { baseUrl, account, password }), '保存禅道配置失败')
+}
+
+/** 禅道密码有没有配过（只回布尔，不回显） */
+export function keyState(): Promise<Result<boolean>> {
+  return guard(invoke<boolean>('zentao_key_state'), '读取禅道密码状态失败')
 }

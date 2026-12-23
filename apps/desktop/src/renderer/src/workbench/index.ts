@@ -284,6 +284,9 @@ const domainsApi = {
   zentaoNotify: zentao.notify,
   onZentaoCheck: zentao.onCheck,
   zentaoOpenSite: zentao.openSite,
+  zentaoVerify: zentao.verify,
+  zentaoConfigSave: zentao.configSave,
+  zentaoKeyState: zentao.keyState,
 
   // ---------- 账号 ----------
   // 换 token、回环监听、凭据落盘都在 Rust 侧；这里只驱动轮询并落显示资料，

@@ -40,6 +40,8 @@ let openSiteFails = false
 let loginOverride: unknown
 /** 让下一次取数报「认证过期」，逼 store 重登 */
 let authExpiresOnce = false
+/** 凭据管理器里有没有禅道密码（zentao_key_state 的返回值） */
+let keyConfigured = false
 
 /** 假后端的「整份设置」：updateSettings 要回一份完整设置，store 直接拿它当新状态 */
 let stubSettings: Record<string, unknown>
@@ -92,6 +94,8 @@ function invoke(command: string, args?: Record<string, unknown>): Promise<unknow
       return openSiteFails
         ? Promise.reject('禅道账号密码没配置')
         : Promise.resolve(null)
+    case 'zentao_key_state':
+      return Promise.resolve(keyConfigured)
     case 'zentao_page': {
       pageArgs.push({ ...args })
       const round = rounds[Math.min(roundIndex, rounds.length - 1)]
@@ -129,6 +133,7 @@ beforeEach(() => {
   openSiteFails = false
   loginOverride = null
   authExpiresOnce = false
+  keyConfigured = false
   stubSettings = { ...DEFAULT_SETTINGS }
 
   const event = {
@@ -566,6 +571,50 @@ describe('禅道未读角标', () => {
     expect(openedHandlers).toHaveLength(1)
     openedHandlers[0]({ payload: null })
     await settle()
+    expect(store.unread).toBe(0)
+  })
+
+  it('保存配置后重算入口是否显示、丢掉旧会话并静默重立基线', async () => {
+    const settings = useSettingsStore()
+    settings.settings.zentaoBaseUrl = 'http://z.example/zentao/'
+    settings.settings.zentaoAccount = 'alice'
+    settings.settings.zentaoPollMinutes = 30
+    const store = await bootStore()
+    // 首屏快照里没配置；密码也没配时重算仍是不显示
+    expect(store.configured).toBe(false)
+    await store.reloadConfig()
+    await settle()
+    expect(store.configured).toBe(false)
+
+    // 先立一轮旧基线
+    rounds = [
+      {
+        ok: true,
+        bugs: [
+          bug(1),
+        ],
+      },
+    ]
+    checkHandlers[0]({ payload: null })
+    await settle()
+    expect(logins).toBe(1)
+
+    // 保存配置后：密码已配，立刻重新登录并取一轮（旧会话丢掉）
+    keyConfigured = true
+    rounds = [
+      {
+        ok: true,
+        bugs: [
+          bug(1),
+          bug(2),
+        ],
+      },
+    ]
+    await store.reloadConfig()
+    await settle()
+    expect(store.configured).toBe(true)
+    expect(logins).toBe(2)
+    expect(notifyCalls).toHaveLength(0)
     expect(store.unread).toBe(0)
   })
 })

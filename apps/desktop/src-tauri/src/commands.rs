@@ -1063,6 +1063,31 @@ pub fn zentao_open_site() -> Result<(), String> {
     crate::zentao::open_site()
 }
 
+/// 测试连接：用设置页填的地址 / 账号 / 密码（密码留空沿用已存的那把）走一次登录，
+/// 不落配置、不动当前会话。
+#[tauri::command(async)]
+pub fn zentao_verify(base_url: String, account: String, password: String) -> Result<(), String> {
+    crate::zentao::verify(&base_url, &account, &password)
+}
+
+/// 保存运行期配置：校验地址与账号、写密码（留空沿用已存）、清掉现有 API 会话；
+/// 返回规范化后的部署地址，设置页据此写回 `zentaoBaseUrl`。
+#[tauri::command(async)]
+pub fn zentao_config_save(
+    state: tauri::State<'_, crate::zentao::ZentaoState>,
+    base_url: String,
+    account: String,
+    password: String,
+) -> Result<String, String> {
+    crate::zentao::save_config(&state, &base_url, &account, &password)
+}
+
+/// 禅道密码有没有配过（界面只显示「已配置 / 未配置」，不回显）。
+#[tauri::command]
+pub fn zentao_key_state() -> Result<bool, String> {
+    Ok(crate::zentao::key_configured())
+}
+
 // ---------- 系统能力 ----------
 
 #[tauri::command(async)]

@@ -1,6 +1,7 @@
 //! 禅道 REST API：只保管内存 token、请求单页并做隐私白名单投影。
 //! 分页汇总、字段收敛、排序与新增 Bug 判定由 TS 负责；后台线程只定时唤醒 TS。
-//! 凭据由构建期配置提供，token 不序列化、不落盘。
+//! 地址与账号住在设置的 `zentaoBaseUrl` / `zentaoAccount`，密码在 Windows 凭据管理器；
+//! token 不序列化、不落盘。
 
 use serde::Serialize;
 use serde_json::{json, Map, Value};
@@ -9,8 +10,14 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
 use url::Url;
 
+use crate::credentials;
 use crate::http::{self, Response};
 use crate::notify;
+
+/// Windows 凭据管理器里的目标名（`Workbench/zentao/token`）
+const CREDENTIAL_KEY: &str = "zentao";
+const SETTING_BASE_URL: &str = "zentaoBaseUrl";
+const SETTING_ACCOUNT: &str = "zentaoAccount";
 
 const WATCH_TICK: Duration = Duration::from_secs(60);
 const CHECK_EVENT: &str = "zentao:check";
@@ -142,6 +149,13 @@ impl Inner {
         Ok(())
     }
 
+    /// 配置变更后丢掉现有会话并取消在途登录：下一次取数按新配置重新登录。
+    fn reset(&mut self) -> Result<(), String> {
+        self.reserve()?;
+        self.session = None;
+        Ok(())
+    }
+
     fn finish_page(
         &mut self,
         id: &str,
@@ -266,6 +280,49 @@ fn response_json(response: Response) -> Result<Value, String> {
     }
 }
 
+/// 一次 API 登录换 token：校验地址与账号密码后 POST `/tokens`。
+/// 不碰内存会话，供正式登录与「测试连接」共用。
+fn authenticate<F>(
+    base_url: &str,
+    account: &str,
+    password: &str,
+    request: F,
+) -> Result<(String, String, String), String>
+where
+    F: FnOnce(&str, &str, &[(&str, &str)], Option<&str>) -> Result<Response, String>,
+{
+    let base_url = normalize_base_url(base_url)?;
+    let account = account.trim();
+    if account.is_empty()
+        || password.is_empty()
+        || account.chars().any(char::is_control)
+        || password.contains('\0')
+    {
+        return Err("请填写有效的禅道账号与密码".into());
+    }
+    let body = json!({ "account": account, "password": password }).to_string();
+    // 不持锁发请求；临时 JSON 不向渲染层或日志暴露。
+    let response = request(
+        "POST",
+        &api_url(&base_url, "tokens"),
+        &[
+            ("Accept", "application/json"),
+            ("Content-Type", "application/json"),
+        ],
+        Some(&body),
+    )
+    .map_err(|_| "连接禅道失败，请检查地址与网络".to_string())?;
+    let value = response_json(response)?;
+    let token = value
+        .get("token")
+        .and_then(Value::as_str)
+        .filter(|token| {
+            !token.is_empty() && token.bytes().all(|byte| (0x21..=0x7e).contains(&byte))
+        })
+        .ok_or_else(|| INVALID_RESPONSE.to_string())?;
+    Ok((base_url, account.to_string(), token.to_string()))
+}
+
 fn login_with<F>(
     state: &ZentaoState,
     base_url: &str,
@@ -277,50 +334,87 @@ where
     F: FnOnce(&str, &str, &[(&str, &str)], Option<&str>) -> Result<Response, String>,
 {
     let epoch = state.lock()?.reserve()?;
-    let result = (|| {
-        let base_url = normalize_base_url(base_url)?;
-        let account = account.trim();
-        if account.is_empty()
-            || password.is_empty()
-            || account.chars().any(char::is_control)
-            || password.contains('\0')
-        {
-            return Err("请填写有效的禅道账号与密码".into());
-        }
-        let body = json!({ "account": account, "password": password }).to_string();
-        // 不持锁发请求；临时 JSON 不向渲染层或日志暴露。
-        let response = request(
-            "POST",
-            &api_url(&base_url, "tokens"),
-            &[
-                ("Accept", "application/json"),
-                ("Content-Type", "application/json"),
-            ],
-            Some(&body),
-        )
-        .map_err(|_| "连接禅道失败，请检查地址与网络".to_string())?;
-        let value = response_json(response)?;
-        let token = value
-            .get("token")
-            .and_then(Value::as_str)
-            .filter(|token| {
-                !token.is_empty() && token.bytes().all(|byte| (0x21..=0x7e).contains(&byte))
-            })
-            .ok_or_else(|| INVALID_RESPONSE.to_string())?;
-        Ok(Session {
+    let result = authenticate(base_url, account, password, request).map(
+        |(base_url, account, token)| Session {
             info: SessionInfo {
                 id: epoch.to_string(),
                 base_url,
-                account: account.to_string(),
+                account,
             },
-            token: token.to_string(),
-        })
-    })();
+            token,
+        },
+    );
     state.lock()?.finish_login(epoch, result)
 }
 
+/// 运行期配置：地址与账号来自设置，密码来自 Windows 凭据管理器。
+struct RuntimeConfig {
+    base_url: String,
+    account: String,
+    password: String,
+}
+
+fn setting_text(settings: &Value, key: &str) -> String {
+    settings
+        .get(key)
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string()
+}
+
+fn settings_snapshot() -> Value {
+    crate::commands::data_store()
+        .get()
+        .get("settings")
+        .cloned()
+        .unwrap_or(Value::Null)
+}
+
+/// 从一份设置快照与密码拼出配置；缺项时指明去设置里填。
+fn config_of(settings: &Value, password: Option<String>) -> Result<RuntimeConfig, String> {
+    let base_url = setting_text(settings, SETTING_BASE_URL);
+    let account = setting_text(settings, SETTING_ACCOUNT);
+    if base_url.is_empty() || account.is_empty() {
+        return Err("未配置禅道地址或账号，请在设置 → 禅道里填写".into());
+    }
+    let password = password
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| "未配置禅道密码，请在设置 → 禅道里填写".to_string())?;
+    Ok(RuntimeConfig {
+        base_url,
+        account,
+        password,
+    })
+}
+
+fn runtime_config() -> Result<RuntimeConfig, String> {
+    config_of(&settings_snapshot(), credentials::read(CREDENTIAL_KEY))
+}
+
+/// 禅道入口图标是否显示：地址、账号与密码都齐了才算配好。
+pub fn configured() -> bool {
+    config_of(&settings_snapshot(), credentials::read(CREDENTIAL_KEY)).is_ok()
+}
+
+fn base_url_setting() -> Result<String, String> {
+    let base_url = setting_text(&settings_snapshot(), SETTING_BASE_URL);
+    if base_url.is_empty() {
+        return Err("未配置禅道地址，请在设置 → 禅道里填写".into());
+    }
+    Ok(base_url)
+}
+
+/// 表单留空时沿用已存密码；两边都没有才报错。
+fn resolve_password(entered: &str) -> Result<String, String> {
+    if !entered.is_empty() {
+        return Ok(entered.to_string());
+    }
+    credentials::read(CREDENTIAL_KEY).ok_or_else(|| "请填写禅道密码".to_string())
+}
+
 pub fn login(state: &ZentaoState) -> Result<SessionInfo, String> {
-    let config = crate::oauth::zentao_config()?;
+    let config = runtime_config()?;
     login_with(
         state,
         &config.base_url,
@@ -328,6 +422,47 @@ pub fn login(state: &ZentaoState) -> Result<SessionInfo, String> {
         &config.password,
         http::request_url_no_redirects,
     )
+}
+
+/// 「测试连接」：用表单里的地址 / 账号 / 密码（密码留空沿用已存的那把）走一次登录。
+/// 只验连接，不落配置、不动当前会话。
+pub fn verify(base_url: &str, account: &str, password: &str) -> Result<(), String> {
+    let password = resolve_password(password)?;
+    verify_with(base_url, account, &password, http::request_url_no_redirects)
+}
+
+fn verify_with<F>(base_url: &str, account: &str, password: &str, request: F) -> Result<(), String>
+where
+    F: FnOnce(&str, &str, &[(&str, &str)], Option<&str>) -> Result<Response, String>,
+{
+    authenticate(base_url, account, password, request).map(|_| ())
+}
+
+/// 保存运行期配置：校验地址与账号、写入密码（留空沿用已存的）、清掉现有 API 会话。
+/// 返回规范化后的部署根，调用方（设置页）据此写回设置。
+pub fn save_config(
+    state: &ZentaoState,
+    base_url: &str,
+    account: &str,
+    password: &str,
+) -> Result<String, String> {
+    let base_url = normalize_base_url(base_url)?;
+    let account = account.trim();
+    if account.is_empty() || account.chars().any(char::is_control) {
+        return Err("请填写有效的禅道账号".into());
+    }
+    let password = resolve_password(password)?;
+    if password.contains('\0') {
+        return Err("禅道密码无效".into());
+    }
+    credentials::store(CREDENTIAL_KEY, &password)?;
+    state.lock()?.reset()?;
+    Ok(base_url)
+}
+
+/// 密码有没有配过（界面只显示「已配置 / 未配置」，不回显）。
+pub fn key_configured() -> bool {
+    credentials::read(CREDENTIAL_KEY).is_some()
 }
 
 pub fn session(state: &ZentaoState) -> Result<Option<SessionInfo>, String> {
@@ -529,7 +664,11 @@ pub fn spawn(app: &AppHandle) {
 
 /// 一眼：到点就给主窗口发一条检查事件，并把时刻推到现在。
 /// 先记账后发（发失败也等下一个周期）——与邮件监视同一条口径，不把事件摁着打。
+/// 配置没配齐（地址 / 账号 / 密码缺项）就不发：不推进计时，等配好后下一眼立刻补一轮。
 fn tick(app: &AppHandle) {
+    if !configured() {
+        return;
+    }
     let now = Instant::now();
     let due = {
         let state = app.state::<ZentaoWatch>();
@@ -589,12 +728,11 @@ pub fn notify_new_bugs(
 
 /// 用系统浏览器打开禅道部署根下的「我的地盘」（`my.html`）。
 ///
-/// 只读内嵌配置里的地址，**不把账号密码带出去**：页面登录由用户自己在浏览器里做
+/// 只读设置里的地址，**不把账号密码带出去**：页面登录由用户自己在浏览器里做
 /// （勾「保持登录」后禅道会种 30 天 cookie）。浏览器那份登录态与应用后台检查用的
 /// API 会话互不相干。
 pub fn open_site() -> Result<(), String> {
-    let config = crate::oauth::zentao_config()?;
-    let base = normalize_base_url(&config.base_url)?;
+    let base = normalize_base_url(&base_url_setting()?)?;
     crate::system::open_external(&format!("{base}/my.html"))
 }
 
@@ -1222,5 +1360,64 @@ mod tests {
         // count 为 0 或超大值都被夹进 1..上限（正文由调用方拼，这里只钉输入口径）
         assert_eq!(0u32.clamp(1, NOTIFY_COUNT_MAX), 1);
         assert_eq!(u32::MAX.clamp(1, NOTIFY_COUNT_MAX), NOTIFY_COUNT_MAX);
+    }
+
+    #[test]
+    fn runtime_config_requires_address_account_and_password() {
+        for settings in [
+            json!(null),
+            json!({}),
+            json!({ "zentaoBaseUrl": "http://z.example", "zentaoAccount": " " }),
+            json!({ "zentaoBaseUrl": " ", "zentaoAccount": "alice" }),
+        ] {
+            assert!(config_of(&settings, Some("pw".into())).is_err());
+        }
+        let config = config_of(
+            &json!({ "zentaoBaseUrl": " http://z.example/zentao/ ", "zentaoAccount": " alice " }),
+            Some("pw".into()),
+        )
+        .expect("配置齐全");
+        assert_eq!(config.base_url, "http://z.example/zentao/");
+        assert_eq!(config.account, "alice");
+        assert_eq!(config.password, "pw");
+        // 密码缺着不算配齐（图标不出现）
+        assert!(config_of(
+            &json!({ "zentaoBaseUrl": "http://z.example", "zentaoAccount": "alice" }),
+            None
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn verify_posts_credentials_to_the_tokens_endpoint_without_touching_sessions() {
+        let result = verify_with(
+            "https://zentao.example/zentao/",
+            " alice ",
+            "pw",
+            |method, url, headers, body| {
+                assert_eq!(method, "POST");
+                assert_eq!(url, "https://zentao.example/zentao/api.php/v1/tokens");
+                assert!(headers.contains(&("Content-Type", "application/json")));
+                let body: Value = serde_json::from_str(body.expect("要带登录体")).unwrap();
+                assert_eq!(body["account"], "alice");
+                assert_eq!(body["password"], "pw");
+                Ok(response(201, json!({ "token": "secret-token" })))
+            },
+        );
+        assert!(result.is_ok());
+
+        // 地址不合法时不发请求
+        assert!(verify_with("ftp://zentao.example", "alice", "pw", |_, _, _, _| {
+            panic!("无效地址不该发请求")
+        })
+        .is_err());
+    }
+
+    #[test]
+    fn reset_drops_the_session_after_config_changes() {
+        let state = ZentaoState::default();
+        let info = mock_login(&state, "account");
+        state.lock().unwrap().reset().unwrap();
+        assert!(state.lock().unwrap().require_session(&info.id).is_err());
     }
 }

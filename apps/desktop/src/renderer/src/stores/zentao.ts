@@ -4,7 +4,7 @@ import { diffZentaoBugs, mergeZentaoUnread, sanitizeZentaoPollMinutes } from '@w
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { initialZentaoConfigured } from '@/workbench/state'
-import { bugs as fetchBugs, session as fetchSession, onCheck, onOpened, openSite, watch as registerWatch, notify as sendNotify, login as zentaoLogin } from '@/workbench/zentao'
+import { bugs as fetchBugs, keyState as fetchKeyState, session as fetchSession, onCheck, onOpened, openSite, watch as registerWatch, notify as sendNotify, login as zentaoLogin } from '@/workbench/zentao'
 import { useSettingsStore } from './settings'
 
 /**
@@ -51,10 +51,10 @@ export const useZentaoStore = defineStore('zentao', () => {
   const settings = useSettingsStore()
 
   /**
-   * 内嵌凭据配齐了没有：没配齐时顶栏不出现那颗入口（打开站点必然失败）。
-   * 构建期常量，随首屏快照同步拿到，不是运行期探测。
+   * 运行期配置（地址 + 账号 + 密码）配齐了没有：没配齐时顶栏不出现那颗入口。
+   * 首帧值随首屏快照同步拿到；设置页保存配置后由 reloadConfig 重算。
    */
-  const configured = initialZentaoConfigured()
+  const configured = ref(initialZentaoConfigured())
 
   /** 只在后台链里用；界面不需要它（窗口里显示的是禅道自己的登录态） */
   let session: ZentaoSession | null = null
@@ -231,6 +231,25 @@ export const useZentaoStore = defineStore('zentao', () => {
   }
 
   /**
+   * 设置页保存运行期配置之后调它：重算入口是否显示，丢掉旧会话与编号基线
+   * （换部署 / 换账号后旧账不再代表当前账号；下一次取数静默重立基线），
+   * 并立刻跑一轮 —— 不等下一个检查周期。
+   */
+  async function reloadConfig(): Promise<void> {
+    const key = await fetchKeyState()
+    const hasPassword = key.ok && key.data === true
+    configured.value = hasPassword
+      && Boolean(settings.settings.zentaoBaseUrl.trim())
+      && Boolean(settings.settings.zentaoAccount.trim())
+    session = null
+    baselineIds = null
+    pendingNotify = []
+    error.value = ''
+    if (configured.value && pollMinutes() > 0)
+      void runFetch()
+  }
+
+  /**
    * 用系统浏览器打开禅道；返回错误文案（空串 = 成功）。
    * 顶栏那颗图标调它，失败时给一句提示。
    */
@@ -272,6 +291,7 @@ export const useZentaoStore = defineStore('zentao', () => {
     error,
     unread,
     open,
+    reloadConfig,
     startWatch,
   }
 })

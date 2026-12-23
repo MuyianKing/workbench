@@ -2,9 +2,10 @@
 /**
  * 设置弹窗的外壳：左侧菜单 + 右侧内容区。
  *
- * 五屏各自成片（components/settings/ 下）：通用（程序、快捷键、启动、
+ * 各屏各自成片（components/settings/ 下）：通用（程序、快捷键、启动、
  * 天气、笔记、账号与同步）、截图（快捷键、保存位置、钉图与放大镜）、外观（看起来什么样：
  * 主题、背景、顶部样式与首页画布的布局）、菜单（左侧导航栏上留哪几页）、
+ * 语音（热键与凭据）、禅道（部署地址 / 账号 / 密码与后台检查间隔）、
  * 关于（这个应用是什么、数据住在哪、登录状态）。
  * 选中项不随关闭重置，下次打开还停在上一屏，省得每次都要再点一次。
  *
@@ -24,6 +25,7 @@ import AsrPane from './settings/AsrPane.vue'
 import CapturePane from './settings/CapturePane.vue'
 import GeneralPane from './settings/GeneralPane.vue'
 import MenuPane from './settings/MenuPane.vue'
+import ZentaoPane from './settings/ZentaoPane.vue'
 
 const settings = useSettingsStore()
 
@@ -36,12 +38,13 @@ const visible = computed({
   },
 })
 
-type SettingsTab = 'appearance' | 'menu' | 'general' | 'capture' | 'asr' | 'about'
+type SettingsTab = 'appearance' | 'menu' | 'general' | 'capture' | 'asr' | 'zentao' | 'about'
 
 const tabs: Array<{ value: SettingsTab, label: string }> = [
   { value: 'general', label: '通用' },
   { value: 'capture', label: '截图' },
   { value: 'asr', label: '语音' },
+  { value: 'zentao', label: '禅道' },
   { value: 'appearance', label: '外观' },
   { value: 'menu', label: '菜单' },
   { value: 'about', label: '关于' },
@@ -104,6 +107,7 @@ watch(
         <AppearancePane v-show="activeTab === 'appearance'" :open="visible" :active="activeTab === 'appearance'" />
         <CapturePane v-show="activeTab === 'capture'" />
         <AsrPane v-show="activeTab === 'asr'" />
+        <ZentaoPane v-show="activeTab === 'zentao'" :open="visible" />
         <MenuPane v-show="activeTab === 'menu'" />
         <GeneralPane v-show="activeTab === 'general'" :open="visible" />
         <AboutPane v-show="activeTab === 'about'" :open="visible" :active="activeTab === 'about'" />

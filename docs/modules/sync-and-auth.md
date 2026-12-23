@@ -299,13 +299,10 @@ OAuth 应用构建期内置，所以使用者零配置；代价是**打包的人
 改回调端口要同时改 `apps/desktop/src-tauri/src/oauth.rs` 的 `REDIRECT_PORT` 与两家平台上注册的地址，两边逐字一致（有一条
 测试钉住这个串）。
 
-### 禅道复用本地凭据配置
+### 禅道不走这份配置
 
-同一份 `oauth.local.json` 顶层还可放 `zentao: {baseUrl, account, password}`；模板提供空值。后台检查时由 Rust 使用内嵌配置
-登录 API；打开禅道时只把配置里的部署根交给系统浏览器，**不把账号密码带出去**（浏览器里的登录由用户自己做）。凭据都由 Rust
-读取、渲染层不输入也不接收密码；它们不走 OAuth provider 或回环回调。流程见 [zentao.md](zentao.md)。配置在构建期整份复制到
-`OUT_DIR/oauth.json`，再内嵌进二进制，运行时不读取磁盘上的最新文件，改凭据必须重新构建。个人密码可以从构建产物提取，不能
-分发带密码的构建；`.gitignore` 只防常规误提交，不保护构建缓存和安装包。
+`oauth.local.json` 里**没有**禅道节：部署地址与账号在运行期由「设置 → 禅道」写进本机设置（`zentaoBaseUrl` / `zentaoAccount`），
+密码只进 Windows 凭据管理器（`Workbench/zentao/token`），改配置不需要重新构建。流程与边界见 [zentao.md](zentao.md)。
 
 ## 涉及文件
 

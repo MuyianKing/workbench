@@ -4,6 +4,8 @@ import {
   diffZentaoBugs,
   fetchZentaoBugs,
   mergeZentaoUnread,
+  sanitizeZentaoAccount,
+  sanitizeZentaoBaseUrl,
   sanitizeZentaoPollMinutes,
   sanitizeZentaoUnreadBugs,
   ZENTAO_POLL_MINUTES_DEFAULT,
@@ -95,6 +97,22 @@ describe('sanitizeZentaoPollMinutes', () => {
     Number.NEGATIVE_INFINITY,
   ])('非法值 %j 回默认周期', (value) => {
     expect(sanitizeZentaoPollMinutes(value)).toBe(ZENTAO_POLL_MINUTES_DEFAULT)
+  })
+})
+
+describe('sanitizeZentaoBaseUrl / sanitizeZentaoAccount', () => {
+  it('trim 地址与账号，非字符串回空串', () => {
+    expect(sanitizeZentaoBaseUrl('  http://z.example/zentao/  ')).toBe('http://z.example/zentao/')
+    expect(sanitizeZentaoBaseUrl(123)).toBe('')
+    expect(sanitizeZentaoBaseUrl(null)).toBe('')
+    expect(sanitizeZentaoAccount('  alice ')).toBe('alice')
+    expect(sanitizeZentaoAccount({})).toBe('')
+    expect(sanitizeZentaoAccount(undefined)).toBe('')
+  })
+
+  it('超长输入截断', () => {
+    expect(sanitizeZentaoBaseUrl(`http://z.example/${'a'.repeat(600)}`)).toHaveLength(500)
+    expect(sanitizeZentaoAccount('a'.repeat(150))).toHaveLength(100)
   })
 })
 

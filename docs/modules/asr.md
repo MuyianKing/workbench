@@ -9,8 +9,7 @@ WebSocket V2**（`wss://asr.cloud.tencent.com/asr/v2/<appid>`），是唯一用 
 ## 约束
 
 - 默认关闭；开关存 `settings.asrEnabled`（`false`），只有开了才把 `asrHotkey` 注册成全局热键（与其它两条一起整批注册）。
-- 凭据（AppID / SecretId / SecretKey）**从 `oauth.local.json` 的 `asr` 段读**（`build.rs` 编译期内嵌、同禅道个人凭据那条机制，
-  见 oauth.rs 的 `AsrConfig`）：`appid` / `secretId` / `secretKey`，可选 `engine`（默认 `16k_zh`）、可选 `hotwords`（热词数组，
+- 凭据（AppID / SecretId / SecretKey）**从 `oauth.local.json` 的 `asr` 段读**（`build.rs` 编译期内嵌，见 oauth.rs 的 `AsrConfig`）：`appid` / `secretId` / `secretKey`，可选 `engine`（默认 `16k_zh`）、可选 `hotwords`（热词数组，
   格式与规则见「凭据与签名」）。不写数据文件、不进仓库、
   不随包分发、不回渲染层、不读密码库里那条「腾讯语音识别」。缺项或为空则热键不生效、弹通知让填 `oauth.local.json` 的 `asr`。
   填完必须**重新构建**才生效（`oauth.local.json` 是 build script 的输入，cargo 会检测到变更重编）。

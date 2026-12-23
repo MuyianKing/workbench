@@ -44,6 +44,8 @@ export const ZENTAO_POLL_MINUTES_DEFAULT = 30
 
 const MAX_PAGES = 1000
 const MAX_TOTAL = 1000000
+const BASE_URL_MAX = 500
+const ACCOUNT_MAX = 100
 
 /** 轮询周期（分钟）：非法值回默认，四舍五入后 0 = 关闭，其余夹进 1..1440。 */
 export function sanitizeZentaoPollMinutes(value: unknown): number {
@@ -53,6 +55,23 @@ export function sanitizeZentaoPollMinutes(value: unknown): number {
   if (minutes === 0)
     return 0
   return Math.min(1440, Math.max(1, minutes))
+}
+
+/**
+ * 禅道部署地址：只做 trim 与长度上限；http(s) 与路径规整由 Rust 侧保存 / 测试连接时校验
+ * （normalize_base_url 同口径），这里不猜、不补协议头。
+ */
+export function sanitizeZentaoBaseUrl(value: unknown): string {
+  return typeof value === 'string'
+    ? value.trim().slice(0, BASE_URL_MAX)
+    : ''
+}
+
+/** 禅道账号：trim 与长度上限；密码不在这里（Windows 凭据管理器）。 */
+export function sanitizeZentaoAccount(value: unknown): string {
+  return typeof value === 'string'
+    ? value.trim().slice(0, ACCOUNT_MAX)
+    : ''
 }
 
 /**

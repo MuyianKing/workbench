@@ -103,6 +103,21 @@ describe('行为记忆那几项设置', () => {
   })
 })
 
+describe('禅道运行期配置', () => {
+  it('默认与旧数据为空串，地址与账号只做 trim、不参与外观同步', () => {
+    expect(DEFAULT_SETTINGS.zentaoBaseUrl).toBe('')
+    expect(DEFAULT_SETTINGS.zentaoAccount).toBe('')
+    expect(sanitizeSettings({}).zentaoBaseUrl).toBe('')
+    expect(sanitizeSettings({}).zentaoAccount).toBe('')
+    expect(sanitizeSettings({ zentaoBaseUrl: '  http://z.example/zentao/ ', zentaoAccount: ' alice ' })).toMatchObject({
+      zentaoBaseUrl: 'http://z.example/zentao/',
+      zentaoAccount: 'alice',
+    })
+    const stored = splitSettingsPatch({ zentaoBaseUrl: 'http://z.example/zentao/', zentaoAccount: 'alice' })
+    expect(stored.appearance).toEqual({})
+  })
+})
+
 describe('禅道检查间隔', () => {
   it('默认设置与旧数据都使用域包默认值', () => {
     expect(DEFAULT_SETTINGS.zentaoPollMinutes).toBe(ZENTAO_POLL_MINUTES_DEFAULT)

@@ -78,8 +78,10 @@
 - 需要文件系统的逻辑把 fs 抽成参数注入：生产侧走 Rust 命令、测试侧走 `node:fs`（域包模式见 [scanner.ts](packages/core/src/scanner.ts) 的 `ScanFs`）。
 - 跨组件复用的拖拽与浮层收起一律用 `composables/` 已有的 `use-pointer-drag` / `use-floating-dismiss`，不要再手写 pointer 事件监听。
 - 随包第三方静态资源放 `apps/desktop/src/renderer/public/`；引用用相对基址（`import.meta.env.BASE_URL`），不写死 `/xxx`。
-- OAuth 与禅道凭据来自 `apps/desktop/src-tauri/oauth.local.json`（`build.rs` 注入后 `include_str!`，修改后重构建）：**不入库**
-  （模板 `oauth.example.json`）；缺它照样能编译，OAuth 登录显示「未内置凭据」，禅道显示配置错误；禅道密码仅由 Rust 读取。
+- OAuth 与语音识别凭据来自 `apps/desktop/src-tauri/oauth.local.json`（`build.rs` 注入后 `include_str!`，修改后重构建）：**不入库**
+  （模板 `oauth.example.json`）；缺它照样能编译，OAuth 登录显示「未内置凭据」，语音识别显示凭据未配置。
+  禅道不走构建期配置：部署地址与账号落本机设置（`zentaoBaseUrl` / `zentaoAccount`），密码只进 Windows 凭据管理器，
+  设置 → 禅道里填（见 [zentao.md](docs/modules/zentao.md)）；密码仅由 Rust 读取、不回渲染层。
 
 ## 3. 编码规范
 

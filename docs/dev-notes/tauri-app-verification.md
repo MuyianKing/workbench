@@ -42,9 +42,9 @@ WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=9222" pnpm run de
   `workbench-data.json` 与 `theme.json` 复制到 `Workbench-dev\data\` 即可。AI 会话的正文在
   `pi\sessions\`（不复制的话左栏那些会话点不开，要带就连目录一起带）；钉图与网关流水这类本机状态
   建议不要带。**别复制 `device.json`**（两个环境用同一个设备 id 会往同步仓库的同一个分片里写）。
-  复制过去的 `workbench-data.json` 也带着同步仓库地址与邮件 / 禅道账号：开发版会把它们再轮询一遍、
-  并作为一个新设备往同步仓库推；不想这样就在开发版设置里把仓库地址清空、把轮询周期设成 0。
-  **凭据管理器里的密钥仍然共用**（AI / 邮箱 / 保险库，按 Windows 用户存、不分环境）：开发版不用重新配密钥，
+  复制过去的 `workbench-data.json` 也带着同步仓库地址与邮件 / 禅道账号（禅道密码不在里面，在凭据管理器）：开发版会把邮件
+  再轮询一遍、并作为一个新设备往同步仓库推；不想这样就在开发版设置里把仓库地址清空、把轮询周期设成 0。
+  **凭据管理器里的密钥仍然共用**（AI / 邮箱 / 禅道密码 / 保险库，按 Windows 用户存、不分环境）：开发版不用重新配密钥，
   但在开发版里改密钥、或重新导入保险库密钥，会同时影响安装版。
 - **要动设置又不想污染自己的配置，就把整个 `APPDATA` 指到临时目录再起应用**：
   `APPDATA='C:\Users\...\Temp\wb-smoke' pnpm run dev`。数据目录是 `%APPDATA%\Workbench-dev\data`
