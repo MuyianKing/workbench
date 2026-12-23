@@ -187,13 +187,14 @@ pub fn chat(request: &Request, accounts: &mut [Account], api_key: &str) -> Respo
                     }
                     return Response::error(429, "rate_limit_error", &message);
                 }
-                if crate::wb_api_billing::is_unauthorized(&text) {
+                if status == 401 || crate::wb_api_billing::is_unauthorized(&text) {
                     // 上游把 token 判失效（本地还没到期）：打标，让这个号退出自动选号；
                     // 显式刷新余额时续期成功后会自动恢复。记账后换下一个号重试。
+                    // 错误串用统一友好文案，不把 openresty 的 HTML 长文透传给客户端。
                     account.mark_auth_failed();
                     let _ = account.save(&crate::paths::gateway_accounts_dir());
                     saw_auth_failed = true;
-                    last_error = Some(upstream_text(status, &text));
+                    last_error = Some(crate::wb_api_billing::AUTH_FAILED_MESSAGE.to_string());
                     last_meta = Some(meta);
                     continue;
                 }
@@ -227,14 +228,14 @@ pub fn chat(request: &Request, accounts: &mut [Account], api_key: &str) -> Respo
         return Response::error(429, "rate_limit_error", &message);
     }
     if saw_auth_failed {
-        let message = last_error.unwrap_or_else(|| "上游鉴权失败".to_string());
+        let message = last_error.unwrap_or_else(|| crate::wb_api_billing::AUTH_FAILED_MESSAGE.to_string());
         if let Some(meta) = last_meta.as_ref() {
             record(meta, &Capture::new(), false, &error_summary(401, &message));
         }
         return Response::error(
             401,
             "token_expired",
-            &format!("{message}\n账号已标记为鉴权失败、不再参与自动选号；在网关页点「查余额」或「刷新积分」续期后自动恢复"),
+            &format!("{message}；账号已标记为鉴权失败、不再参与自动选号"),
         );
     }
     let message = last_error.unwrap_or_else(|| "没有可用的账号".to_string());

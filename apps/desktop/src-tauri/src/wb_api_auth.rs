@@ -36,6 +36,9 @@ pub fn refresh(account: &mut Account) -> Result<(), String> {
 
     let response = http::request_url("POST", &url, &headers, Some("{}"))?;
     let text = response.text();
+    if response.status == 401 {
+        return Err(crate::wb_api_billing::AUTH_FAILED_MESSAGE.to_string());
+    }
     if response.status != 200 {
         return Err(format!(
             "续期失败：HTTP {} {}",

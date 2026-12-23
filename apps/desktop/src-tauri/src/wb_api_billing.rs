@@ -142,11 +142,7 @@ fn post(account: &Account, path: &str, body: &serde_json::Value) -> Result<serde
     let response = http::request_url("POST", &url, &refs, Some(&payload))?;
     let text = response.text();
     if response.status != 200 {
-        return Err(format!(
-            "查询额度失败：HTTP {} {}",
-            response.status,
-            excerpt(&text, 160)
-        ));
+        return Err(status_error(response.status, &text));
     }
 
     let value: serde_json::Value =
@@ -244,12 +240,29 @@ pub fn format_wall_clock(unix: i64) -> String {
     )
 }
 
+/// 上游明确回 401（账号登录状态已失效）时的统一友好提示。
+///
+/// 不透传 openresty 的 HTML 正文（`<html>...401 Authorization Required...</html>`）——
+/// 那是给机器看的、又长又看不懂；只有认不出的错误才原样带正文。
+pub const AUTH_FAILED_MESSAGE: &str = "账号登录已失效（HTTP 401），点「刷新积分」续期恢复或重新登录";
+
+/// 计费请求非 200 时的错误串：401 是确定的账号失效，给友好提示；其余保留状态码与正文。
+fn status_error(status: u16, text: &str) -> String {
+    if status == 401 {
+        return AUTH_FAILED_MESSAGE.to_string();
+    }
+    format!("查询额度失败：HTTP {status} {}", excerpt(text, 160))
+}
+
 /// 上游鉴权失败（HTTP 401）的判定：给各条链路统一口径，
 /// 打上账号的 `auth_failed` 标记后不再参与自动选号。
 pub fn is_unauthorized(message: &str) -> bool {
-    message.starts_with("HTTP 401 ")
-        || message.starts_with("查询额度失败：HTTP 401 ")
-        || message.contains("HTTP 401 Authorization Required")
+    if message.contains(AUTH_FAILED_MESSAGE) {
+        return true;
+    }
+    message.contains("HTTP 401 ")
+        || message.ends_with("HTTP 401")
+        || message.contains("401 Authorization Required")
 }
 
 #[cfg(test)]
@@ -285,8 +298,17 @@ mod tests {
         assert!(is_unauthorized("HTTP 401 <html><title>401 Authorization Required</title>"));
         assert!(is_unauthorized("查询额度失败：HTTP 401 <html>401 Authorization Required</html>"));
         assert!(is_unauthorized("续期失败：HTTP 401 Authorization Required"));
+        assert!(is_unauthorized(AUTH_FAILED_MESSAGE));
         assert!(!is_unauthorized("HTTP 403 forbidden"));
         assert!(!is_unauthorized("查询额度失败：HTTP 429 too many requests"));
+    }
+
+    #[test]
+    fn 鉴权失败透传成友好提示_其它错误仍带正文() {
+        assert_eq!(status_error(401, "<html>401 Authorization Required</html>"), AUTH_FAILED_MESSAGE);
+        let other = status_error(429, "too many requests");
+        assert!(other.starts_with("查询额度失败：HTTP 429 "));
+        assert!(other.contains("too many requests"));
     }
 
     #[test]

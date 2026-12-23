@@ -505,9 +505,18 @@ pub fn wb_gateway_credits(
     let had_auth_failure = account.auth_failed;
     let mut renewed = false;
     if had_auth_failure || account.needs_refresh() {
-        wb_api_auth::refresh(&mut account)?;
-        renewed = true;
-        account.clear_auth_failed();
+        match wb_api_auth::refresh(&mut account) {
+            Ok(()) => {
+                renewed = true;
+                account.clear_auth_failed();
+            }
+            Err(message) => {
+                if crate::wb_api_billing::is_unauthorized(&message) {
+                    mark_auth_failed(&state, &uid, false, &account)?;
+                }
+                return Err(message);
+            }
+        }
     }
     let credits = match crate::wb_api_billing::fetch(&account) {
         Ok(credits) => credits,
@@ -694,7 +703,12 @@ pub fn wb_gateway_models_refresh(
     // （整份覆盖会冲掉查询期间用户改过的优先级 / 启停）
     let renewed = account.needs_refresh();
     if renewed {
-        wb_api_auth::refresh(&mut account)?;
+        if let Err(message) = wb_api_auth::refresh(&mut account) {
+            if crate::wb_api_billing::is_unauthorized(&message) {
+                mark_auth_failed(&state, &account.uid, false, &account)?;
+            }
+            return Err(message);
+        }
         let mut inner = state.lock()?;
         if let Some(slot) = inner.accounts.iter_mut().find(|item| item.uid == account.uid) {
             slot.access_token = account.access_token.clone();
@@ -712,6 +726,7 @@ pub fn wb_gateway_models_refresh(
         Err(message) => {
             if crate::wb_api_billing::is_unauthorized(&message) {
                 mark_auth_failed(&state, &account.uid, renewed, &account)?;
+                return Err(crate::wb_api_billing::AUTH_FAILED_MESSAGE.to_string());
             }
             return Err(message);
         }

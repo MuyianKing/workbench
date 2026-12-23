@@ -401,7 +401,13 @@ fn send_json(
     body: Option<&str>,
 ) -> Result<Value, String> {
     let refs = as_refs(headers);
-    http::request_json(method, url, &refs, body, http::JSON_MAX_BODY, 200)
+    http::request_json(method, url, &refs, body, http::JSON_MAX_BODY, 200).map_err(|message| {
+        if crate::wb_api_billing::is_unauthorized(&message) {
+            crate::wb_api_billing::AUTH_FAILED_MESSAGE.to_string()
+        } else {
+            message
+        }
+    })
 }
 
 fn chat_get(account: &Account, path: &str) -> Result<Value, String> {
