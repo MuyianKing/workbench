@@ -17,10 +17,14 @@ impl Clock for FakeClock {
 struct FakeTransport {
     online: AtomicBool,
     out: Mutex<Vec<Value>>,
+    /// 局域网里可直达的设备 ID：离线时对它们的 connect 仍算发出，has_lan_target 也为真
+    lan_targets: Mutex<Vec<String>>,
 }
 impl Transport for FakeTransport {
     fn send(&self, msg: &Value) -> bool {
-        if !self.online.load(Ordering::SeqCst) {
+        let lan = msg["type"] == "connect"
+            && msg["targetId"].as_str().is_some_and(|t| self.lan_targets.lock().unwrap().iter().any(|x| x == t));
+        if !self.online.load(Ordering::SeqCst) && !lan {
             return false;
         }
         self.out.lock().unwrap().push(msg.clone());
@@ -31,6 +35,9 @@ impl Transport for FakeTransport {
     }
     fn ice_servers(&self) -> Value {
         json!([{"urls": "stun:s.example:3478"}, {"urls": ["turn:s.example:3478?transport=udp", "turns:s.example:5349"], "username": "u", "credential": "p"}])
+    }
+    fn has_lan_target(&self, target_id: &str) -> bool {
+        self.lan_targets.lock().unwrap().iter().any(|x| x == target_id)
     }
 }
 
@@ -55,7 +62,7 @@ fn node(id: &str, name: &str, clock: &Arc<FakeClock>) -> Node {
     store.data.device_name = name.into();
     store.data.allow_remote = true;
     store.data.temp_code = "LR7BWUPQ".into();
-    let tr = Arc::new(FakeTransport { online: AtomicBool::new(true), out: Mutex::new(vec![]) });
+    let tr = Arc::new(FakeTransport { online: AtomicBool::new(true), out: Mutex::new(vec![]), lan_targets: Mutex::new(vec![]) });
     let sm = SessionManager::new(store, tr.clone(), clock.clone(), Options { platform: "mac".into(), auto_accept: false });
     Node { id: id.into(), sm, tr, fx: vec![], dir }
 }
@@ -1015,4 +1022,96 @@ fn host_restart_offer_keeps_rebind() {
     srv.pump(&mut [&mut a, &mut b]);
     let fx = native_fx(&b);
     assert!(matches!(&fx[..], [Effect::NativeSignal { data, .. }] if data == &json!({"kind": "offer", "sdp": SDP_RESTART})), "{fx:?}");
+}
+
+
+#[test]
+fn lan_connect_offline_keeps_session_and_omits_ice_servers() {
+    let clock = Arc::new(FakeClock(AtomicU64::new(1_000_000)));
+    let mut b = node("222222222", "B", &clock);
+    b.tr.online.store(false, Ordering::SeqCst);
+    b.tr.lan_targets.lock().unwrap().push("111111111".into());
+    let r = b.sm.connect("111111111");
+    assert_eq!(r["ok"], true, "{r}");
+    b.fx.extend(b.sm.take_effects());
+    let label = viewer_label(&b);
+    b.sm.viewer_page_load_started(&label);
+    b.sm.viewer_page_loaded(&label);
+    b.sm.viewer_subscribe(&label);
+    b.fx.extend(b.sm.take_effects());
+    let sess = b.sm.viewer_get_session(&label).expect("会话存在");
+    assert_eq!(sess["iceServers"], json!([]), "局域网会话不带 STUN/TURN");
+    assert!(b.tr.out.lock().unwrap().iter().any(|m| m["type"] == "connect" && m["targetId"] == "111111111"));
+    b.fx.clear();
+    b.sm.on_signaling_offline();
+    b.fx.extend(b.sm.take_effects());
+    assert!(
+        !b.fx.iter().any(|e| matches!(e, Effect::ViewerSignal { data, .. } if data["kind"] == "connect-error")),
+        "公网信令掉线不影响局域网会话"
+    );
+}
+
+#[test]
+fn lan_connect_failure_falls_back_to_server_or_reports_offline() {
+    let clock = Arc::new(FakeClock(AtomicU64::new(1_000_000)));
+    // 1) 服务器在线：静默回退公网信令，ICE 恢复服务器下发的列表
+    let mut b = node("222222222", "B", &clock);
+    b.tr.lan_targets.lock().unwrap().push("111111111".into());
+    assert_eq!(b.sm.connect("111111111")["ok"], true);
+    b.fx.extend(b.sm.take_effects());
+    let label = viewer_label(&b);
+    b.sm.viewer_page_load_started(&label);
+    b.sm.viewer_page_loaded(&label);
+    b.sm.viewer_subscribe(&label);
+    b.fx.extend(b.sm.take_effects());
+    let conn = b.sm.viewer_get_session(&label).unwrap()["connId"].as_str().unwrap().to_string();
+    b.tr.out.lock().unwrap().clear();
+    b.fx.clear();
+    b.sm.on_lan_connect_failed(&conn);
+    b.fx.extend(b.sm.take_effects());
+    let out = b.tr.out.lock().unwrap();
+    assert!(out.iter().any(|m| m["type"] == "connect" && m["connId"] == conn), "回退时重新发 connect");
+    drop(out);
+    assert_eq!(
+        b.sm.viewer_get_session(&label).unwrap()["iceServers"],
+        json!([{"urls": "stun:s.example:3478"}, {"urls": ["turn:s.example:3478?transport=udp", "turns:s.example:5349"], "username": "u", "credential": "p"}]),
+        "回退公网后 ICE 用服务器下发的列表"
+    );
+    // 2) 服务器离线：局域网也连不上就按对方离线报错
+    let mut c = node("333333333", "C", &clock);
+    c.tr.online.store(false, Ordering::SeqCst);
+    c.tr.lan_targets.lock().unwrap().push("111111111".into());
+    assert_eq!(c.sm.connect("111111111")["ok"], true);
+    c.fx.extend(c.sm.take_effects());
+    let label = viewer_label(&c);
+    c.sm.viewer_page_load_started(&label);
+    c.sm.viewer_page_loaded(&label);
+    c.sm.viewer_subscribe(&label);
+    c.fx.extend(c.sm.take_effects());
+    let conn = c.sm.viewer_get_session(&label).unwrap()["connId"].as_str().unwrap().to_string();
+    c.fx.clear();
+    c.sm.on_lan_connect_failed(&conn);
+    c.fx.extend(c.sm.take_effects());
+    assert!(c.fx.iter().any(|e| matches!(e, Effect::ViewerSignal { data, .. }
+        if data == &json!({"kind": "connect-error", "reason": "offline"}))));
+}
+
+#[test]
+fn lan_incoming_omits_ice_and_survives_signaling_offline() {
+    let clock = Arc::new(FakeClock(AtomicU64::new(1_000_000)));
+    let mut a = node("111111111", "A", &clock);
+    a.sm.on_server_message(&json!({
+        "type": "incoming", "connId": "lan-c1", "from": "222222222",
+        "fromName": "B", "fromPlatform": "win", "lan": true
+    }));
+    assert!(a.sm.host("lan-c1").is_some());
+    assert_eq!(a.sm.host_get_session("lan-c1").unwrap()["iceServers"], json!([]));
+    a.sm.on_signaling_offline();
+    assert!(a.sm.host("lan-c1").is_some(), "公网信令掉线不结束局域网待验证会话");
+    // 对照：公网 incoming 仍带服务器下发的 ICE 列表
+    a.sm.on_server_message(&json!({
+        "type": "incoming", "connId": "net-c1", "from": "222222222",
+        "fromName": "B", "fromPlatform": "win"
+    }));
+    assert_ne!(a.sm.host_get_session("net-c1").unwrap()["iceServers"], json!([]));
 }

@@ -27,8 +27,10 @@
   （应用在 `apps/desktop/`，纯逻辑按域拆在 `packages/` 的 20 个 `@workbench/*` 包，见 §2），`Cargo.lock` 要提交；
   例外：`apps/desktop/scripts/vendor-pi.mjs` 内部装 Pi 仍走 `npm install`（`apps/desktop/resources/pi/` 整树打进安装包，不用符号链接布局）。
 - **发布态应用清单 `requireAdministrator`（`app.manifest`，只在 release 档注入）**，整个应用以管理员运行；
-  debug 不注入。**开机自启只能走任务计划程序的登录任务**（`commands::set_autostart`，最高权限 + `--hidden`），
-  **不许写 Run 注册表项**（提权进程经 Run 项由 CreateProcess 拉起直接失败，开机自启静默失效）。理由与实测见 [float-ball.md](docs/modules/float-ball.md)。
+  debug 不注入。**开机自启不许写 Run 注册表项**（提权进程经 Run 项由 CreateProcess 拉起直接失败）：托盘界面走
+  任务计划程序的登录任务（`commands::set_autostart`，最高权限 + `--hidden`，提权 GUI 不能由 SYSTEM 服务静默拉起）；
+  远程被控端走 Windows 服务 `WorkbenchRemote`（LocalSystem，开机即起、不依赖用户登录，`--remote-service` 拉起
+  交互会话里的 `--remote-host` 无界面宿主）。理由与实测见 [float-ball.md](docs/modules/float-ball.md)。
 - 引新前端依赖先看它会不会在**运行时**去取外部资源（Vditor 按 `options.cdn` 取、默认指 unpkg）—— 这类要么随包带一份、要么别引，见 [notes.md](docs/modules/notes.md)。
 - webview 有**全局 CSP**（`tauri.conf.json` 的 `csp` / `devCsp`）：引新依赖 / 资源前先确认不被拦（见 [ipc-and-state.md](docs/modules/ipc-and-state.md)）；
   **改动只能在生产态真应用里验**（dev 与浏览器预览都不生效）。`script-src` 上的 `'unsafe-inline'` **只为 HTML 附件那一档**
@@ -41,8 +43,8 @@
   （`tungstenite` 的 `native-tls` + `sha1`/`hmac`，见 [asr.md](docs/modules/asr.md)）—— 知情引入的有限依赖，不推广到别处；
   例外三：应用内更新 `tauri-plugin-updater`（会拉进 `reqwest + rustls/ring + hyper/tokio`，实测 release exe 约 +1.65MB，
   关掉默认 `zip` feature，见 [update.md](docs/modules/update.md)）—— 同样不推广到别处；
-  例外四：远程协助（`crates/ppdesk-*` 与 `vendor/`：webrtc-rs、tokio、Windows DXGI / Media Foundation API 等，
-  从 PPDesk 移植，见 [remote-desk.md](docs/modules/remote-desk.md)）—— 知情同意的例外，同样不推广到别处。
+  例外四：远程协助（`crates/ppdesk-*` 与 `vendor/`：webrtc-rs、tokio、Windows DXGI / Media Foundation API 等）
+  —— 知情同意的例外，同样不推广到别处。
 - 唯一预装的外部程序是 **git**：同步 / 技能版本提交 / 只读探测 / Git 页只读浏览都靠它。直启 `git.exe`（`proc::run_direct`），
   **不要**经 `cmd /C`；子进程带 `GIT_TERMINAL_PROMPT=0`、`-c core.quotepath=false`、`--no-pager`，超时与失败收敛成用户提示。
   **只在用户自己那两个文件夹（笔记本、技能库）所在仓库、项目目录与 Git 页里用户打开的仓库跑 git**：前两处可写，
@@ -135,7 +137,6 @@ Element Plus **按需引入**：不写回 `app.use(ElementPlus)` / 引整包 css
 | ETF 资金流（份额 / 净值 / 净申赎 / 五年回填） | [etf](docs/modules/etf.md) |
 | Git 页（只读浏览本地仓库 / 提交历史 / 文件历史 / 两个提交的差异） | [git-client](docs/modules/git-client.md) |
 | 环境配置（运行时只读 / MySQL、Redis 启停 / 端口与进程判定） | [environment](docs/modules/environment.md) |
-| 远程协助（设备 ID + 验证码 / WebRTC 远控 / 被控端抓屏编码与键鼠注入） | [remote-desk](docs/modules/remote-desk.md) |
 | 语音识别（全局热键 / waveIn 采集 / 腾讯云 ASR WebSocket / 写剪贴板） | [asr](docs/modules/asr.md) |
 | 应用内更新（GitHub Release / tauri-plugin-updater / minisign / latest.json） | [update](docs/modules/update.md) |
 

@@ -1263,12 +1263,14 @@ const AUTOSTART_MIGRATED: &str = "autostart-run-cleanup-done";
 
 const SCHTASKS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
 
-/// 开机自启开关：用任务计划程序的登录任务，**不写 Run 注册表项**。
+/// 开机自启开关：托盘界面用任务计划程序的登录任务（最高权限），远程协助被控端用 Windows 服务
+/// `WorkbenchRemote`（开机即起、不依赖用户登录），**不写 Run 注册表项**。
 ///
 /// 发布档清单是 requireAdministrator（程序排行要管理员采 ETW），而 Windows 跑 Run 项用的是
 /// CreateProcess：提权的 exe 会以 ERROR_ELEVATION_REQUIRED 直接失败 —— 不弹 UAC、也没有任何提示
 /// （Shell-Core 的启动项事件里那条命令的结果是 PID 0），自启就这么静默失效了。
 /// 任务计划程序里勾了「使用最高权限」的登录任务由它自己用管理员令牌拉起，登录时不经过 UAC。
+/// 服务侧只跑无界面被控端（不启 Tauri/WebView2）：登录前（登录界面 / 锁屏）也能被远程控制。
 #[tauri::command(async)]
 pub fn set_autostart(enabled: bool) -> Result<(), String> {
     // 开发态不动系统启动项：把 target/debug 下的可执行文件写进开机启动没有任何意义，
@@ -1280,9 +1282,15 @@ pub fn set_autostart(enabled: bool) -> Result<(), String> {
     remove_legacy_run_entries_once();
 
     if enabled {
-        create_logon_task()
+        // 托盘界面：登录任务以最高权限拉起（提权清单的 GUI 不能从 SYSTEM 服务静默拉起）
+        create_logon_task()?;
+        // 远程被控端：开机即起的系统服务（不依赖用户登录）
+        crate::remote_service::install(&crate::paths::data_dir().join("remote"))
+            .map_err(|err| format!("设置开机自启失败：{err}"))
     } else {
-        remove_logon_task()
+        let task = remove_logon_task();
+        let service = crate::remote_service::uninstall().map_err(|err| format!("关闭开机自启失败：{err}"));
+        task.and(service)
     }
 }
 

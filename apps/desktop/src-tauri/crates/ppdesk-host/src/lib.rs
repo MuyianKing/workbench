@@ -55,12 +55,6 @@ pub trait HostEnv: Send + Sync + 'static {
     /// 控制端请求在发送端打开已保存文件所在目录（传输卡片上的文件夹图标）：在被控端用资源管理器选中该文件。
     /// 默认什么都不做（单测 / 不支持的平台）
     fn reveal_file(&self, _conn_id: &str, _path: &str) {}
-    /// 控制端在会话里请求 SSH 配对（name = 对方自填的名字，key = 对方公钥）。由应用弹窗问本机用户，
-    /// 结果经 [`HostSession::signal`] 的 `{kind:"ssh-pair-result", result}` 发回。默认不支持：直接拒绝
-    fn ssh_pair_request(&self, conn_id: &str, peer_id: &str, name: &str, key: &str) -> Result<(), String> {
-        let _ = (conn_id, peer_id, name, key);
-        Err("unsupported".into())
-    }
 }
 
 #[derive(Clone, Debug)]
@@ -86,6 +80,9 @@ pub struct HostConfig {
     pub fake_panic: FakePanic,
     /// 测试画面里把光标画进画面（PPDESK_FAKE_SCREEN_MODE=cursor，cur-caps inFrame:true）
     pub fake_cursor_in_frame: bool,
+    /// 本进程已是 SYSTEM 且活动在交互会话（开机服务拉起的无界面宿主）：注入直接跟随输入桌面
+    /// （`DesktopFollower`），不经 `--ppdesk-input-helper` 转发
+    pub privileged: bool,
     pub user_data: PathBuf,
 }
 

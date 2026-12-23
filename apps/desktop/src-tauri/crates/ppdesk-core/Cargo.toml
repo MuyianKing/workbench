@@ -9,11 +9,11 @@ license = "AGPL-3.0-only"
 ppdesk-auth = { path = "../ppdesk-auth" }
 ppdesk-signal = { path = "../ppdesk-signal" }
 serde_json = "1"
-tokio = { version = "1.44", features = ["rt-multi-thread", "macros", "sync", "time", "net"] }
+tokio = { version = "1.44", features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util"] }
 log = "0.4"
 uuid = { version = "1", features = ["v4"] }
 ring = "0.17"
 sys-locale = "0.3"
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "=0.101.0", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Cryptography"] }
+windows = { version = "=0.101.0", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Cryptography", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Networking_WinSock"] }

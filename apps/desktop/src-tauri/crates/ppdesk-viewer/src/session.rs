@@ -302,11 +302,13 @@ impl ViewerSession {
             .await
             .map_err(|e| format!("创建 PeerConnection 失败：{e}"))?;
         let pc: Arc<dyn PeerConnection> = Arc::new(pc);
-        {
+        if has_ice_servers(&cfg.ice_servers) {
             let ice = cfg.ice_servers.clone();
             tokio::task::spawn_blocking(move || {
                 log::info!("[viewer] 本机网络：{}", ppdesk_rtc::natprobe::summary(&ppdesk_rtc::natprobe::probe(&ice)))
             });
+        } else {
+            log::info!("[viewer] 局域网直连会话（无 STUN/TURN），跳过 NAT 探测与端口预测");
         }
         let negotiate = async {
             pc.set_remote_description(desc).await.map_err(|e| format!("setRemoteDescription 失败：{e}"))?;
@@ -806,6 +808,9 @@ impl Actor {
 /// （发完 answer 立刻一轮、0.5 秒后再一轮：被控端只等 1.5 秒就接受中转，见 ppdesk-host rtc_conn）。
 /// 被控端已经直连（IPv6 / 普通打洞成功）时会忽略；会话结束了就不再发
 fn spawn_punch(sh: std::sync::Weak<Shared>, ice: Value) {
+    if !has_ice_servers(&ice) {
+        return;
+    }
     tokio::spawn(async move {
         for (round, wait_ms) in [(1u32, 0u64), (2, 500)] {
             tokio::time::sleep(Duration::from_millis(wait_ms)).await;
@@ -1034,6 +1039,11 @@ fn merge_inbound(mut v: Value, ps: &PipeStats, codec: Codec, rtt_src: &str) -> V
         );
     }
     v
+}
+
+/// 局域网直连会话的 iceServers 是空数组：不需要也不做 NAT 探测与端口预测打洞
+fn has_ice_servers(v: &Value) -> bool {
+    v.as_array().is_some_and(|a| !a.is_empty())
 }
 
 #[cfg(test)]

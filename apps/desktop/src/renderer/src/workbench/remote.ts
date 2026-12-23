@@ -4,7 +4,7 @@ import { guard, invoke, listen } from './bridge'
 
 /**
  * 远程协助的通道适配：Rust 侧是 `remote_*` 命令（会话状态机、信令、被控端管线都在
- * `apps/desktop/src-tauri/src/remote.rs` 与 `crates/ppdesk-*`，见 docs/modules/remote-desk.md）。
+ * `apps/desktop/src-tauri/src/remote.rs` 与 `crates/ppdesk-*`）。
  */
 
 export function getState(): Promise<Result<RemoteState>> {

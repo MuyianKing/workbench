@@ -41,6 +41,23 @@ pub fn for_client(q: Quality, mobile: bool) -> Quality {
     }
 }
 
+/// 高清档（桌面控制端、不限宽）按编码像素数抬码率上限：1080p 基准 12Mbps，按像素数线性放大，封顶 30Mbps
+/// （Workbench 侧补充；Electron 版仍按固定 12Mbps）。其它档位与手机控制端（max_width 被压到 1600）不抬。
+pub const HD_MAX_BITRATE_CAP: u32 = 30_000_000;
+
+pub fn bitrate_for_capture(q: Quality, w: u32, h: u32) -> u32 {
+    const BASE_PIXELS: u64 = 1920 * 1080;
+    if q.level != "hd" || q.max_width != 0 || w == 0 || h == 0 {
+        return q.max_bitrate;
+    }
+    let pixels = w as u64 * h as u64;
+    if pixels <= BASE_PIXELS {
+        return q.max_bitrate;
+    }
+    let raw = (q.max_bitrate as u64 * pixels / BASE_PIXELS).min(HD_MAX_BITRATE_CAP as u64);
+    (((raw + 50_000) / 100_000) * 100_000) as u32
+}
+
 /// 传输清晰度（ctrl `{t:'clarity', v}`，rtc-common.js CLARITY）：只影响编码尺寸，不改对方系统分辨率。
 /// Auto = 跟随画质档宽度上限；Orig = 原画；Box = 缩到 w×h 框内（按长边 / 短边，竖屏也一样）。码率 / 帧率仍按画质档
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -344,6 +361,19 @@ mod tests {
         assert!(!top.auto());
         let (t2, ch, _) = top.step(Some(0.0), 30_000);
         assert!(!ch && t2.bitrate == 5_000_000);
+    }
+
+    #[test]
+    fn hd_bitrate_scales_with_capture_pixels() {
+        let hd = quality("hd").unwrap();
+        assert_eq!(bitrate_for_capture(hd, 1920, 1080), 12_000_000);
+        assert_eq!(bitrate_for_capture(hd, 1280, 720), 12_000_000, "低于 1080p 不回退到低于基础码率");
+        assert_eq!(bitrate_for_capture(hd, 2560, 1440), 21_300_000, "1440p 按像素数抬到约 21.3Mbps");
+        assert_eq!(bitrate_for_capture(hd, 3840, 2160), 30_000_000, "4K 封顶 30Mbps");
+        let m = for_client(hd, true);
+        assert_eq!(bitrate_for_capture(m, 3840, 2160), 3_000_000, "手机控制端不抬");
+        assert_eq!(bitrate_for_capture(quality("balanced").unwrap(), 3840, 2160), 5_000_000, "其它档位不抬");
+        assert_eq!(bitrate_for_capture(hd, 0, 0), 12_000_000, "尺寸未知按原值");
     }
 
     #[test]

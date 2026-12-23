@@ -11,7 +11,7 @@ license = "AGPL-3.0-only"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-# 远程协助（docs/modules/remote-desk.md）：从 PPDesk（AGPL-3.0-only，© 2026 prompt2app）移植的
+# 远程协助：从 PPDesk（AGPL-3.0-only，© 2026 prompt2app）移植的
 # 七个 crate（SPAKE2 认证 / 信令 / 抓屏编码 / 键鼠注入 / webrtc-rs 被控会话 / 核心会话状态机），
 # 以 path 依赖形式放在 crates/ 下（AGENTS.md 第 1 节的知情依赖例外）。
 ppdesk-auth = { path = "crates/ppdesk-auth" }
@@ -21,7 +21,7 @@ ppdesk-input = { path = "crates/ppdesk-input" }
 ppdesk-rtc = { path = "crates/ppdesk-rtc" }
 ppdesk-host = { path = "crates/ppdesk-host" }
 ppdesk-core = { path = "crates/ppdesk-core" }
-# 原生控制端（docs/modules/remote-desk.md）：控制端画面一律由 Rust 收流 + H.265 / H.264 硬解 +
+# 原生控制端：控制端画面一律由 Rust 收流 + H.265 / H.264 硬解 +
 # D3D11 渲染（画在透明 WebView2 下面），没有 WebView 回退；仍是同一份 PPDesk AGPL 知情依赖例外，只做 Windows。
 ppdesk-viewer = { path = "crates/ppdesk-viewer" }
 # 已经因 tauri 在编译图里（tauri 的 async_runtime 就是 tokio），这里只是把实现直接用起来
@@ -123,6 +123,12 @@ windows-sys = { version = "0.61", features = [
     # 不引日期格式化 crate
     "Win32_System_SystemInformation",
     "Win32_System_Threading",
+    # 远程协助开机服务（remote_service.rs）：SCM 服务注册与监督（Services）、交互会话 / 控制台会话
+    # （RemoteDesktop）、进程树枚举（Diagnostics_ToolHelp）—— 只给已有的 windows-sys 加 feature，
+    # 不新增 crate / 编译单元。
+    "Win32_System_Services",
+    "Win32_System_RemoteDesktop",
+    "Win32_System_Diagnostics_ToolHelp",
     # 悬浮球判断「左键还按着没有」（GetAsyncKeyState，见 ball.rs 的 drag_loop）：拖动由 Rust
     # 自己按光标位置搬窗口，左键就是「还在拖 / 该收工」的唯一凭据（松手那一下不产生任何
     # 窗口事件）。光标位置走 screen.rs 的 GetCursorPos，在已经开着的 WindowsAndMessaging 里。

@@ -30,7 +30,9 @@ apps/desktop/            桌面应用（自包含：渲染层 + Rust + 随包资
   src/relay_core.rs      网关的配置 / 密钥 / 启停 / 状态形状（注解见 modules/gateway.md）
   src/repo_git.rs        Git 页的只读仓库读取（仓库 / 分支清单 / 提交 / 目录树 / 文件历史 / 差异 / 补丁）
                          —— 注解见 modules/git-client.md
-  src/remote.rs          远程协助外壳（Core 装配 / Ui 副作用 / remote_* 命令 / viewer 窗口）—— 注解见 modules/remote-desk.md
+  src/remote.rs          远程协助外壳（Core 装配 / Ui 副作用 / remote_* 命令 / viewer 窗口）
+  src/remote_host.rs     被控端会话管理与无界面宿主（--remote-host）
+  src/remote_service.rs  远程协助开机服务 WorkbenchRemote（--remote-service / 安装卸载 / GUI 交接）
   crates/ppdesk-*        远程协助的七个上游 crate（认证 / 信令 / 媒体 / 输入 / RTC / 被控会话 / 核心）
   vendor/                webrtc-rs 0.21.2 上游补丁 crate
   src/design.rs          设计规范落盘 —— 注解见 modules/styles.md
@@ -71,7 +73,7 @@ apps/desktop/            桌面应用（自包含：渲染层 + Rust + 随包资
   oauth.example.json     OAuth 应用凭据与语音识别密钥模板（真实凭据放 oauth.local.json，不入库）
   tauri.conf.json        窗口、打包、资源映射
   app.manifest           应用清单：requireAdministrator（程序排行要管理员采 ETW）—— 注解见 modules/float-ball.md
-  nsis-hooks.nsh         卸载钩子：删开机自启的登录任务与旧 Run 项 —— 注解见 modules/float-ball.md
+  nsis-hooks.nsh         卸载钩子：停删 WorkbenchRemote 服务、删开机自启的登录任务与旧 Run 项 —— 注解见 modules/float-ball.md
   capabilities/          能力白名单
 
   src/renderer/           八个 HTML 入口：index.html（主界面）、capture.html（截图遮罩）、

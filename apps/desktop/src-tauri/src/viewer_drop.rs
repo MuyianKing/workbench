@@ -1,4 +1,4 @@
-//! 控制端窗口（viewer-*）非客户区（标题栏等）拖入文件的 Windows 兜底（见 docs/modules/remote-desk.md）。
+//! 控制端窗口（viewer-*）非客户区（标题栏等）拖入文件的 Windows 兜底。
 //!
 //! 客户区的拖放走 WebView2 自己的 HTML5 拖放（viewer 窗口关了 Tauri 的拖放处理器，浏览器进程是中等完整性，
 //! 能接普通权限资源管理器的拖入并派发 DOM drag/drop）；但窗口标题栏属于顶层窗口的非客户区，WebView2 管不到，

@@ -342,7 +342,6 @@ html[lang="en"] #btn-collapse span { display: none; }
 /* 说明文字（不支持修改的原因等）：允许换行 */
 .menu-note { padding: 6px 10px 8px; color: #aeaeb2; font-size: 12px; line-height: 1.5; white-space: normal; max-width: 300px; }
 .menu-note.warn { color: #ffb340; }
-.cursor-menu .menu-note { max-width: 280px; }
 /* 分辨率菜单：档位多时可滚动 */
 .res-menu { min-width: 260px; max-height: calc(100vh - 64px); overflow-y: auto; overscroll-behavior: contain; }
 .res-menu::-webkit-scrollbar { width: 8px; }
@@ -520,22 +519,4 @@ body.dragging #drop-hint { display: flex; }
   .netdown-card .card-sub, .nd-wait { color: #b8b8c0; }
   .nd-strong { color: #f1f1f3; }
   .netdown-card .btn.ghost { border-color: #515157; color: inherit; }
-}
-
-/* SSH 配对弹窗 */
-.ssh-dlg-mask { position: fixed; inset: 0; z-index: 9000; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, .45); }
-.ssh-dlg { width: min(560px, calc(100vw - 48px)); background: #fff; color: #1f2329; border-radius: 12px; padding: 20px 22px 16px; box-shadow: 0 12px 40px rgba(0, 0, 0, .35); font-size: 14px; line-height: 1.6; }
-.ssh-dlg h3 { margin: 0 0 10px; font-size: 16px; }
-.ssh-dlg p { margin: 0 0 10px; }
-.ssh-dlg .ssh-note { color: #8a919f; font-size: 12px; word-break: break-all; }
-.ssh-row { display: flex; align-items: center; gap: 10px; background: #f4f6f9; border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; }
-.ssh-row small { color: #8a919f; flex: none; }
-.ssh-row code { flex: 1; font-size: 12px; word-break: break-all; user-select: text; }
-.ssh-dlg-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
-.ssh-btn { border: 1px solid #d0d5dd; background: #fff; color: #1f2329; border-radius: 6px; padding: 5px 14px; font-size: 13px; cursor: pointer; flex: none; }
-.ssh-btn.primary { background: #1f6fff; border-color: #1f6fff; color: #fff; }
-@media (prefers-color-scheme: dark) {
-  .ssh-dlg { background: #1f2329; color: #e6e8eb; }
-  .ssh-row { background: #2a2f36; }
-  .ssh-btn { background: #2a2f36; color: #e6e8eb; border-color: #3a404a; }
 }

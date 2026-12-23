@@ -107,7 +107,7 @@ pub fn available(codec: VideoCodec) -> bool {
     hw_activates(codec).map(|v| !v.is_empty()).unwrap_or(false)
 }
 
-fn output_type(cfg: &EncoderConfig, profile: u32) -> Result<IMFMediaType, String> {
+fn output_type(cfg: &EncoderConfig, profile: u32, color: bool) -> Result<IMFMediaType, String> {
     // SAFETY: 标准 MF 媒体类型构造
     unsafe {
         let m = MFCreateMediaType().map_err(|e| format!("MFCreateMediaType：{e}"))?;
@@ -119,6 +119,9 @@ fn output_type(cfg: &EncoderConfig, profile: u32) -> Result<IMFMediaType, String
         m.SetUINT64(&MF_MT_PIXEL_ASPECT_RATIO, pack(1, 1)).map_err(|e| format!("PIXEL_ASPECT_RATIO：{e}"))?;
         m.SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32).map_err(|e| format!("INTERLACE_MODE：{e}"))?;
         m.SetUINT32(&MF_MT_MPEG2_PROFILE, profile).map_err(|e| format!("MPEG2_PROFILE：{e}"))?;
+        if color {
+            super::mf::set_bt709_attrs(&m);
+        }
         Ok(m)
     }
 }
@@ -225,13 +228,19 @@ impl HwMfEncoder {
             let mut out_ok = false;
             let mut last = format!("SetOutputType({}) 失败", cfg.codec.name());
             for &profile in profiles {
-                let m = output_type(cfg, profile)?;
-                match t.SetOutputType(0, &m, 0) {
-                    Ok(()) => {
-                        out_ok = true;
-                        break;
+                // 先带色彩属性，MFT 不认就退回不带（不让新属性挡住建编码器）
+                for color in [true, false] {
+                    let m = output_type(cfg, profile, color)?;
+                    match t.SetOutputType(0, &m, 0) {
+                        Ok(()) => {
+                            out_ok = true;
+                            break;
+                        }
+                        Err(e) => last = format!("SetOutputType({})：{e}", cfg.codec.name()),
                     }
-                    Err(e) => last = format!("SetOutputType({})：{e}", cfg.codec.name()),
+                }
+                if out_ok {
+                    break;
                 }
             }
             if !out_ok {
@@ -263,6 +272,7 @@ impl HwMfEncoder {
                 let _ = c.SetValue(&CODECAPI_AVEncCommonMeanBitRate, &VARIANT::from(cfg.bitrate));
                 // 画质优先：硬件编码器默认偏速度，这里把质量/速度权衡调到高质量端（不支持的 MFT 会忽略）
                 let _ = c.SetValue(&CODECAPI_AVEncCommonQualityVsSpeed, &VARIANT::from(80u32));
+                super::mf::set_bt709_codec(c);
             }
         }
         let (provides, out_size, seq, gen) = unsafe { Self::configure_types(t, cfg) }?;

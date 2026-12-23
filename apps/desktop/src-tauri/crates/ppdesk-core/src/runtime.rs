@@ -6,6 +6,7 @@
 //! - 信令事件由「信令事件任务」按顺序交给 SessionManager，等价于 Electron 主进程的事件循环。
 
 use crate::app::{AppCore, AppInfo, SignalStatus};
+use crate::lan::{Lan, LanEvent, LanIdentity, Route};
 use crate::session::{Clock, Effect, Options, SessionManager, SystemClock, Timer, Transport, PRESENCE_INTERVAL_MS};
 use crate::store::Store;
 use ppdesk_signal::{RegisterInfo, SignalClient, SignalEvent};
@@ -24,17 +25,44 @@ pub trait Ui: Send + Sync + 'static {
     fn apply(&self, core: &Core, effect: Effect);
 }
 
-struct SignalTransport(OnceLock<SignalClient>);
+struct SignalTransport {
+    signal: OnceLock<SignalClient>,
+    lan: Lan,
+}
 
 impl Transport for SignalTransport {
     fn send(&self, msg: &Value) -> bool {
-        self.0.get().map(|s| s.send(msg)).unwrap_or(false)
+        let ty = msg.get("type").and_then(Value::as_str).unwrap_or("");
+        let conn_id = msg.get("connId").and_then(Value::as_str).unwrap_or("");
+        if ty == "connect" {
+            let target = msg.get("targetId").and_then(Value::as_str).unwrap_or("");
+            if self.lan.has_target(target) {
+                if self.lan.start_viewer_connect(conn_id, target) {
+                    log::info!("[lan] 通过局域网连接 {} {conn_id}", crate::session::fmt_id(target));
+                    return true;
+                }
+                return false;
+            }
+        } else if ty == "signal" || ty == "bye" || ty == "session-active" || ty == "session-relay" {
+            match self.lan.route(msg) {
+                Route::Sent => return true,
+                Route::Failed => return false,
+                Route::NotLan => {}
+            }
+        }
+        self.signal.get().map(|s| s.send(msg)).unwrap_or(false)
     }
     fn online(&self) -> bool {
-        self.0.get().map(|s| s.online()).unwrap_or(false)
+        self.signal.get().map(|s| s.online()).unwrap_or(false)
     }
     fn ice_servers(&self) -> Value {
-        self.0.get().map(|s| s.ice_servers()).unwrap_or(Value::Array(vec![]))
+        self.signal.get().map(|s| s.ice_servers()).unwrap_or(Value::Array(vec![]))
+    }
+    fn has_lan_target(&self, target_id: &str) -> bool {
+        self.lan.has_target(target_id)
+    }
+    fn send_server(&self, msg: &Value) -> bool {
+        self.signal.get().map(|s| s.send(msg)).unwrap_or(false)
     }
 }
 
@@ -61,6 +89,7 @@ struct Inner {
     app: Mutex<AppCore>,
     fx_tx: mpsc::UnboundedSender<Vec<Effect>>,
     signal: SignalClient,
+    lan: Lan,
     presence: Notify,
     push_pending: AtomicBool,
     ui: OnceLock<Arc<dyn Ui>>,
@@ -86,7 +115,15 @@ impl Core {
             store.data.language,
             crate::i18n::system_locale().unwrap_or_default()
         );
-        let transport = Arc::new(SignalTransport(OnceLock::new()));
+        let initial_identity = LanIdentity {
+            device_id: store.data.device_id.clone().unwrap_or_default(),
+            device_name: store.data.device_name.clone(),
+            platform: cfg.info.platform.clone(),
+            allow_remote: store.data.allow_remote,
+        };
+        let rt = tokio::runtime::Handle::current();
+        let (lan, lan_rx) = Lan::new(initial_identity, rt.clone());
+        let transport = Arc::new(SignalTransport { signal: OnceLock::new(), lan: lan.clone() });
         let sm = SessionManager::new(
             store,
             transport.clone(),
@@ -127,22 +164,25 @@ impl Core {
             }),
             ev_tx,
         );
-        let _ = transport.0.set(signal.clone());
+        let _ = transport.signal.set(signal.clone());
         let inner = Arc::new(Inner {
             app: Mutex::new(app),
             fx_tx,
             signal,
+            lan,
             presence: Notify::new(),
             push_pending: AtomicBool::new(false),
             ui: OnceLock::new(),
             e2e_dir: cfg.e2e_dir,
             user_data: cfg.user_data,
-            rt: tokio::runtime::Handle::current(),
+            rt,
         });
         let _ = weak.set(Arc::downgrade(&inner));
         let core = Core(inner);
         tokio::spawn(effect_loop(core.clone(), fx_rx));
         tokio::spawn(signal_loop(core.clone(), ev_rx));
+        tokio::spawn(lan_event_loop(core.clone(), lan_rx));
+        core.0.lan.start();
         let c = core.clone();
         tokio::spawn(async move {
             let mut iv = tokio::time::interval(Duration::from_millis(PRESENCE_INTERVAL_MS));
@@ -182,6 +222,12 @@ impl Core {
         let mut g = self.0.app.lock().unwrap_or_else(|p| p.into_inner());
         let r = f(&mut g);
         let fx = g.sm.take_effects();
+        self.0.lan.update_identity(LanIdentity {
+            device_id: g.sm.store.data.device_id.clone().unwrap_or_default(),
+            device_name: g.sm.store.data.device_name.clone(),
+            platform: g.info.platform.clone(),
+            allow_remote: g.sm.store.data.allow_remote,
+        });
         if !fx.is_empty() {
             let _ = self.0.fx_tx.send(fx);
         }
@@ -263,6 +309,15 @@ fn schedule(core: &Core, ms: u64, t: Timer) {
         tokio::time::sleep(Duration::from_millis(ms)).await;
         c.with(|a| a.sm.on_timer(&t));
     });
+}
+
+async fn lan_event_loop(core: Core, mut rx: mpsc::UnboundedReceiver<LanEvent>) {
+    while let Some(ev) = rx.recv().await {
+        match ev {
+            LanEvent::Message(msg) => core.with(|a| a.sm.on_server_message(&msg)),
+            LanEvent::ConnectFailed { conn_id } => core.with(|a| a.sm.on_lan_connect_failed(&conn_id)),
+        }
+    }
 }
 
 async fn signal_loop(core: Core, mut rx: mpsc::UnboundedReceiver<SignalEvent>) {

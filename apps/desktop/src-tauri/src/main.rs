@@ -52,6 +52,8 @@ mod project_git;
 mod qoder_cleanup;
 mod relay_core;
 mod remote;
+mod remote_host;
+mod remote_service;
 mod native;
 mod viewer_drop;
 mod repo_git;
@@ -590,12 +592,20 @@ fn main() {
     // 第一件事：release 档 panic 直接中止进程，只有这个钩子能把那一下记下来
     panic_log::install();
 
-    // 远程协助锁屏输入辅助进程（docs/modules/remote-desk.md）：被控端用活动会话 winlogon.exe 的 SYSTEM
+    // 远程协助锁屏输入辅助进程：被控端用活动会话 winlogon.exe 的 SYSTEM
     // 令牌拉起本可执行文件（`--ppdesk-input-helper <端口> <令牌> [日志]`），不是用户启动的应用；
     // 必须在单实例插件与 Tauri 初始化之前分流。
     let raw_args: Vec<std::ffi::OsString> = std::env::args_os().collect();
     if raw_args.get(1).is_some_and(|a| a.to_string_lossy() == "--ppdesk-input-helper") {
         std::process::exit(ppdesk_input::run_helper_cli(&raw_args[2..]));
+    }
+    // 远程协助开机服务：SCM 服务模式与无界面被控端宿主，
+    // 同样不是用户启动的应用，必须在单实例插件与 Tauri 初始化之前分流。
+    if raw_args.get(1).is_some_and(|a| a.to_string_lossy() == "--remote-service") {
+        std::process::exit(remote_service::run_service_cli(&raw_args[2..]));
+    }
+    if raw_args.get(1).is_some_and(|a| a.to_string_lossy() == "--remote-host") {
+        std::process::exit(remote_host::run_headless_cli(&raw_args[2..]));
     }
 
     let builder = tauri::Builder::default();
@@ -849,6 +859,9 @@ fn main() {
             commands::zentao_notify,
             commands::zentao_products,
             commands::zentao_open_site,
+            commands::zentao_verify,
+            commands::zentao_config_save,
+            commands::zentao_key_state,
             commands::check_port,
             commands::kill_port_process,
             commands::reveal,
@@ -859,9 +872,6 @@ fn main() {
             env::env_set_service_executable,
             env::env_spawn_detached,
             commands::spawn_session,
-            commands::zentao_verify,
-            commands::zentao_config_save,
-            commands::zentao_key_state,
             commands::session_write,
             commands::frontend_error,
             commands::stop_session,

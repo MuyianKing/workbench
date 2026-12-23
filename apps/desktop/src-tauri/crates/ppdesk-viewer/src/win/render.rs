@@ -6,7 +6,8 @@
 //!   - `dcomp-noblur`：同上但不改窗口透明（对照实验用）；
 //!   - `child`：新建一个子窗口放在 WebView2 容器下面（不接收输入），DirectComposition 目标挂在这个子窗口上。
 //! - 呈现线程：NV12（DXVA 纹理的两个平面视图，或系统内存 NV12 上传成 R8 + R8G8）/ I420（三个 R8）→ 一个覆盖视口的三角形，
-//!   像素着色器按帧的矩阵和范围做 YUV → RGB；原始大小 1:1 时用最近邻采样。
+//!   像素着色器按帧的矩阵和范围做 YUV → RGB；原始大小 1:1 时用最近邻采样；缩小用自适应 Catmull-Rom 4×4
+//!   （线性取点）叠轻锐化 0.4，合成单 pass 6×6 核。
 //! - 上屏时刻：Present 之后等交换链的可等待对象（帧被 DWM 取走合成时置位），再按 DWM 的合成节拍
 //!   （`DwmGetCompositionTimingInfo` 的上次垂直同步 + 刷新周期）推到**下一次垂直同步**作为显示时刻——与 WebView 播放的
 //!   rVFC expectedDisplayTime 同义（取不到节拍时用置位时刻并标为估计值）；窗口最小化 / 被遮住时等不到就跳过（不计上屏）。
@@ -64,27 +65,42 @@ VOut vs(uint vid : SV_VertexID) {
     o.uv = lerp(uvRect.xy, uvRect.zw, t);
     return o;
 }
-// Catmull-Rom 核（4×4 双三次，放大时用；带负瓣＝轻微锐化，比双线性清楚）
+// Catmull-Rom 核（4×4 双三次，放大与缩小都用；带负瓣＝轻微锐化，比双线性清楚）
 float cubic(float x) {
     float a = abs(x);
     if (a < 1.0) return (1.5 * a - 2.5) * a * a + 1.0;
     if (a < 2.0) return ((-0.5 * a + 2.5) * a - 4.0) * a + 2.0;
     return 0.0;
 }
-// 亮度：1:1 最近邻；放大 Catmull-Rom 4×4；缩小 4×4 网格超采样抗锯齿（texel/ratio 由 CPU 填）
+// 缩小后轻锐化：对缩小结果做 3×3 高斯 unsharp（amount 0.4），等价于把 Catmull-Rom 与模糊合成一个 6×6 核
+static const float DOWN_SHARP = 0.4;
+// 缩小：按 ratio 自适应支撑的 Catmull-Rom 4×4（核在输出像素空间求值，支撑 ±2 输出像素）+ 轻锐化，线性取点
+float luma_down(float2 uv) {
+    float2 pos = (uv / texel.xy - 0.5) / ratio.xy;
+    float2 base = floor(pos);
+    float2 f = pos - base;
+    float sum = 0.0;
+    float wsum = 0.0;
+    [unroll] for (int j = -2; j <= 3; j++) {
+        float ty = float(j) - f.y;
+        float ky = cubic(ty);
+        float bky = 0.25 * cubic(ty - 1.0) + 0.5 * ky + 0.25 * cubic(ty + 1.0);
+        [unroll] for (int k = -2; k <= 3; k++) {
+            float tx = float(k) - f.x;
+            float kx = cubic(tx);
+            float bkx = 0.25 * cubic(tx - 1.0) + 0.5 * kx + 0.25 * cubic(tx + 1.0);
+            float w = (1.0 + DOWN_SHARP) * kx * ky - DOWN_SHARP * bkx * bky;
+            float2 tc = ((base + float2(k, j)) * ratio.xy + 0.5) * texel.xy;
+            sum += w * t0.SampleLevel(s0, tc, 0).r;
+            wsum += w;
+        }
+    }
+    return sum / wsum;
+}
+// 亮度：1:1 最近邻；放大 Catmull-Rom 4×4；缩小自适应 Catmull-Rom 4×4 + 轻锐化
 float luma(float2 uv) {
     if (ratio.z > 0.5) return t0.SampleLevel(s0, uv, 0).r;
-    if (ratio.x > 1.0 || ratio.y > 1.0) {
-        float2 stepv = ratio.xy * texel.xy * 0.25;
-        float2 p = uv - stepv * 2.0 + stepv * 0.5;
-        float sum = 0.0;
-        [unroll] for (int j = 0; j < 4; j++) {
-            [unroll] for (int k = 0; k < 4; k++) {
-                sum += t0.SampleLevel(s0, p + float2(k, j) * stepv, 0).r;
-            }
-        }
-        return sum / 16.0;
-    }
+    if (ratio.x > 1.0 || ratio.y > 1.0) return luma_down(uv);
     float2 pos = uv / texel.xy - 0.5;
     float2 base = floor(pos);
     float2 f = pos - base;
@@ -101,13 +117,44 @@ float luma(float2 uv) {
     }
     return sum / wsum;
 }
-// NV12 色度：1:1 或放大双线性；缩小 2×2 网格
+// 色度（半分辨率，texel 是亮度的 2 倍）：1:1 最近邻；色度缩小（画面缩到不足源一半）自适应 Catmull-Rom + 线性取点；
+// 其余（色度放大）固定支撑 Catmull-Rom 4×4
 float2 chroma_nv12(float2 uv) {
-    if (ratio.z > 0.5 || (ratio.x <= 1.0 && ratio.y <= 1.0)) return t1.SampleLevel(s0, uv, 0).rg;
-    float2 stepv = ratio.xy * texel.xy * 0.5;
-    float2 p = uv - stepv + stepv * 0.5;
-    return (t1.SampleLevel(s0, p, 0).rg + t1.SampleLevel(s0, p + float2(stepv.x, 0.0), 0).rg
-          + t1.SampleLevel(s0, p + float2(0.0, stepv.y), 0).rg + t1.SampleLevel(s0, p + stepv, 0).rg) * 0.25;
+    if (ratio.z > 0.5) return t1.SampleLevel(s0, uv, 0).rg;
+    float2 ctex = texel.xy * 2.0;
+    float2 cs = ratio.xy * 0.5;
+    if (cs.x > 1.0 || cs.y > 1.0) {
+        float2 pos = (uv / ctex - 0.5) / cs;
+        float2 base = floor(pos);
+        float2 f = pos - base;
+        float2 sum = 0.0;
+        float wsum = 0.0;
+        [unroll] for (int j = -1; j <= 2; j++) {
+            float wy = cubic(float(j) - f.y);
+            [unroll] for (int k = -1; k <= 2; k++) {
+                float w = wy * cubic(float(k) - f.x);
+                float2 tc = ((base + float2(k, j)) * cs + 0.5) * ctex;
+                sum += w * t1.SampleLevel(s0, tc, 0).rg;
+                wsum += w;
+            }
+        }
+        return sum / wsum;
+    }
+    float2 pos = uv / ctex - 0.5;
+    float2 base = floor(pos);
+    float2 f = pos - base;
+    float2 sum = 0.0;
+    float wsum = 0.0;
+    [unroll] for (int j = -1; j <= 2; j++) {
+        float wy = cubic(float(j) - f.y);
+        [unroll] for (int k = -1; k <= 2; k++) {
+            float w = wy * cubic(float(k) - f.x);
+            float2 tc = (base + float2(k, j) + 0.5) * ctex;
+            sum += w * t1.SampleLevel(s1, tc, 0).rg;
+            wsum += w;
+        }
+    }
+    return sum / wsum;
 }
 float4 yuv(float y, float u, float v) {
     float4 c = float4(y, u, v, 1.0);
@@ -117,26 +164,48 @@ float4 ps_nv12(VOut i) : SV_Target {
     float2 c = chroma_nv12(i.uv);
     return yuv(luma(i.uv), c.x, c.y);
 }
-float4 ps_i420(VOut i) : SV_Target {
-    float u = 0.0;
-    float v = 0.0;
-    if (ratio.z > 0.5 || (ratio.x <= 1.0 && ratio.y <= 1.0)) {
-        u = t1.SampleLevel(s0, i.uv, 0).r;
-        v = t2.SampleLevel(s0, i.uv, 0).r;
-    } else {
-        float2 stepv = ratio.xy * texel.xy * 0.5;
-        float2 p = i.uv - stepv + stepv * 0.5;
-        [unroll] for (int j = 0; j < 2; j++) {
-            [unroll] for (int k = 0; k < 2; k++) {
-                float2 q = p + float2(k, j) * stepv;
-                u += t1.SampleLevel(s0, q, 0).r;
-                v += t2.SampleLevel(s0, q, 0).r;
+float2 chroma_i420(float2 uv) {
+    if (ratio.z > 0.5) {
+        return float2(t1.SampleLevel(s0, uv, 0).r, t2.SampleLevel(s0, uv, 0).r);
+    }
+    float2 ctex = texel.xy * 2.0;
+    float2 cs = ratio.xy * 0.5;
+    if (cs.x > 1.0 || cs.y > 1.0) {
+        float2 pos = (uv / ctex - 0.5) / cs;
+        float2 base = floor(pos);
+        float2 f = pos - base;
+        float2 sum = 0.0;
+        float wsum = 0.0;
+        [unroll] for (int j = -1; j <= 2; j++) {
+            float wy = cubic(float(j) - f.y);
+            [unroll] for (int k = -1; k <= 2; k++) {
+                float w = wy * cubic(float(k) - f.x);
+                float2 tc = ((base + float2(k, j)) * cs + 0.5) * ctex;
+                sum += w * float2(t1.SampleLevel(s0, tc, 0).r, t2.SampleLevel(s0, tc, 0).r);
+                wsum += w;
             }
         }
-        u *= 0.25;
-        v *= 0.25;
+        return sum / wsum;
     }
-    return yuv(luma(i.uv), u, v);
+    float2 pos = uv / ctex - 0.5;
+    float2 base = floor(pos);
+    float2 f = pos - base;
+    float2 sum = 0.0;
+    float wsum = 0.0;
+    [unroll] for (int j = -1; j <= 2; j++) {
+        float wy = cubic(float(j) - f.y);
+        [unroll] for (int k = -1; k <= 2; k++) {
+            float w = wy * cubic(float(k) - f.x);
+            float2 tc = (base + float2(k, j) + 0.5) * ctex;
+            sum += w * float2(t1.SampleLevel(s1, tc, 0).r, t2.SampleLevel(s1, tc, 0).r);
+            wsum += w;
+        }
+    }
+    return sum / wsum;
+}
+float4 ps_i420(VOut i) : SV_Target {
+    float2 c = chroma_i420(i.uv);
+    return yuv(luma(i.uv), c.x, c.y);
 }
 "#;
 
@@ -734,12 +803,12 @@ impl Presenter for D3dPresenter {
                     let uv = [place.uv.x * su, place.uv.y * sv, (place.uv.x + place.uv.w) * su, (place.uv.y + place.uv.h) * sv];
                     let texel = [1.0 / b.tex_w.max(1) as f32, 1.0 / b.tex_h.max(1) as f32, 0.0, 0.0];
                     let vp = place.viewport;
-                    let ratio = [
-                        ((uv[2] - uv[0]) * b.tex_w as f32) / vp.w.max(1.0),
-                        ((uv[3] - uv[1]) * b.tex_h as f32) / vp.h.max(1.0),
-                        if place.pixel_exact { 1.0 } else { 0.0 },
-                        0.0,
-                    ];
+                    let scale_x = ((uv[2] - uv[0]) * b.tex_w as f32) / vp.w.max(1.0);
+                    let scale_y = ((uv[3] - uv[1]) * b.tex_h as f32) / vp.h.max(1.0);
+                    // 适应窗口恰好 1:1（只差不到半个百分点）也走点采样：不白做双三次、字不发虚
+                    let unit = (scale_x - 1.0).abs() < 0.005 && (scale_y - 1.0).abs() < 0.005;
+                    let point = place.pixel_exact || unit;
+                    let ratio = [scale_x, scale_y, if point { 1.0 } else { 0.0 }, 0.0];
                     let mut cbd = [0f32; 24];
                     cbd[..4].copy_from_slice(&uv);
                     cbd[4..8].copy_from_slice(&rows[0]);
@@ -766,13 +835,11 @@ impl Presenter for D3dPresenter {
                     ctx.PSSetShader(if b.nv12 { &self.ps_nv12 } else { &self.ps_i420 }, None);
                     ctx.PSSetConstantBuffers(0, Some(&[Some(self.cb.clone())]));
                     ctx.PSSetShaderResources(0, Some(&b.srvs));
-                    // s0：1:1 用最近邻、其它用线性（缩小网格采样）；s1 恒为最近邻（双三次逐 texel 取样）
+                    // s0：1:1（原始大小或恰好 1:1 的适应窗口）用最近邻、其它用线性（缩小取点靠线性插值定位）；
+                    // s1 恒为最近邻（放大 / 色度 Catmull-Rom 逐 texel 取样）
                     ctx.PSSetSamplers(
                         0,
-                        Some(&[
-                            Some(if place.pixel_exact { self.point.clone() } else { self.linear.clone() }),
-                            Some(self.point.clone()),
-                        ]),
+                        Some(&[Some(if point { self.point.clone() } else { self.linear.clone() }), Some(self.point.clone())]),
                     );
                     ctx.Draw(3, 0);
                     // 解绑：不让上下文持有解码纹理和后缓冲区（ResizeBuffers 要求没有引用）

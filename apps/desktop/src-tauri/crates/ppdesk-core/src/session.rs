@@ -58,6 +58,14 @@ pub trait Transport: Send + Sync {
     fn send(&self, msg: &Value) -> bool;
     fn online(&self) -> bool;
     fn ice_servers(&self) -> Value;
+    /// 目标设备是否在局域网里可直达（由局域网发现维护）；默认没有局域网通道
+    fn has_lan_target(&self, _target_id: &str) -> bool {
+        false
+    }
+    /// 忽略局域网通道，直接发给信令服务器（局域网建连失败后回退时用）
+    fn send_server(&self, msg: &Value) -> bool {
+        self.send(msg)
+    }
 }
 
 pub trait Clock: Send + Sync {
@@ -221,6 +229,8 @@ pub struct Controller {
     pub native: NativeState,
     /// 服务器告知中转会话已满（relay-full）：这次只试直连（去掉 TURN），直连失败时页面提示人数已满
     pub relay_full: bool,
+    /// 本次会话信令走局域网（不经公网信令服务器，ICE 只收集 host 候选）
+    pub lan: bool,
 }
 
 pub struct Host {
@@ -239,6 +249,8 @@ pub struct Host {
     pending: Option<auth::HostVerified>,
     /// incoming 带 relayFull：服务器中转会话已满，这次只试直连
     relay_full: bool,
+    /// 本次会话信令走局域网（incoming 由本机局域网监听投递）
+    lan: bool,
 }
 
 pub struct Options {
@@ -410,12 +422,20 @@ impl SessionManager {
         if self.transport.send(&msg) {
             return true;
         }
+        if self.conn_is_lan(conn_id) {
+            return false;
+        }
         // 信令正在重连（如切换网络）：先存着，上线后补发；服务器对已建立的会话保留 30 秒
         let mut q = self.pending_signals.lock().unwrap_or_else(|e| e.into_inner());
         if q.len() < PENDING_SIGNAL_MAX {
             q.push((self.now(), msg));
         }
         false
+    }
+
+    fn conn_is_lan(&self, conn_id: &str) -> bool {
+        self.controllers.iter().any(|c| c.conn_id == conn_id && c.lan)
+            || self.hosts.iter().any(|h| h.conn_id == conn_id && h.lan)
     }
 
     pub fn pending_signals(&self) -> usize {
@@ -428,11 +448,35 @@ impl SessionManager {
         if self.transport.send(&msg) {
             return true;
         }
+        if self.conn_is_lan(conn_id) {
+            return false;
+        }
         // 信令暂时离线：记下来，重新上线后补发，避免服务器和对端残留会话
         if self.pending_byes.len() < 100 {
             self.pending_byes.push(msg);
         }
         false
+    }
+
+    /// 局域网 TCP 信令建连失败：服务器在线就悄悄回退公网信令，否则按对方离线报错
+    pub fn on_lan_connect_failed(&mut self, conn_id: &str) {
+        let Some(i) = self.ctl_idx(conn_id) else { return };
+        if self.controllers[i].state != CState::Connecting {
+            return;
+        }
+        if self.transport.online() {
+            self.controllers[i].lan = false;
+            let peer = self.controllers[i].peer_id.clone();
+            log::info!("[session] 局域网信令连接失败，改走服务器 {conn_id}");
+            let msg = json!({"type": "connect", "targetId": peer, "connId": conn_id});
+            if !self.transport.send_server(&msg) {
+                self.deliver_viewer(conn_id, json!({"kind": "connect-error", "reason": "server-offline"}));
+                self.end_controller(conn_id, "server-offline", false);
+            }
+            return;
+        }
+        self.deliver_viewer(conn_id, json!({"kind": "connect-error", "reason": "offline"}));
+        self.end_controller(conn_id, "offline", false);
     }
 
     pub fn pending_byes(&self) -> usize {
@@ -467,8 +511,11 @@ impl SessionManager {
         self.deliver_viewer(conn_id, json!({"kind": "relay-full"}));
     }
 
-    /// 这个会话用的 ICE 服务器：中转已满时去掉 TURN 只留 STUN
-    fn ice_for(&self, relay_full: bool) -> Value {
+    /// 这个会话用的 ICE 服务器：局域网会话给空数组（只用 host 候选），中转已满时去掉 TURN 只留 STUN
+    fn ice_for(&self, relay_full: bool, lan: bool) -> Value {
+        if lan {
+            return Value::Array(vec![]);
+        }
         let list = self.transport.ice_servers();
         if relay_full {
             without_turn(&list)
@@ -477,15 +524,20 @@ impl SessionManager {
         }
     }
 
-    /// 信令断开：还没建立的会话直接结束；已建立的会话走 P2P，保留
+    /// 信令断开：还没建立的（公网信令）会话直接结束；已建立的会话与走局域网的会话保留
     pub fn on_signaling_offline(&mut self) {
-        let ids: Vec<String> =
-            self.controllers.iter().filter(|c| c.state != CState::Ended && c.state != CState::Active).map(|c| c.conn_id.clone()).collect();
+        let ids: Vec<String> = self
+            .controllers
+            .iter()
+            .filter(|c| !c.lan && c.state != CState::Ended && c.state != CState::Active)
+            .map(|c| c.conn_id.clone())
+            .collect();
         for id in ids {
             self.deliver_viewer(&id, json!({"kind": "connect-error", "reason": "server-offline"}));
             self.end_controller(&id, "server-offline", false);
         }
-        let ids: Vec<String> = self.hosts.iter().filter(|h| h.state != HState::Active).map(|h| h.conn_id.clone()).collect();
+        let ids: Vec<String> =
+            self.hosts.iter().filter(|h| !h.lan && h.state != HState::Active).map(|h| h.conn_id.clone()).collect();
         for id in ids {
             self.end_host(&id, "server-offline", false);
         }
@@ -555,7 +607,8 @@ impl SessionManager {
         if Some(&id) == self.store.data.device_id.as_ref() {
             return json!({"ok": false, "error": pick("不能远程控制本机", "Cannot remote control this computer")});
         }
-        if !self.transport.online() {
+        let lan = self.transport.has_lan_target(&id);
+        if !self.transport.online() && !lan {
             return json!({"ok": false, "error": pick("尚未连接到服务器，请稍后再试", "Not connected to the server yet. Try again later.")});
         }
         if let Some(c) = self.controllers.iter().find(|c| c.peer_id == id && c.state != CState::Ended) {
@@ -606,6 +659,7 @@ impl SessionManager {
             close_prompt: false,
             native: NativeState::Off,
             relay_full: false,
+            lan,
         });
         self.fx(Effect::OpenViewer {
             label,
@@ -632,8 +686,10 @@ impl SessionManager {
         let peer = c.peer_id.clone();
         self.fx(Effect::Schedule(CONNECT_TIMEOUT_MS, Timer::ControllerConnect(conn_id.into())));
         if !self.transport.send(&json!({"type": "connect", "targetId": peer, "connId": conn_id})) {
-            self.deliver_viewer(conn_id, json!({"kind": "connect-error", "reason": "server-offline"}));
-            self.end_controller(conn_id, "server-offline", false);
+            let lan = self.controllers[i].lan;
+            let reason = if lan { "offline" } else { "server-offline" };
+            self.deliver_viewer(conn_id, json!({"kind": "connect-error", "reason": reason}));
+            self.end_controller(conn_id, reason, false);
         }
     }
 
@@ -650,9 +706,11 @@ impl SessionManager {
         }
         c.conn_id = new_uuid();
         c.relay_full = false;
+        c.lan = self.transport.has_lan_target(&c.peer_id);
         let conn_id = c.conn_id.clone();
+        let lan = c.lan;
         self.controllers.push(c);
-        if !self.transport.online() {
+        if !self.transport.online() && !lan {
             let i = self.controllers.len() - 1;
             self.controllers[i].state = CState::Ended;
             self.deliver_viewer(&conn_id, json!({"kind": "connect-error", "reason": "server-offline"}));
@@ -826,7 +884,7 @@ impl SessionManager {
                     c.native = NativeState::Pending { offer: sdp.clone(), ice: vec![] };
                     let label = c.label.clone();
                     let relay_full = c.relay_full;
-                    let ice_servers = self.ice_for(relay_full);
+                    let ice_servers = self.ice_for(relay_full, self.controllers[i].lan);
                     self.fx(Effect::NativeOffer { label, conn_id, sdp: sdp_text(Some(&sdp)).to_string(), ice_servers });
                     return;
                 }
@@ -881,7 +939,7 @@ impl SessionManager {
             "peerId": c.peer_id,
             "peerName": c.peer_name,
             "peerPlatform": c.peer_platform,
-            "iceServers": self.ice_for(c.relay_full),
+            "iceServers": self.ice_for(c.relay_full, c.lan),
             "relayFull": c.relay_full,
             "defaultQuality": self.store.data.default_quality,
         }))
@@ -1241,6 +1299,7 @@ impl SessionManager {
                 Some(v) => self.evict_pending(&v),
             }
         }
+        let lan = msg.get("lan") == Some(&Value::Bool(true));
         self.hosts.push(Host {
             conn_id: conn_id.into(),
             peer_id: from.into(),
@@ -1256,8 +1315,9 @@ impl SessionManager {
             confirm_seq: 0,
             pending: None,
             relay_full: msg.get("relayFull") == Some(&Value::Bool(true)),
+            lan,
         });
-        log::info!("[session] 收到连接请求 {conn_id} 来自 {}", fmt_id(from));
+        log::info!("[session] 收到{}连接请求 {conn_id} 来自 {}", if lan { "局域网" } else { "" }, fmt_id(from));
         self.fx(Effect::Schedule(AUTH_TIMEOUT_MS, Timer::HostAuth(conn_id.into())));
         self.send_challenge(conn_id);
     }
@@ -1487,7 +1547,7 @@ impl SessionManager {
         h.state = HState::Active;
         h.key = Some(result.key);
         h.started_at = now;
-        let (peer_id, peer_platform, relay_full) = (h.peer_id.clone(), h.peer_platform.clone(), h.relay_full);
+        let (peer_id, peer_platform, relay_full, lan) = (h.peer_id.clone(), h.peer_platform.clone(), h.relay_full, h.lan);
         self.send_signal(
             conn_id,
             // matched：这次匹配的是固定密码还是临时验证码（控制端只记住固定密码，见 docs/protocol.md）；与 via 相同
@@ -1500,7 +1560,7 @@ impl SessionManager {
             conn_id: conn_id.into(),
             peer_id,
             peer_platform,
-            ice_servers: self.ice_for(relay_full),
+            ice_servers: self.ice_for(relay_full, lan),
             quality: self.store.data.default_quality.clone(),
         });
         self.changed();
@@ -1583,7 +1643,7 @@ impl SessionManager {
             "peerId": h.peer_id,
             "peerName": h.peer_name,
             "peerPlatform": h.peer_platform,
-            "iceServers": self.ice_for(h.relay_full),
+            "iceServers": self.ice_for(h.relay_full, h.lan),
             "quality": self.store.data.default_quality,
         }))
     }

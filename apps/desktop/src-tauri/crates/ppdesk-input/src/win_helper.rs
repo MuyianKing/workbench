@@ -1,4 +1,4 @@
-//! Windows 锁屏 / 安全桌面输入辅助（docs/modules/remote-desk.md）。
+//! Windows 锁屏 / 安全桌面输入辅助。
 //!
 //! 锁屏、登录界面与 UAC 确认框都在 `WinSta0\Winlogon` 安全桌面上（SYSTEM 完整性级别）。应用进程即使以
 //! 管理员运行（High 完整性级别）也打不到这个桌面：`SendInput` 返回拒绝访问，`OpenInputDesktop` 也拿不到

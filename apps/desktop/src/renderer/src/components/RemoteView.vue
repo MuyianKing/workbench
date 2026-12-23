@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import type { InputInstance } from 'element-plus'
 import type { RemoteDevice, RemoteState } from '@/types'
-import { Connection, CopyDocument, Monitor, Refresh } from '@element-plus/icons-vue'
+import { Connection, CopyDocument, Hide, Key, Monitor, Refresh, View } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { computed, onActivated, onMounted, onUnmounted, ref } from 'vue'
+import AppDialog from '@/components/AppDialog.vue'
 
 /**
  * 远程协助页：本机设备 ID / 验证码 / 允许被控开关 + 连接别人的设备。
@@ -11,15 +13,25 @@ import { computed, onActivated, onMounted, onUnmounted, ref } from 'vue'
  * 控制端画面走独立的 viewer 窗口（`remote-viewer.html`），由后台打开。
  */
 
+const VERIFY_OPTIONS = [
+  { label: '临时验证码', value: 'temp' },
+  { label: '固定密码', value: 'fixed' },
+  { label: '两者都用', value: 'both' },
+]
+
 const state = ref<RemoteState | null>(null)
 const devices = ref<RemoteDevice[]>([])
 const loadError = ref('')
 const loading = ref(true)
 const connectInput = ref('')
+const connectError = ref('')
 let unlistenState: (() => void) | null = null
 let unlistenToast: (() => void) | null = null
 
 const formattedId = computed(() => formatId(state.value?.deviceId ?? ''))
+const idParts = computed(() => (state.value?.deviceId
+  ? formattedId.value.split(' ')
+  : []))
 const online = computed(() => state.value?.online === true)
 const allowRemote = computed({
   get: () => state.value?.allowRemote === true,
@@ -37,10 +49,34 @@ const tempCode = computed(() => state.value?.tempCode ?? '')
 const codeVisible = ref(true)
 const password = ref('')
 const passwordBusy = ref(false)
+const passwordTyped = computed(() => password.value.trim().length > 0)
+const hasFixedPassword = computed(() => state.value?.hasFixedPassword === true)
+const pwBtnLabel = computed(() => {
+  if (passwordTyped.value)
+    return '保存'
+  return hasFixedPassword.value ? '清除' : '保存'
+})
+const pwBtnDisabled = computed(() => !passwordTyped.value && !hasFixedPassword.value)
+const pwHint = computed(() =>
+  hasFixedPassword.value ? '已设置固定密码，对方可直接用它连接' : '尚未设置固定密码')
 const connectDigits = computed(() => connectInput.value.replace(/\D/g, ''))
 const canConnect = computed(() => connectDigits.value.length === 9)
 const activeSessions = computed(() => state.value?.activeSessions ?? [])
 const locked = computed(() => (state.value?.hostLockedUntil ?? 0) > Date.now())
+
+const serverUrl = computed(() => state.value?.serverUrl || '—')
+const serverDialogOpen = ref(false)
+const serverDraft = ref('')
+const serverSaving = ref(false)
+const serverInputRef = ref<InputInstance | null>(null)
+const serverProblem = computed(() => {
+  const v = serverDraft.value.trim()
+  if (!v)
+    return '请输入服务器地址'
+  if (!/^wss?:\/\/\S+$/i.test(v))
+    return '服务器地址需以 ws:// 或 wss:// 开头'
+  return ''
+})
 
 function formatId(digits: string): string {
   const d = digits.replace(/\D/g, '')
@@ -104,16 +140,6 @@ async function copyShare(): Promise<void> {
     ElMessage.error(result.error ?? '复制失败')
 }
 
-async function copyId(): Promise<void> {
-  if (!state.value?.deviceId)
-    return
-  const result = await window.workbench.copyRemoteText(formattedId.value)
-  if (result.ok)
-    ElMessage.success('已复制设备 ID')
-  else
-    ElMessage.error(result.error ?? '复制失败')
-}
-
 async function savePassword(): Promise<void> {
   passwordBusy.value = true
   try {
@@ -136,18 +162,20 @@ async function savePassword(): Promise<void> {
 function onConnectInput(value: string): void {
   const digits = value.replace(/\D/g, '').slice(0, 9)
   connectInput.value = formatId(digits)
+  connectError.value = ''
 }
 
 async function connectTo(target?: string): Promise<void> {
   const raw = (target ?? connectInput.value).replace(/\D/g, '')
   if (raw.length !== 9) {
-    ElMessage.warning('请输入 9 位设备 ID')
+    connectError.value = '请输入 9 位设备 ID'
     return
   }
   if (raw === state.value?.deviceId) {
-    ElMessage.warning('不能远程控制本机')
+    connectError.value = '不能远程控制本机'
     return
   }
+  connectError.value = ''
   const result = await window.workbench.connectRemote(raw)
   if (!result.ok)
     ElMessage.error(result.error ?? '发起连接失败')
@@ -155,7 +183,39 @@ async function connectTo(target?: string): Promise<void> {
 
 function onDeviceClick(device: RemoteDevice): void {
   connectInput.value = formatId(device.id)
+  connectError.value = ''
   void connectTo(device.id)
+}
+
+function openServerDialog(): void {
+  serverDraft.value = state.value?.serverUrl ?? ''
+  serverDialogOpen.value = true
+}
+
+function focusServerInput(): void {
+  serverInputRef.value?.focus()
+  serverInputRef.value?.select()
+}
+
+async function saveServer(): Promise<void> {
+  if (serverProblem.value || serverSaving.value)
+    return
+  serverSaving.value = true
+  try {
+    const result = await window.workbench.setRemoteSettings({
+      serverUrl: serverDraft.value.trim(),
+    })
+    if (!result.ok) {
+      ElMessage.error(result.error ?? '保存服务器地址失败')
+      return
+    }
+    ElMessage.success('服务器地址已保存')
+    serverDialogOpen.value = false
+    await load()
+  }
+  finally {
+    serverSaving.value = false
+  }
 }
 
 /** mounted 与 activated 挨着各来一次，用闸只放一个（与网关 / ETF 同一模式） */
@@ -197,19 +257,28 @@ onUnmounted(() => {
   <main class="remote-view page">
     <header class="page-head">
       <div class="page-head__title">
-        <div class="eyebrow">
-          远程协助
-        </div>
         <h1>远程协助</h1>
-        <p class="page-sub">
-          把本机 ID 和验证码告诉对方，对方就能看画面、操作鼠标键盘；也可以输入对方的 ID 去连接
-        </p>
       </div>
       <div class="page-head__side">
-        <span class="status-pill" :class="online ? 'is-online' : 'is-offline'">
-          <i class="dot" />
-          {{ online ? '已连接服务器' : '连接服务器中…' }}
-        </span>
+        <el-tooltip placement="bottom-end" effect="light" :show-after="80">
+          <template #content>
+            <div class="server-tip">
+              <span class="server-tip__label">服务器地址</span>
+              <span class="server-tip__url mono">{{ serverUrl }}</span>
+              <span v-if="state?.serverInsecure" class="server-tip__warn">未加密连接</span>
+              <span class="server-tip__hint">点击修改地址</span>
+            </div>
+          </template>
+          <button
+            type="button"
+            class="status-pill"
+            :class="online ? 'is-online' : 'is-offline'"
+            @click="openServerDialog"
+          >
+            <i class="dot" />
+            {{ online ? '已连接服务器' : '连接服务器中…' }}
+          </button>
+        </el-tooltip>
       </div>
     </header>
 
@@ -218,135 +287,185 @@ onUnmounted(() => {
     </p>
 
     <p v-if="activeSessions.length" class="active-banner">
-      当前有 {{ activeSessions.length }} 个远程会话进行中：{{
-        activeSessions.map(s => `${s.role === 'host' ? '对方控制本机' : '正在控制'} ${formatId(s.peerId)}`).join('、')
-      }}
+      <i class="dot" />
+      <span>
+        当前有 {{ activeSessions.length }} 个远程会话进行中：{{
+          activeSessions.map(s => `${s.role === 'host' ? '对方控制本机' : '正在控制'} ${formatId(s.peerId)}`).join('、')
+        }}
+      </span>
+      <span class="active-banner__trail">WebRTC 点对点</span>
     </p>
 
-    <div class="grid">
-      <section class="panel">
-        <header class="panel__head">
-          <h3><el-icon><Monitor /></el-icon>本设备</h3>
-          <el-switch
-            v-model="allowRemote"
-            :disabled="loading"
-            active-text="允许他人远程协助"
-          />
-        </header>
+    <div class="remote-grid">
+      <section class="panel group-panel">
+        <div class="section">
+          <header class="panel__head">
+            <h3><el-icon><Monitor /></el-icon>本设备</h3>
+            <el-switch
+              v-model="allowRemote"
+              :disabled="loading"
+              active-text="允许他人远程协助"
+            />
+          </header>
 
-        <div class="local-body" :class="{ 'is-off': !allowRemote }">
-          <div class="field">
-            <span class="field__label">本设备 ID</span>
-            <div class="id-row">
-              <b class="big-id mono">{{ state?.deviceId ? formattedId : (online ? '分配中…' : '连接服务器中…') }}</b>
-              <el-button text :icon="CopyDocument" :disabled="!state?.deviceId" @click="copyId">
-                复制
-              </el-button>
+          <div class="local-body" :class="{ 'is-off': !allowRemote }">
+            <div class="id-block">
+              <span class="micro-label">本设备 ID</span>
+              <div class="id-row">
+                <div v-if="idParts.length" class="id-digits mono" aria-label="本设备 ID">
+                  <span v-for="(part, index) in idParts" :key="index">{{ part }}</span>
+                </div>
+                <div v-else class="id-digits id-digits__pending">
+                  {{ online ? '分配中…' : '连接服务器中…' }}
+                </div>
+                <el-button
+                  class="id-share"
+                  type="primary"
+                  :icon="CopyDocument"
+                  :disabled="!state?.deviceId"
+                  @click="copyShare"
+                >
+                  复制并分享
+                </el-button>
+              </div>
             </div>
-          </div>
 
-          <div class="field">
-            <span class="field__label">验证方式</span>
-            <el-select v-model="verifyMode" size="small" class="mode-select">
-              <el-option label="仅使用临时验证码" value="temp" />
-              <el-option label="仅使用固定密码" value="fixed" />
-              <el-option label="临时验证码和固定密码" value="both" />
-            </el-select>
+            <p v-if="locked" class="warn">
+              验证失败次数过多，已暂停接受连接 10 分钟
+            </p>
           </div>
+        </div>
 
-          <div v-if="verifyMode !== 'fixed'" class="field">
-            <span class="field__label">临时验证码</span>
-            <div class="code-row">
-              <b class="big-code mono">{{ codeVisible ? tempCode : '••••••••' }}</b>
-              <el-button text size="small" @click="codeVisible = !codeVisible">
-                {{ codeVisible ? '隐藏' : '显示' }}
-              </el-button>
-              <el-button text size="small" :icon="Refresh" @click="refreshCode">
-                刷新
-              </el-button>
+        <div class="section">
+          <header class="panel__head">
+            <h3><el-icon><Key /></el-icon>验证方式</h3>
+          </header>
+
+          <div class="verify-body">
+            <el-segmented
+              v-model="verifyMode"
+              class="verify-tabs"
+              :options="VERIFY_OPTIONS"
+              size="small"
+              aria-label="验证方式"
+            />
+
+            <div class="cred-grid">
+              <div v-if="verifyMode !== 'fixed'" class="cred-tile">
+                <span class="micro-label">临时验证码</span>
+                <div class="cred-value-row">
+                  <b class="cred-code mono">{{ codeVisible ? (tempCode || '—') : '•••• ••••' }}</b>
+                  <el-button
+                    class="code-action"
+                    text
+                    circle
+                    size="small"
+                    :icon="codeVisible ? View : Hide"
+                    :aria-label="codeVisible ? '隐藏验证码' : '显示验证码'"
+                    :title="codeVisible ? '隐藏验证码' : '显示验证码'"
+                    @click="codeVisible = !codeVisible"
+                  />
+                  <el-button
+                    class="code-action"
+                    text
+                    circle
+                    size="small"
+                    :icon="Refresh"
+                    aria-label="刷新验证码"
+                    title="刷新验证码"
+                    @click="refreshCode"
+                  />
+                </div>
+                <span class="cred-hint">对方输入后即可发起连接</span>
+              </div>
+
+              <div v-if="verifyMode !== 'temp'" class="cred-tile">
+                <span class="micro-label">固定密码</span>
+                <div class="pw-row">
+                  <el-input
+                    v-model="password"
+                    class="pw-input"
+                    type="password"
+                    show-password
+                    :placeholder="hasFixedPassword ? '已设置（输入新密码可替换）' : '6-32 位字母数字和英文符号'"
+                    aria-label="固定密码"
+                  />
+                  <el-button
+                    :loading="passwordBusy"
+                    :disabled="pwBtnDisabled"
+                    @click="savePassword"
+                  >
+                    {{ pwBtnLabel }}
+                  </el-button>
+                </div>
+                <span class="cred-hint">{{ pwHint }}</span>
+              </div>
             </div>
-          </div>
-
-          <div v-if="verifyMode !== 'temp'" class="field">
-            <span class="field__label">固定密码</span>
-            <div class="code-row">
-              <el-input
-                v-model="password"
-                size="small"
-                type="password"
-                show-password
-                :placeholder="state?.hasFixedPassword ? '已设置（输入新密码可替换）' : '6-32 位字母数字和英文符号'"
-                class="pw-input"
-              />
-              <el-button size="small" :loading="passwordBusy" @click="savePassword">
-                {{ password.trim() ? '保存' : (state?.hasFixedPassword ? '清除' : '保存') }}
-              </el-button>
-            </div>
-          </div>
-
-          <p v-if="locked" class="warn">
-            验证失败次数过多，已暂停接受连接 10 分钟
-          </p>
-
-          <div class="actions">
-            <el-button type="primary" :icon="CopyDocument" :disabled="!state?.deviceId" @click="copyShare">
-              复制并分享
-            </el-button>
-            <span class="hint">
-              {{ state?.refreshAfterSession ? '每次远控结束自动刷新验证码' : '验证码不会自动刷新' }}
-            </span>
           </div>
         </div>
       </section>
 
-      <section class="panel">
-        <header class="panel__head">
-          <h3><el-icon><Connection /></el-icon>连接远程设备</h3>
-        </header>
+      <section class="panel group-panel">
+        <div class="section">
+          <header class="panel__head">
+            <h3><el-icon><Connection /></el-icon>连接远程设备</h3>
+          </header>
 
-        <div class="connect-row">
-          <el-input
-            :model-value="connectInput"
-            size="large"
-            placeholder="输入对方的 9 位设备 ID"
-            maxlength="11"
-            @update:model-value="onConnectInput"
-            @keyup.enter="connectTo()"
-          />
-          <el-button type="primary" size="large" :disabled="!canConnect" @click="connectTo()">
-            连接
-          </el-button>
+          <div class="connect-field">
+            <span class="micro-label">对方的 9 位设备 ID</span>
+            <div class="connect-row">
+              <el-input
+                :model-value="connectInput"
+                class="connect-input"
+                placeholder="000 000 000"
+                maxlength="11"
+                aria-label="对方的 9 位设备 ID"
+                @update:model-value="onConnectInput"
+                @keyup.enter="connectTo()"
+              />
+              <el-button type="primary" :disabled="!canConnect" @click="connectTo()">
+                连接
+              </el-button>
+            </div>
+            <p v-if="connectError" class="field-error" role="alert">
+              {{ connectError }}
+            </p>
+          </div>
         </div>
 
-        <div class="recent">
-          <div class="recent__head">
-            <span>最近连接</span>
-            <span class="recent__count">{{ devices.length }} 台</span>
-          </div>
-          <div v-if="devices.length === 0" class="recent-empty">
+        <div class="section">
+          <header class="panel__head">
+            <h3><el-icon><Monitor /></el-icon>最近连接</h3>
+            <span class="recent-count">{{ devices.length }} 台</span>
+          </header>
+
+          <p v-if="devices.length === 0" class="recent-empty">
             还没有连接记录
-          </div>
-          <div v-else class="device-grid">
+          </p>
+          <div v-else class="device-list">
             <button
               v-for="device in devices"
               :key="device.id"
               type="button"
-              class="device-card"
+              class="device-row"
               @click="onDeviceClick(device)"
             >
-              <span class="device-card__top">
-                <span class="device-card__name truncate">{{ device.remark || device.name || '未命名设备' }}</span>
-                <i
-                  class="dot"
-                  :class="device.online === true ? 'is-online' : (device.online === false ? 'is-offline' : 'is-unknown')"
-                />
+              <span class="device-avatar">
+                <el-icon><Monitor /></el-icon>
               </span>
-              <span class="device-card__id mono">{{ formatId(device.id) }}</span>
-              <span class="device-card__meta">
-                {{ device.platform || '未知系统' }} · {{ formatWhen(device.lastConnectedAt) }}
-                <template v-if="device.savedPassword">
-                  · 已保存密码
-                </template>
+              <span class="device-main">
+                <span class="device-line1">
+                  <span class="device-name truncate">{{ device.remark || device.name || '未命名设备' }}</span>
+                  <i
+                    class="dot"
+                    :class="device.online === true ? 'is-online' : (device.online === false ? 'is-offline' : 'is-unknown')"
+                  />
+                  <span v-if="device.savedPassword" class="tag">已保存密码</span>
+                </span>
+                <span class="device-line2">
+                  <span class="mono">{{ formatId(device.id) }}</span>
+                  · {{ device.platform || '未知系统' }} · {{ formatWhen(device.lastConnectedAt) }}
+                </span>
               </span>
             </button>
           </div>
@@ -354,23 +473,44 @@ onUnmounted(() => {
       </section>
     </div>
 
-    <footer class="page-foot">
-      <i class="dot" />
-      <span>画面走 WebRTC 点对点，验证码不离开本机、服务器无法离线穷举</span>
-      <span class="page-foot__time">
-        服务器 {{ state?.serverUrl || '—' }}
-        <template v-if="state?.serverInsecure">
-          · 未加密
-        </template>
-      </span>
-    </footer>
+    <AppDialog
+      v-model="serverDialogOpen"
+      title="服务器地址"
+      width="440"
+      align-center
+      penetrable
+      @opened="focusServerInput"
+    >
+      <el-form class="form" label-position="top" @submit.prevent="saveServer">
+        <el-form-item label="信令服务器地址">
+          <el-input
+            ref="serverInputRef"
+            v-model="serverDraft"
+            placeholder="wss://desk.prompt2app.dev"
+            @keyup.enter="saveServer"
+          />
+          <p class="field__hint" :class="{ 'is-invalid': !!serverProblem }">
+            {{ serverProblem || '需以 ws:// 或 wss:// 开头，修改后会自动重连' }}
+          </p>
+        </el-form-item>
+      </el-form>
+
+      <template #footer>
+        <el-button @click="serverDialogOpen = false">
+          取消
+        </el-button>
+        <el-button type="primary" :loading="serverSaving" :disabled="!!serverProblem" @click="saveServer">
+          保存
+        </el-button>
+      </template>
+    </AppDialog>
   </main>
 </template>
 
 <style scoped>
 .remote-view {
-  gap: 18px;
-  padding: 14px 8px 16px;
+  gap: 13px;
+  padding: 12px 8px 16px;
   overflow: auto;
 }
 
@@ -378,9 +518,9 @@ onUnmounted(() => {
 
 .page-head {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
-  gap: 24px;
+  gap: 16px;
   padding: 2px 2px 0;
 }
 
@@ -393,34 +533,69 @@ onUnmounted(() => {
   line-height: 1.2;
 }
 
-.page-sub {
-  margin: 6px 0 0;
-  color: var(--ink-3);
-  font-size: 12px;
-}
+/* ---- 服务器状态（右上角：悬停出地址、点击改地址） ---- */
 
 .status-pill {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
+  gap: 7px;
+  height: 28px;
+  padding: 0 12px;
   border: 1px solid var(--glass-border-color);
   border-radius: 999px;
   background: rgba(var(--bg-surface-rgb), var(--card-alpha, 1));
   color: var(--ink-2);
-  font-size: 11px;
+  font-family: inherit;
+  font-size: 12px;
+  letter-spacing: 0.01em;
   white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.status-pill:hover {
+  border-color: var(--glass-border-color-hover);
+  color: var(--ink);
+}
+
+.server-tip {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: left;
+}
+
+.server-tip__label {
+  color: var(--ink-3);
+  font-size: 12px;
+  letter-spacing: 0.02em;
+}
+
+.server-tip__url {
+  color: var(--ink);
+  font-size: 12px;
+  word-break: break-all;
+}
+
+.server-tip__warn {
+  color: var(--st-fail);
+  font-size: 12px;
+}
+
+.server-tip__hint {
+  margin-top: 4px;
+  color: var(--ink-3);
+  font-size: 12px;
 }
 
 .dot {
   width: 6px;
   height: 6px;
+  flex: none;
   border-radius: 50%;
   background: var(--st-idle);
-  flex: none;
 }
 
-.status-pill.is-online .dot,
 .dot.is-online { background: var(--st-ok); }
 .dot.is-offline { background: var(--st-fail); }
 .dot.is-unknown { background: var(--st-idle); }
@@ -438,79 +613,234 @@ onUnmounted(() => {
 
 .warn { color: var(--st-fail); }
 
+/* ---- 进行中的会话 ---- */
+
 .active-banner {
+  display: flex;
+  align-items: center;
+  gap: 9px;
   margin: 0;
-  padding: 10px 14px;
-  border: 1px solid var(--st-ok);
-  border-radius: var(--r-md);
+  padding: 9px 14px;
+  border: 1px solid color-mix(in srgb, var(--st-ok) 32%, transparent);
+  border-radius: var(--r-lg);
   background: rgba(var(--bg-surface-rgb), var(--card-alpha, 1));
   color: var(--ink);
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 550;
+  letter-spacing: 0.01em;
 }
 
-.grid {
+.active-banner .dot {
+  background: var(--st-ok);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--st-ok) 16%, transparent);
+}
+
+.active-banner__trail {
+  margin-left: auto;
+  color: var(--ink-3);
+  font-size: 12px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+/* ---- 小卡片栅格 ---- */
+
+.remote-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 500px));
+  justify-content: start;
   gap: var(--card-gap, 12px);
   align-items: start;
 }
 
-@media (max-width: 980px) {
-  .grid { grid-template-columns: minmax(0, 1fr); }
-}
-
 .panel {
-  padding-bottom: var(--sp-4);
+  gap: 12px;
+  padding: var(--sp-3) var(--sp-4);
 }
 
-.local-body { display: flex; flex-direction: column; gap: 14px; transition: opacity 0.18s ease; }
-.local-body.is-off { opacity: 0.55; }
+.group-panel { gap: 12px; }
 
-.field { display: flex; flex-direction: column; gap: 6px; }
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
 
-.field__label {
+.section + .section {
+  padding-top: 12px;
+  border-top: 1px solid var(--glass-border-color);
+}
+
+.panel__head h3 {
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+/* ---- 本设备：ID 主视觉 ---- */
+
+.local-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  transition: opacity 0.18s ease;
+}
+
+.local-body.is-off { opacity: 0.48; }
+
+.id-block {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.micro-label {
+  display: block;
   color: var(--ink-3);
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: 0.02em;
 }
 
-.id-row,
-.code-row {
+.id-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  min-width: 0;
+}
+
+.id-digits {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  color: var(--ink);
+  font-size: 30px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.id-digits span { position: relative; }
+
+.id-digits span + span::before {
+  content: "";
+  position: absolute;
+  left: -6px;
+  top: 50%;
+  width: 3px;
+  height: 3px;
+  margin-top: -2px;
+  border-radius: 50%;
+  background: var(--ink-3);
+}
+
+.id-digits__pending {
+  color: var(--ink-2);
+  font-family: var(--font-ui);
+  font-size: 15px;
+  font-weight: 550;
+  letter-spacing: 0;
+}
+
+.id-share {
+  flex: none;
+  margin-left: auto;
+}
+
+/* ---- 验证方式 ---- */
+
+.verify-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.verify-tabs.el-segmented {
+  flex: 0 0 auto;
+  align-self: flex-start;
+  font-size: 12px;
+}
+
+.verify-tabs :deep(.el-segmented__item) {
+  padding: 1px 8px;
+}
+
+.cred-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.cred-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px 10px 9px;
+  border: 1px solid var(--glass-border-color);
+  border-radius: var(--r-md);
+  background: rgba(var(--bg-surface-rgb), 0.5);
+}
+
+.cred-value-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cred-code {
+  flex: 1;
+  min-width: 0;
+  color: var(--ink);
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.cred-value-row :deep(.el-button + .el-button) { margin-left: 0; }
+
+.code-action {
+  width: 28px;
+  height: 28px;
+  margin-left: 0;
+  flex: none;
+  color: var(--ink-3);
+}
+
+.code-action:hover { color: var(--ink); }
+
+.cred-hint {
+  color: var(--ink-3);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.pw-row {
   display: flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
 }
 
-.big-id {
-  color: var(--ink);
-  font-size: 24px;
-  font-weight: 650;
-  letter-spacing: 0.04em;
-  white-space: nowrap;
-}
+.pw-input { flex: 1; min-width: 0; }
 
-.big-code {
-  color: var(--ink);
-  font-size: 20px;
-  font-weight: 650;
-  letter-spacing: 0.08em;
-  white-space: nowrap;
-}
+.pw-row .el-button { flex: none; }
 
-.mode-select { width: 220px; max-width: 100%; }
-.pw-input { width: 220px; max-width: 100%; }
+/* ---- 连接远程设备 ---- */
 
-.actions {
+.connect-field {
   display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  margin-top: 2px;
+  flex-direction: column;
+  gap: 6px;
 }
-
-.hint { color: var(--ink-3); font-size: 11px; }
 
 .connect-row {
   display: flex;
@@ -518,20 +848,114 @@ onUnmounted(() => {
   align-items: stretch;
 }
 
-.connect-row :deep(.el-input) { flex: 1 1 auto; }
+.connect-input { flex: 1; min-width: 0; }
 
-.recent { display: flex; flex-direction: column; gap: 8px; }
-
-.recent__head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  color: var(--ink-2);
-  font-size: 12px;
-  font-weight: 550;
+.connect-input :deep(.el-input__inner) {
+  font-family: var(--font-mono);
+  font-size: 14px;
+  letter-spacing: 0.07em;
 }
 
-.recent__count { color: var(--ink-3); font-weight: 400; font-size: 11px; }
+.connect-row .el-button { flex: none; padding: 0 20px; }
+
+.field-error {
+  margin: 0;
+  color: var(--st-fail);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+/* ---- 最近连接 ---- */
+
+.recent-count {
+  color: var(--ink-3);
+  font-size: 12px;
+}
+
+.device-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.device-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--glass-border-color);
+  border-radius: var(--r-md);
+  background: rgba(var(--bg-surface-rgb), 0.5);
+  color: var(--ink);
+  text-align: left;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.device-row:hover {
+  border-color: var(--glass-border-color-hover);
+  background: rgba(var(--bg-surface-rgb), 0.75);
+}
+
+.device-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  border: 1px solid var(--glass-border-color);
+  border-radius: var(--r-md);
+  background: rgba(var(--bg-surface-rgb), 0.5);
+  color: var(--ink-2);
+}
+
+.device-avatar .el-icon { font-size: 15px; }
+
+.device-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.device-line1 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.device-name {
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.tag {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--bg-inset);
+  color: var(--ink-2);
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.device-line2 {
+  overflow: hidden;
+  color: var(--ink-3);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.device-line2 .mono {
+  color: var(--ink-2);
+  letter-spacing: 0.03em;
+}
 
 .recent-empty {
   padding: 18px 12px;
@@ -542,51 +966,18 @@ onUnmounted(() => {
   text-align: center;
 }
 
-.device-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-  gap: 8px;
+.field__hint.is-invalid { color: var(--st-fail); }
+
+/* ---- 响应式 ---- */
+
+@media (max-width: 900px) {
+  .remote-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
-.device-card {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  align-items: stretch;
-  padding: 10px 12px;
-  border: 1px solid var(--glass-border-color);
-  border-radius: var(--r-md);
-  background: rgba(var(--bg-surface-rgb), var(--card-alpha, 1));
-  color: var(--ink);
-  cursor: pointer;
-  text-align: left;
-  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+@media (max-width: 700px) {
+  .remote-view { padding: 12px 4px 16px; }
+  .id-digits { font-size: 28px; }
+  .active-banner { flex-wrap: wrap; }
+  .active-banner__trail { margin-left: 15px; }
 }
-
-.device-card:hover {
-  border-color: var(--glass-border-color-hover);
-  box-shadow: var(--shadow-hover);
-}
-
-.device-card__top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.device-card__name { font-size: 13px; font-weight: 600; }
-.device-card__id { color: var(--ink-2); font-size: 12px; letter-spacing: 0.03em; }
-.device-card__meta { color: var(--ink-3); font-size: 11px; }
-
-.page-foot {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 2px;
-  color: var(--ink-3);
-  font-size: 11px;
-}
-
-.page-foot__time { margin-left: auto; white-space: nowrap; }
 </style>

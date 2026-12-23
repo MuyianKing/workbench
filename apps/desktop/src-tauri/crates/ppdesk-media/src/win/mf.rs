@@ -16,16 +16,21 @@ use std::sync::Once;
 use std::time::{Duration, Instant};
 use windows::core::{Interface, PWSTR};
 use windows::Win32::Media::MediaFoundation::{
-    eAVEncCommonRateControlMode_CBR, eAVEncH264VProfile_Base, eAVEncH264VProfile_ConstrainedBase, CODECAPI_AVEncCommonMeanBitRate,
-    CODECAPI_AVEncCommonQualityVsSpeed,
-    CODECAPI_AVEncCommonRateControlMode, CODECAPI_AVEncMPVDefaultBPictureCount, CODECAPI_AVEncMPVGOPSize, CODECAPI_AVEncVideoForceKeyFrame,
-    CODECAPI_AVLowLatencyMode, ICodecAPI, IMFActivate, IMFMediaType, IMFSample, IMFTransform, MFCreateMediaType, MFCreateMemoryBuffer,
-    MFCreateSample, MFMediaType_Video, MFStartup, MFTEnumEx, MFT_FRIENDLY_NAME_Attribute, MFVideoFormat_H264, MFVideoFormat_NV12,
-    MFVideoInterlace_Progressive, MFSTARTUP_NOSOCKET, MFT_CATEGORY_VIDEO_ENCODER, MFT_ENUM_FLAG_LOCALMFT, MFT_ENUM_FLAG_SORTANDFILTER,
-    MFT_ENUM_FLAG_SYNCMFT, MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, MFT_MESSAGE_NOTIFY_START_OF_STREAM, MFT_OUTPUT_DATA_BUFFER,
-    MFT_OUTPUT_STREAM_PROVIDES_SAMPLES, MFT_REGISTER_TYPE_INFO, MF_E_TRANSFORM_NEED_MORE_INPUT, MF_E_TRANSFORM_STREAM_CHANGE,
+    eAVEncCommonRateControlMode_CBR, eAVEncH264VProfile_Base, eAVEncH264VProfile_ConstrainedBase,
+    eAVEncVideoColorNominalRange_16_235, eAVEncVideoColorPrimaries_BT709, eAVEncVideoColorTransferFunction_22_709,
+    eAVEncVideoColorTransferMatrix_BT709, CODECAPI_AVEncCommonMeanBitRate, CODECAPI_AVEncCommonQualityVsSpeed,
+    CODECAPI_AVEncCommonRateControlMode, CODECAPI_AVEncMPVDefaultBPictureCount, CODECAPI_AVEncMPVGOPSize,
+    CODECAPI_AVEncVideoForceKeyFrame, CODECAPI_AVEncVideoOutputColorNominalRange, CODECAPI_AVEncVideoOutputColorPrimaries,
+    CODECAPI_AVEncVideoOutputColorTransferFunction, CODECAPI_AVEncVideoOutputColorTransferMatrix, CODECAPI_AVLowLatencyMode,
+    ICodecAPI, IMFActivate, IMFMediaType, IMFSample, IMFTransform, MFCreateMediaType, MFCreateMemoryBuffer, MFCreateSample,
+    MFMediaType_Video, MFStartup, MFTEnumEx, MFT_FRIENDLY_NAME_Attribute, MFVideoFormat_H264, MFVideoFormat_NV12,
+    MFVideoInterlace_Progressive, MFVideoPrimaries_BT709, MFVideoTransFunc_709, MFVideoTransferMatrix_BT709,
     MF_MT_AVG_BITRATE, MF_MT_FRAME_RATE, MF_MT_FRAME_SIZE, MF_MT_INTERLACE_MODE, MF_MT_MAJOR_TYPE, MF_MT_MPEG2_PROFILE,
-    MF_MT_MPEG_SEQUENCE_HEADER, MF_MT_PIXEL_ASPECT_RATIO, MF_MT_SUBTYPE, MF_VERSION,
+    MF_MT_MPEG_SEQUENCE_HEADER, MF_MT_PIXEL_ASPECT_RATIO, MF_MT_SUBTYPE, MF_MT_TRANSFER_FUNCTION, MF_MT_VIDEO_NOMINAL_RANGE,
+    MF_MT_VIDEO_PRIMARIES, MF_MT_YUV_MATRIX, MFNominalRange_16_235, MFSTARTUP_NOSOCKET, MFT_CATEGORY_VIDEO_ENCODER,
+    MFT_ENUM_FLAG_LOCALMFT, MFT_ENUM_FLAG_SORTANDFILTER, MFT_ENUM_FLAG_SYNCMFT, MFT_MESSAGE_NOTIFY_BEGIN_STREAMING,
+    MFT_MESSAGE_NOTIFY_START_OF_STREAM, MFT_OUTPUT_DATA_BUFFER, MFT_OUTPUT_STREAM_PROVIDES_SAMPLES, MFT_REGISTER_TYPE_INFO,
+    MF_E_TRANSFORM_NEED_MORE_INPUT, MF_E_TRANSFORM_STREAM_CHANGE, MF_VERSION,
 };
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::System::Variant::VARIANT;
@@ -45,6 +50,24 @@ pub(crate) fn ensure_mf() -> Result<(), String> {
     } else {
         Err("Media Foundation 不可用（Windows Server 需安装「媒体基础」功能）".into())
     }
+}
+
+/// 抓屏转换输出是 BT.709 limited：在输出媒体类型和编码器参数里都写清楚，让码流 VUI 带上色彩信息，
+/// 解码端不会按 BT.601 或全范围去还原（不支持的 MFT 会忽略）
+pub(super) unsafe fn set_bt709_attrs(m: &IMFMediaType) {
+    let _ = m.SetUINT32(&MF_MT_YUV_MATRIX, MFVideoTransferMatrix_BT709.0 as u32);
+    let _ = m.SetUINT32(&MF_MT_VIDEO_PRIMARIES, MFVideoPrimaries_BT709.0 as u32);
+    let _ = m.SetUINT32(&MF_MT_TRANSFER_FUNCTION, MFVideoTransFunc_709.0 as u32);
+    let _ = m.SetUINT32(&MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_16_235.0 as u32);
+}
+
+/// 同上，走 ICodecAPI 设置（硬件 MFT 多半只认这条路径；不支持的 MFT 忽略错误）
+pub(super) unsafe fn set_bt709_codec(c: &ICodecAPI) {
+    let _ = c.SetValue(&CODECAPI_AVEncVideoOutputColorTransferMatrix, &VARIANT::from(eAVEncVideoColorTransferMatrix_BT709.0 as u32));
+    let _ = c.SetValue(&CODECAPI_AVEncVideoOutputColorPrimaries, &VARIANT::from(eAVEncVideoColorPrimaries_BT709.0 as u32));
+    let _ =
+        c.SetValue(&CODECAPI_AVEncVideoOutputColorTransferFunction, &VARIANT::from(eAVEncVideoColorTransferFunction_22_709.0 as u32));
+    let _ = c.SetValue(&CODECAPI_AVEncVideoOutputColorNominalRange, &VARIANT::from(eAVEncVideoColorNominalRange_16_235.0 as u32));
 }
 
 fn pack(hi: u32, lo: u32) -> u64 {
@@ -177,8 +200,9 @@ impl MfEncoder {
                 let _ = c.SetValue(&CODECAPI_AVEncCommonMeanBitRate, &VARIANT::from(cfg.bitrate));
                 // 与硬件路径一致：质量/速度权衡调到高质量端（不支持的 MFT 会忽略）
                 let _ = c.SetValue(&CODECAPI_AVEncCommonQualityVsSpeed, &VARIANT::from(80u32));
+                set_bt709_codec(c);
             }
-            let out_type = |profile: u32| -> Result<IMFMediaType, String> {
+            let out_type = |profile: u32, color: bool| -> Result<IMFMediaType, String> {
                 let m = MFCreateMediaType().map_err(e("MFCreateMediaType"))?;
                 m.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video).map_err(e("MAJOR_TYPE"))?;
                 m.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_H264).map_err(e("SUBTYPE"))?;
@@ -188,12 +212,28 @@ impl MfEncoder {
                 m.SetUINT64(&MF_MT_PIXEL_ASPECT_RATIO, pack(1, 1)).map_err(e("PIXEL_ASPECT_RATIO"))?;
                 m.SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32).map_err(e("INTERLACE_MODE"))?;
                 m.SetUINT32(&MF_MT_MPEG2_PROFILE, profile).map_err(e("MPEG2_PROFILE"))?;
+                if color {
+                    set_bt709_attrs(&m);
+                }
                 Ok(m)
             };
-            let cb = out_type(eAVEncH264VProfile_ConstrainedBase.0 as u32)?;
-            if t.SetOutputType(0, &cb, 0).is_err() {
-                let b = out_type(eAVEncH264VProfile_Base.0 as u32)?;
-                t.SetOutputType(0, &b, 0).map_err(e("SetOutputType"))?;
+            let mut set_ok = false;
+            let mut last_err = String::new();
+            'profiles: for profile in [eAVEncH264VProfile_ConstrainedBase.0 as u32, eAVEncH264VProfile_Base.0 as u32] {
+                // 先带色彩属性，MFT 不认就退回不带（不让新属性挡住建编码器）
+                for color in [true, false] {
+                    let m = out_type(profile, color)?;
+                    match t.SetOutputType(0, &m, 0) {
+                        Ok(()) => {
+                            set_ok = true;
+                            break 'profiles;
+                        }
+                        Err(e) => last_err = e.to_string(),
+                    }
+                }
+            }
+            if !set_ok {
+                return Err(format!("SetOutputType：{last_err}"));
             }
             let it = MFCreateMediaType().map_err(e("MFCreateMediaType"))?;
             it.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video).map_err(e("MAJOR_TYPE"))?;

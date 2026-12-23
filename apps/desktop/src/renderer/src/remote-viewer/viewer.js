@@ -38,7 +38,6 @@
   var RES_OLD_MS = 4000;
   var RES_BUSY_MS = 20000;       // 修改分辨率迟迟没有结果时解除「修改中」
   var CLARITY_KEY = 'ppdesk.viewer.clarity.';  // + 对方 ID：记住每台设备选的传输清晰度
-  var CURSOR_MODE_KEY = 'ppdesk.viewer.cursorMode'; // 指针显示方式（rtc-common CURSOR_MODES），所有设备共用
 
   var ICONS = {
     mac: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M2 20h20"/></svg>',
@@ -98,7 +97,6 @@
     lastSentMove: null,      // 本地最后发出的鼠标位置 {x,y}
     lastMoveAt: 0,
     curCount: 0,             // 收到的光标更新数（视频日志用）
-    cursorMode: R.CURSOR_MODE_DEFAULT, // remote：只看画面里对方的指针（隐藏本机指针）| local：显示本机指针（形状跟随对方）
     curInFrame: true,        // 对方画面里是否带指针（被控端 cur-caps 告知；旧版被控端不发，真实抓屏都带）
     remoteShape: null,       // 对方当前指针形状（'arrow' / 'text' / 'hand' / …，被控端支持时才有）
     pointerOnPicture: true,  // 本机鼠标是否在画面内容上（object-fit 留出的黑边、原始大小时窗口外的部分不算）
@@ -138,7 +136,7 @@
   }
 
   /**
-   * 被控端发来的提示（toast、文件保存结果、分辨率结果、SSH 配对结果）：新版带 code（和可选 args）时，
+   * 被控端发来的提示（toast、文件保存结果、分辨率结果等）：新版带 code（和可选 args）时，
    * 英文界面若词典里有 peer::code 词条就用英文；否则用 fallback（中文原文；旧版被控端只发 msg）。
    */
   function peerText(code, args, fallback) {
@@ -146,6 +144,7 @@
   }
   /** 工具栏 / 菜单里的短标签（画质、清晰度等）：含中文才查词典，纯英文或数字原样显示 */
   function tl(s) { return /[㐀-鿿]/.test(String(s)) ? t(s) : s; }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
 
   function banner(msg) {
     var b = $('banner');
@@ -837,7 +836,6 @@
             for (var hi = 0; hi < msg.lines.length; hi++) console.log('[host] ' + String(msg.lines[hi]));
           }
           break;
-        case 'ssh-pair-result': onSshPairResult(msg); break;
         // 被控端的 NAT 类型（锥形可打洞 / 对称型打不通 / 有没有公网 IPv6），排查「为什么走了中转」
         case 'nat': if (msg.nat && typeof msg.nat === 'object') { st.peerNat = msg.nat; vlog('[ICE] 对方网络', String(msg.nat.label || msg.nat.kind || '未知'), '映射', (msg.nat.mapped || []).join(' / ') || '无', 'IPv6', msg.nat.ipv6 ? '有公网地址' : '无'); } break; // i18n-ignore
         case 'cur': onRemoteCursor(msg); break;
@@ -1505,42 +1503,14 @@
   // ================================================================ 本机指针
 
   /**
-   * 画面上本机指针的样子：「只显示对方的指针」时隐藏（只看画面里对方的指针，一个指针）；
-   * 「显示本机指针」或对方画面里不带指针时显示，形状跟随对方当前的指针形状（对方支持时）。
+   * 画面上本机指针的样子：对方画面里带指针时隐藏（只看画面里对方的指针，一个指针）；
+   * 对方画面里不带指针时显示，形状跟随对方当前的指针形状（对方支持时）。
    */
   function applyPointer() {
-    var hide = R.hideLocalPointer(st.cursorMode, st.curInFrame);
+    var hide = st.curInFrame !== false;
     // 黑边上：鼠标移动不发给对方、画面里的指针停在边上，这时再藏本机指针用户就找不到鼠标了，按普通箭头显示
     video.style.cursor = !st.pointerOnPicture ? 'default' : hide ? 'none' : R.cursorCss(st.remoteShape);
     document.body.classList.toggle('pointer-hidden', hide);
-    renderCursorMenu();
-  }
-
-  function renderCursorMenu() {
-    var forced = st.curInFrame === false;
-    Array.prototype.forEach.call(document.querySelectorAll('[data-cursor-mode]'), function (b) {
-      var m = b.dataset.cursorMode;
-      b.classList.toggle('selected', (forced ? 'local' : st.cursorMode) === m);
-      b.disabled = forced && m === 'remote';
-    });
-    var note = $('cursor-note');
-    if (!note) return;
-    if (forced) {
-      note.textContent = t('对方画面里没有指针，只能显示本机指针。');
-    } else if (st.cursorMode === 'remote') {
-      note.textContent = t('只看画面里对方的指针（它就是你的鼠标），形状和对方一致；会比手上慢一个网络来回。');
-    } else {
-      note.textContent = st.remoteShape ?
-        t('本机指针立即响应，形状跟随对方；画面里对方的指针会稍晚跟上，看起来是两个指针。') :
-        t('本机指针立即响应；画面里对方的指针会稍晚跟上，看起来是两个指针。');
-    }
-  }
-
-  function setCursorMode(mode, save) {
-    if (!R.isCursorMode(mode)) return;
-    st.cursorMode = mode;
-    if (save) { try { localStorage.setItem(CURSOR_MODE_KEY, mode); } catch (e) { /* ignore */ } }
-    applyPointer();
   }
 
   function onCursorCaps(msg) {
@@ -1921,11 +1891,6 @@
     tbScheduleHide(TB_FIRST_HIDE_MS);
   }
   tbSetPinned(tbPinned);
-  (function () {
-    var m = null;
-    try { m = localStorage.getItem(CURSOR_MODE_KEY); } catch (e) { /* ignore */ }
-    setCursorMode(R.isCursorMode(m) ? m : R.CURSOR_MODE_DEFAULT, false);
-  })();
 
   ['toolbar', 'toolbar-handle'].forEach(function (id) {
     $(id).addEventListener('mouseenter', function () {
@@ -1974,16 +1939,6 @@
       setQuality(q.dataset.quality);
       sendCtrl({ t: 'quality', level: st.quality });
       toast(t('画质已切换为「{name}」', { name: tl(R.QUALITY[st.quality].label) }));
-      return;
-    }
-    var cm = e.target.closest('[data-cursor-mode]');
-    if (cm) {
-      closeMenus();
-      if (cm.disabled) return;
-      if (cm.dataset.cursorMode !== st.cursorMode) {
-        setCursorMode(cm.dataset.cursorMode, true);
-        toast(st.cursorMode === 'remote' ? t('已改为只显示对方的指针') : t('已改为显示本机指针'));
-      }
       return;
     }
     var rs = e.target.closest('[data-res]');
@@ -2037,9 +1992,6 @@
       case 'file':
         pickFiles();
         break;
-      case 'ssh':
-        sshPair();
-        break;
       case 'disconnect':
         disconnect();
         break;
@@ -2061,76 +2013,6 @@
   document.addEventListener('mousedown', function (e) {
     if (!e.target.closest || !e.target.closest('.tb-item')) closeMenus();
   });
-
-  /* ---------- SSH 配对：给对方电脑一把专用密钥，配对后直接用 ssh 命令登录 ---------- */
-  var sshKeyInfo = null, sshWait = 0;
-  if (ED.sshKey && $('btn-ssh')) $('btn-ssh').hidden = false;
-
-  function sshDialog(title, html, buttons) {
-    var old = document.querySelector('.ssh-dlg-mask');
-    if (old) old.remove();
-    var mask = document.createElement('div');
-    mask.className = 'ssh-dlg-mask';
-    mask.innerHTML = '<div class="ssh-dlg" role="dialog" aria-modal="true"><h3></h3><div class="ssh-dlg-body"></div><div class="ssh-dlg-foot"></div></div>';
-    mask.querySelector('h3').textContent = title;
-    mask.querySelector('.ssh-dlg-body').innerHTML = html;
-    var foot = mask.querySelector('.ssh-dlg-foot');
-    (buttons || [{ text: t('关闭') }]).forEach(function (b) {
-      var el = document.createElement('button');
-      el.className = 'ssh-btn' + (b.primary ? ' primary' : '');
-      el.textContent = b.text;
-      el.onclick = function () { if (!b.keep) mask.remove(); if (b.onClick) b.onClick(); };
-      foot.appendChild(el);
-    });
-    document.body.appendChild(mask);
-    return mask;
-  }
-  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
-
-  function sshPair() {
-    if (!st.ctrl || st.ctrl.readyState !== 'open') { toast(t('连接建立后才能配对')); return; }
-    ED.sshKey(st.peerId).then(function (k) {
-      sshKeyInfo = k;
-      sendCtrl({ t: 'ssh-pair', name: k.name || '', key: k.publicKey });
-      sshDialog(t('SSH 配对'), '<p>' + t('已向对方发送配对请求，请对方在电脑上弹出的窗口里选择「仅 24 小时」或「一直允许」。') + '</p>' +
-        '<p class="ssh-note">' + t('私钥只保存在你这台电脑上，不会发给对方。') + '</p>', [{ text: t('取消'), onClick: function () { clearTimeout(sshWait); } }]);
-      clearTimeout(sshWait);
-      sshWait = setTimeout(function () {
-        sshDialog(t('SSH 配对'), '<p>' + t('对方没有回应。可能对方没有在 60 秒内选择，或者对方的 PP远程 版本较旧、不支持 SSH 配对。') + '</p>');
-      }, 95000);
-    }, function (e) {
-      toast(t('准备密钥失败：{msg}', { msg: (e && e.message) || e }), 4000);
-    });
-  }
-
-  function onSshPairResult(m) {
-    clearTimeout(sshWait);
-    if (!m.ok) {
-      var why = peerText(m.code, m.args, m.reason === 'denied' ? t('对方拒绝了 SSH 配对。') :
-        m.reason === 'unsupported' ? t('对方的 PP远程 不支持 SSH 配对（需要新版，且对方是 Windows 或 Mac）。') :
-        m.reason === 'invalid' ? t('密钥格式不正确，请重试。') : t('配对没有完成：{reason}', { reason: m.reason || t('未知原因') }));
-      sshDialog(t('SSH 配对'), '<p>' + esc(why) + '</p>');
-      return;
-    }
-    var key = sshKeyInfo ? sshKeyInfo.keyPath : '';
-    var labels = { lan: t('局域网'), public4: t('公网 IPv4'), public6: t('公网 IPv6') };
-    var rows = (m.rows || []).map(function (r) {
-      var cmd = String(r.command || '').replace(/^ssh /, 'ssh -i "' + key + '" ');
-      return '<div class="ssh-row"><small>' + esc(labels[r.kind] || r.kind) + '</small><code>' + esc(cmd) + '</code>' +
-        '<button class="ssh-btn" data-copy="' + esc(cmd) + '">' + t('复制') + '</button></div>';
-    }).join('');
-    var valid = m.expiresAt ? t('授权 24 小时内有效，到期自动失效。') : t('对方选择了一直允许，可以随时在对方电脑上撤销。');
-    var html = '<p>' + t('配对成功。{valid}', { valid: valid }) + '</p>' + (m.running ?
-      (rows ? '<p>' + t('在终端里运行下面的命令即可登录（同一局域网优先用内网地址）：') + '</p>' + rows : '<p>' + t('没有检测到可用的地址，请确认双方网络能直接互通。') + '</p>') :
-      '<p>' + t('对方电脑还没开启 SSH。请让对方在 PP远程 首页点「开启 SSH」，再重新配对一次即可拿到连接命令。') + '</p>') +
-      '<p class="ssh-note">' + t('私钥：{key}', { key: esc(key) }) + '</p>';
-    var dlg = sshDialog(t('SSH 配对成功'), html);
-    Array.prototype.forEach.call(dlg.querySelectorAll('[data-copy]'), function (b) {
-      b.onclick = function () {
-        Promise.resolve(ED.writeClipboard(b.getAttribute('data-copy'))).then(function () { toast(t('已复制')); });
-      };
-    });
-  }
 
   function disconnect() {
     releaseAll();

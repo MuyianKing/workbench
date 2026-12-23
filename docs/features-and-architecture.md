@@ -148,7 +148,7 @@ pnpm run dist         # 产出 NSIS 安装包
   `CompanyName` 会静默跟着变。**NSIS 安装包那颗 exe 没有 `CompanyName`**：Tauri 的 NSIS 模板只写 ProductName /
   FileDescription / LegalCopyright / FileVersion / ProductVersion。安装包在「应用和功能」里的发布者走 `${MANUFACTURER}`
   （同一个 publisher 值），不受此影响；要给安装包也补上得自备 `bundle.windows.nsis.template`，代价是那份模板要一直跟着
-  Tauri 升级，暂时不做。仓库根是 AGPL-3.0-only（`LICENSE`，2026 muyian；远程协助模块的 Rust 实现移植自 PPDesk，© 2026 prompt2app，见 `NOTICE`）。
+  Tauri 升级，暂时不做。仓库根是 AGPL-3.0-only（`LICENSE`，2026 muyian）。
 
 安装包为**按机器安装**（`perMachine`，安装时要求管理员；可选安装目录）、卸载时保留 `workbench-data.json`，不会连带删掉
 项目列表。可执行文件清单是 `requireAdministrator`（`app.manifest`）：整个应用以管理员运行（图标带盾牌），这是程序排行

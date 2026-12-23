@@ -182,7 +182,7 @@ struct Session {
     env: Arc<dyn HostEnv>,
     displays: Vec<DisplayInfo>,
     current: DisplayInfo,
-    /// 当前档位（已按控制端类型封顶，见 abr::for_client）
+    /// 当前档位（已按控制端类型封顶，见 abr::for_client；码率上限按编码尺寸见 effective_quality）
     quality: Quality,
     /// 控制端是手机（ctrl `client`）
     mobile: bool,
@@ -229,8 +229,6 @@ struct Session {
     ctrl_open: bool,
     /// 本机 NAT 探测结果（ctrl 通道开了就发给控制端）
     nat: Option<Value>,
-    /// 已把 SSH 配对请求交给本机用户，等答复
-    ssh_pair_pending: bool,
     ready: bool,
     closing: bool,
     next_ping: Option<Instant>,
@@ -327,7 +325,8 @@ impl Session {
         let current =
             displays.iter().find(|d| d.primary).or(displays.first()).cloned().ok_or(("capture-failed", "没有可用的显示器".into()))?;
         let quality = abr::quality(&cfg.quality).unwrap_or(abr::BALANCED);
-        let ab = AbrState::new(quality.max_bitrate);
+        let eff = effective_quality(quality, Clarity::Auto, false, current.width, current.height);
+        let ab = AbrState::new(eff.max_bitrate);
         let params = capture_params(&quality, Clarity::Auto, false, &current);
         // H.265 优先：有硬件 HEVC 编码器就发 H.265，没有（老显卡）才退回 H.264（硬件优先、不行再软件）
         let codec = if ppdesk_media::hardware_encode_available(ppdesk_media::VideoCodec::H265) {
@@ -351,11 +350,13 @@ impl Session {
         );
 
         let pc = rtc_conn::build(&cfg.ice_servers, cfg.fake_net_loss, codec, pc_tx).await.map_err(|e| ("host-error", e))?;
-        {
+        if has_ice_servers(&cfg.ice_servers) {
             let (ice, tx) = (cfg.ice_servers.clone(), dc_tx.clone());
             tokio::task::spawn_blocking(move || {
                 let _ = tx.send(DcEvent::Nat(ppdesk_rtc::natprobe::probe(&ice)));
             });
+        } else {
+            log::info!("[host] 局域网直连会话（无 STUN/TURN），跳过 NAT 探测");
         }
         // 从这里起提前返回（?）也会关闭连接、停止任务
         let mut teardown = Teardown::new(pc.clone());
@@ -404,7 +405,7 @@ impl Session {
                     host_platform: cfg.host_platform.clone(),
                     fake_log: cfg.fake_input.then(|| cfg.user_data.join("input-log.jsonl")),
                     fake_panic: cfg.fake_panic == FakePanic::Input,
-                    privileged: false,
+                    privileged: cfg.privileged,
                     helper_log: Some(cfg.user_data.join("logs").join("ppdesk.log")),
                 },
                 Arc::new(move |m| {
@@ -493,7 +494,6 @@ impl Session {
             net: NetRecovery::default(),
             ctrl_open: false,
             nat: None,
-            ssh_pair_pending: false,
             ready: false,
             closing: false,
             next_ping: None,
@@ -609,15 +609,6 @@ impl Session {
                     self.toast(m).await;
                 }
             }
-            // 本机用户对 SSH 配对请求的答复（应用壳发来），转给控制端
-            "ssh-pair-result" => {
-                if self.ssh_pair_pending {
-                    self.ssh_pair_pending = false;
-                    let mut r = data.get("result").filter(|r| r.is_object()).cloned().unwrap_or_else(|| json!({"ok": false}));
-                    r["t"] = json!("ssh-pair-result");
-                    self.send_ctrl(&r).await;
-                }
-            }
             "hangup" => {
                 let r = data.get("reason").and_then(|r| r.as_str()).filter(|r| !r.is_empty()).unwrap_or("peer-closed").to_string();
                 self.close(&r);
@@ -650,6 +641,9 @@ impl Session {
             }
             // 控制端在对称型 NAT 后：从 ICE 套接字往它各公网出口的端口附近发包，给本机 NAT 开口子（见 ppdesk_rtc::portpredict）
             "punch" => {
+                if !has_ice_servers(&self.cfg.ice_servers) {
+                    return;
+                }
                 if self.connected && self.net.lost_since.is_none() && !self.net.probing {
                     return;
                 }
@@ -705,7 +699,7 @@ impl Session {
                 }
                 if self.ice_port.is_none() {
                     self.ice_port = ipv4_candidate_port(line);
-                    if self.ice_port.is_some() {
+                    if self.ice_port.is_some() && has_ice_servers(&self.cfg.ice_servers) {
                         self.spawn_upnp(&c);
                     }
                 }
@@ -1019,13 +1013,29 @@ impl Session {
         self.send.bitrate.store(self.abr.bitrate, Ordering::Relaxed);
     }
 
+    /// 编码尺寸变了（切屏 / 换显示器分辨率）：按新像素数重算码率上限，变了返回 true
+    fn sync_bitrate_ceiling(&mut self, w: u32, h: u32) -> bool {
+        let eff = effective_quality(self.quality, self.clarity, self.mobile, w, h);
+        if self.abr.ceiling == eff.max_bitrate {
+            return false;
+        }
+        self.abr = AbrState::new(eff.max_bitrate);
+        self.apply_rate();
+        true
+    }
+
     /// 画质档位：抓屏尺寸 / 帧率变了就重开抓屏（SCK GPU 缩放），码率交给编码器
     async fn apply_quality(&mut self, q: Quality) {
+        let eff = effective_quality(q, self.clarity, self.mobile, self.current.width, self.current.height);
         self.quality = q;
-        if self.abr.ceiling != q.max_bitrate {
-            self.abr = AbrState::new(q.max_bitrate);
+        let ceiling_changed = self.abr.ceiling != eff.max_bitrate;
+        if ceiling_changed {
+            self.abr = AbrState::new(eff.max_bitrate);
         }
         self.apply_rate();
+        if ceiling_changed {
+            self.send_abr(None, None).await;
+        }
         let params = capture_params(&q, self.clarity, self.mobile, &self.current);
         if params != self.capture_params {
             let cur = self.current.clone();
@@ -1229,6 +1239,9 @@ impl Session {
                 self.capture_params = params;
                 if let Some(c) = &self.cursor {
                     c.set_display(self.current.clone());
+                }
+                if self.sync_bitrate_ceiling(self.current.width, self.current.height) {
+                    self.send_abr(None, None).await;
                 }
                 log::info!("[host] 已切换到显示器 {} {} {}x{}", self.current.id, self.current.name, size.0, size.1);
                 self.spawn_res_list();
@@ -1462,6 +1475,9 @@ impl Session {
                 self.capture_params = params;
                 if let Some(c) = &self.cursor {
                     c.set_display(self.current.clone());
+                }
+                if self.sync_bitrate_ceiling(self.current.width, self.current.height) {
+                    self.send_abr(None, None).await;
                 }
             }
             Err(e) => {
@@ -1732,24 +1748,6 @@ impl Session {
                 let ts = msg.get("ts").cloned().unwrap_or(Value::Null);
                 self.send_ctrl(&json!({"t": "pong", "ts": ts})).await;
             }
-            // 控制端请求 SSH 配对：同一会话同时只处理一个，交给应用弹窗问本机用户
-            "ssh-pair" => {
-                let name = msg.get("name").and_then(|v| v.as_str()).unwrap_or("").trim().chars().take(64).collect::<String>();
-                let key = msg.get("key").and_then(|v| v.as_str()).unwrap_or("");
-                if self.ssh_pair_pending {
-                    return;
-                }
-                if key.is_empty() || key.len() > 1024 {
-                    self.send_ctrl(&json!({"t": "ssh-pair-result", "ok": false, "reason": "invalid"})).await;
-                    return;
-                }
-                match self.env.ssh_pair_request(&self.cfg.conn_id, &self.cfg.peer_id, &name, key) {
-                    Ok(()) => self.ssh_pair_pending = true,
-                    Err(e) => {
-                        self.send_ctrl(&json!({"t": "ssh-pair-result", "ok": false, "reason": e})).await;
-                    }
-                }
-            }
             "clip" => {
                 if let Some(t) = msg.get("text").and_then(|t| t.as_str()) {
                     self.write_clip(t);
@@ -1965,6 +1963,13 @@ fn capture_params(q: &Quality, clarity: Clarity, mobile: bool, d: &DisplayInfo) 
     CaptureParams { max_width, fps: if d.fake { 30 } else { q.max_fps } }
 }
 
+/// 按实际编码尺寸校正码率上限：高清档在 2K / 4K 屏上按像素数抬上限（见 abr::bitrate_for_capture）
+fn effective_quality(q: Quality, clarity: Clarity, mobile: bool, w: u32, h: u32) -> Quality {
+    let max_width = abr::capture_max_width(&q, clarity, mobile, w, h);
+    let (cw, ch) = ppdesk_media::scaled_size(w, h, max_width);
+    Quality { max_bitrate: abr::bitrate_for_capture(q, cw, ch), ..q }
+}
+
 fn list_displays(cfg: &HostConfig) -> Vec<DisplayInfo> {
     if cfg.fake_screens > 0 {
         ppdesk_media::fake::fake_displays(cfg.fake_screens)
@@ -2002,6 +2007,11 @@ fn ipv4_host_candidate(cand: &str) -> Option<(std::net::Ipv4Addr, u16)> {
         return None;
     }
     Some((f.get(4)?.parse().ok()?, f.get(5)?.parse().ok()?))
+}
+
+/// 局域网直连会话的 iceServers 是空数组：不需要也不做 NAT 探测、UPnP 与端口预测打洞
+fn has_ice_servers(v: &Value) -> bool {
+    v.as_array().is_some_and(|a| !a.is_empty())
 }
 
 #[cfg(test)]

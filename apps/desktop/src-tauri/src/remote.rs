@@ -1,4 +1,4 @@
-//! 远程协助（docs/modules/remote-desk.md）：把 PPDesk（AGPL-3.0-only，© 2026 prompt2app）的
+//! 远程协助：把 PPDesk（AGPL-3.0-only，© 2026 prompt2app）的
 //! Rust 实现接到 Workbench 的 Tauri 壳上。
 //!
 //! 七个上游 crate 以 path 依赖放在 `crates/`（认证 / 信令 / 抓屏编码 / 键鼠注入 / webrtc-rs 被控会话 /
@@ -12,7 +12,6 @@
 
 use ppdesk_core::session::{fmt_id, Effect};
 use ppdesk_core::{AppInfo, Core, CoreConfig, Ui};
-use ppdesk_host::{HostConfig, HostEnv, HostSession};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -184,183 +183,8 @@ impl ViewerFiles {
     }
 }
 
-// ---------------------------------------------------------------- 被控端会话管理
-
-struct Env {
-    core: Core,
-}
-
-impl HostEnv for Env {
-    fn send_signal(&self, conn_id: &str, data: Value) {
-        self.core.with(|a| a.sm.host_send_signal(conn_id, &data));
-    }
-
-    fn session_ready(&self, conn_id: &str) {
-        self.core.with(|a| a.sm.host_session_ready(conn_id));
-    }
-
-    fn close(&self, conn_id: &str, reason: &str) {
-        self.core.with(|a| a.sm.host_close(conn_id, reason));
-    }
-
-    fn read_clipboard(&self) -> String {
-        // MVP 不同步剪贴板：被控端不上报本机剪贴板（控制端推到本机的文本仍走 write_clipboard 写入）
-        String::new()
-    }
-
-    fn write_clipboard(&self, text: &str) {
-        if let Err(e) = crate::clipboard::write_text(text) {
-            log::warn!("[remote] 写剪贴板失败 {e}");
-        }
-    }
-
-    fn download_dir(&self) -> PathBuf {
-        // 用户系统「下载」文件夹（资源管理器里看到的那个，可能被重定向到别的盘 / OneDrive）；
-        // 拿不到已知文件夹才退回 %USERPROFILE%\Downloads，再不行才落到数据目录下的 downloads
-        let dir = user_downloads_dir()
-            .or_else(|| std::env::var_os("USERPROFILE").map(|h| PathBuf::from(h).join("Downloads")))
-            .unwrap_or_else(|| self.core.user_data().join("downloads"));
-        let _ = std::fs::create_dir_all(&dir);
-        dir
-    }
-
-    fn reveal_file(&self, _conn_id: &str, path: &str) {
-        // 控制端传输卡片上的「打开所在目录」：只有真实存在的文件才交给资源管理器选中
-        if std::path::Path::new(path).is_file() {
-            crate::system::reveal(path);
-        }
-    }
-}
-
-/// Windows 用户的「下载」库（`FOLDERID_Downloads`，支持目录被重定向 / 改位置）
-#[cfg(windows)]
-fn user_downloads_dir() -> Option<PathBuf> {
-    use windows::Win32::System::Com::CoTaskMemFree;
-    use windows::Win32::UI::Shell::{SHGetKnownFolderPath, FOLDERID_Downloads, KF_FLAG_DEFAULT};
-    unsafe {
-        let pw = SHGetKnownFolderPath(&FOLDERID_Downloads, KF_FLAG_DEFAULT, None).ok()?;
-        let mut len = 0usize;
-        while *pw.0.add(len) != 0 {
-            len += 1;
-        }
-        let s = String::from_utf16_lossy(std::slice::from_raw_parts(pw.0, len));
-        CoTaskMemFree(Some(pw.0 as _));
-        if s.is_empty() { None } else { Some(PathBuf::from(s)) }
-    }
-}
-
-#[cfg(not(windows))]
-fn user_downloads_dir() -> Option<PathBuf> {
-    None
-}
-
-/// 测试开关（仅 debug 构建读取环境变量；正式包一律关着）。与上游 PPDesk dev-flags 同名。
-fn dev_flag(name: &str) -> bool {
-    cfg!(debug_assertions)
-        && std::env::var(name)
-            .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
-            .unwrap_or(false)
-}
-
-fn dev_parse<T: std::str::FromStr>(name: &str) -> Option<T> {
-    if !cfg!(debug_assertions) {
-        return None;
-    }
-    std::env::var(name).ok().and_then(|v| v.trim().parse().ok())
-}
-
-/// PPDESK_FAKE_SCREEN=1 / 2：假显示器个数（0 = 抓真屏幕）
-fn fake_screen_count() -> u32 {
-    match dev_parse::<u32>("PPDESK_FAKE_SCREEN") {
-        Some(n) => n,
-        None if dev_flag("PPDESK_FAKE_SCREEN") => 1,
-        None => 0,
-    }
-}
-
-/// PPDESK_FAKE_SCREEN_MODE：cursor（把光标画进画面）/ probe（延迟探针块）
-fn fake_screen_mode() -> String {
-    if !cfg!(debug_assertions) {
-        return String::new();
-    }
-    std::env::var("PPDESK_FAKE_SCREEN_MODE").unwrap_or_default()
-}
-
-fn fake_panic_mode() -> ppdesk_host::FakePanic {
-    if !cfg!(debug_assertions) {
-        return ppdesk_host::FakePanic::None;
-    }
-    std::env::var("PPDESK_FAKE_PANIC")
-        .map(|v| ppdesk_host::FakePanic::parse(v.trim()))
-        .unwrap_or(ppdesk_host::FakePanic::None)
-}
-
-#[derive(Default)]
-pub struct HostManager {
-    sessions: Mutex<HashMap<String, HostSession>>,
-}
-
-impl HostManager {
-    fn start(
-        &self,
-        core: &Core,
-        conn_id: String,
-        peer_id: String,
-        peer_platform: String,
-        ice_servers: Value,
-        quality: String,
-    ) {
-        let cfg = HostConfig {
-            conn_id: conn_id.clone(),
-            peer_id,
-            peer_platform,
-            ice_servers,
-            quality,
-            host_platform: ppdesk_core::platform_name().into(),
-            fake_screens: fake_screen_count(),
-            fake_input: dev_flag("PPDESK_FAKE_INPUT"),
-            fake_loss: dev_parse::<f64>("PPDESK_FAKE_LOSS").unwrap_or(0.0).clamp(0.0, 0.5),
-            fake_net_loss: dev_parse::<f64>("PPDESK_FAKE_NET_LOSS").unwrap_or(0.0).clamp(0.0, 0.5),
-            fake_panic: fake_panic_mode(),
-            fake_cursor_in_frame: fake_screen_mode() == "cursor",
-            user_data: core.user_data().clone(),
-        };
-        ppdesk_host::set_fake_probe(fake_screen_mode() == "probe");
-        let env = Arc::new(Env { core: core.clone() });
-        let _guard = core.runtime().enter();
-        let s = HostSession::start(cfg, env);
-        if let Some(old) = self
-            .sessions
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .insert(conn_id, s)
-        {
-            old.stop();
-        }
-    }
-
-    fn signal(&self, conn_id: &str, data: Value) {
-        if let Some(s) = self
-            .sessions
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .get(conn_id)
-        {
-            s.signal(data);
-        }
-    }
-
-    fn stop(&self, conn_id: &str) {
-        if let Some(s) = self
-            .sessions
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .remove(conn_id)
-        {
-            s.stop();
-        }
-    }
-}
+// 被控端会话管理与宿主目录见 remote_host.rs（主界面与开机服务拉起的无界面宿主共用）
+use crate::remote_host::{dev_flag, HostManager};
 
 // ---------------------------------------------------------------- 会话状态机 → Tauri
 
@@ -423,11 +247,6 @@ impl WorkbenchUi {
         }
         let core2 = self.app.state::<Core>().inner().clone();
         window.on_window_event(move |event| match event {
-            tauri::WindowEvent::CloseRequested { api, .. } => {
-                if core2.with(|a| a.sm.viewer_close_requested(&label_owned)) {
-                    api.prevent_close();
-                }
-            }
             tauri::WindowEvent::Destroyed => {
                 core2.with(|a| a.sm.viewer_window_closed(&label_owned));
                 app.state::<crate::native::NativeManager>().window_closed(&label_owned);
@@ -571,6 +390,8 @@ pub fn init(app: &AppHandle) {
         return;
     }
     let _ = ppdesk_core::filelog::init(&user_data);
+    // 开机服务拉起的无界面宿主在跑时先让它退出：同一设备 ID 不能同时连信令（互相顶号）
+    crate::remote_service::wait_for_headless_host(&user_data, std::time::Duration::from_secs(6));
     // 上次被控时改过对方屏幕分辨率、程序没来得及恢复（崩溃 / 被强制结束）：启动时先恢复残留记录
     let restore_dir = user_data.clone();
     let _ = std::thread::Builder::new()

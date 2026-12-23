@@ -71,7 +71,8 @@ hover 进来直接画上一次的结果（排行一直在攒），卡片带淡�
 - **开机自启因此不能用 Run 注册表项**：Windows 登录时用 CreateProcess 跑 Run 项，提权 exe 直接失败
   （ERROR_ELEVATION_REQUIRED，不弹 UAC 也没有提示；Shell-Core 启动项事件里那条命令记为 PID 0 的事故，
   2026-12-09 实机确认）。现在由 `commands::set_autostart` 建任务计划程序里的登录任务（`HighestAvailable` +
-  `--hidden`，登录后只进托盘不弹主界面），旧版留下的 Run 项在升级后第一次启动时清掉；卸载脚本也按同一个任务名删
+  `--hidden`，登录后只进托盘不弹主界面）并安装 `WorkbenchRemote` 服务（登录前远程被控端），
+  旧版留下的 Run 项在升级后第一次启动时清掉；卸载脚本按同一个任务名与服务名删
   （`nsis-hooks.nsh`）。
 - **只启用四个数据事件族**：`Microsoft-Windows-Kernel-Network`（GUID `7dd42a49-5329-4832-8dfd-43d979153a88`）的
   TCP/UDP × IPv4/IPv6 发送 / 接收（事件 10/11、26/27、42/43、58/59）。连接建立 / 关闭 / 重传 / 失败都不算字节。

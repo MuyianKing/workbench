@@ -282,7 +282,7 @@ function resetEditorHotkey(action: string): void {
         <div class="row__text">
           <span class="row__label">开机自启</span>
           <span class="row__hint">
-            {{ isPackaged ? '登录系统后自动在后台启动，只在托盘显示图标，点击图标即可打开界面。' : '开发模式下不会写入系统自启项。' }}
+            {{ isPackaged ? '登录系统后在托盘自动启动；并装一个开机服务，未登录时也能被远程协助。' : '开发模式下不会写入系统自启项。' }}
           </span>
         </div>
         <el-switch
