@@ -950,6 +950,12 @@ pub fn auth_status() -> Result<crate::oauth::AuthStatusWire, String> {
     Ok(crate::oauth::status())
 }
 
+/// 当前哪些平台的 OAuth 凭据已失效、需要重新登录（只读内存标记与凭据管理器，不联网）
+#[tauri::command]
+pub fn auth_invalid_credentials() -> Result<crate::oauth::AuthInvalidWire, String> {
+    Ok(crate::oauth::auth_invalid_credentials())
+}
+
 /// 重新拉一次账号信息（启动时刷新头像与昵称）
 #[tauri::command(async)]
 pub fn auth_refresh_account(provider: String) -> Result<Value, String> {

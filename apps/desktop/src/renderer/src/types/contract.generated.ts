@@ -15,6 +15,10 @@ export interface AsrConfigState {
   error: string | null
 }
 
+export interface AuthInvalidWire {
+  providers: string[]
+}
+
 export interface AuthStatusWire {
   configured: boolean
   redirectUri: string

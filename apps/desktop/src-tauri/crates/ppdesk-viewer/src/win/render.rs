@@ -328,7 +328,11 @@ struct Diag {
 }
 
 /// 着色器输入：（像素着色器是否 NV12、各平面视图、纹理坐标缩放）
-type Bound = (bool, Vec<ID3D11ShaderResourceView>, (f32, f32));
+struct Bound {
+    nv12: bool,
+    srvs: [Option<ID3D11ShaderResourceView>; 3],
+    scale: (f32, f32),
+}
 
 pub struct D3dPresenter {
     surface: Arc<VideoSurface>,
@@ -506,7 +510,7 @@ impl D3dPresenter {
                 self.plane(1, cw, ch, DXGI_FORMAT_R8G8_UNORM)?;
                 self.upload(0, y, w);
                 self.upload(1, uv, cw * 2);
-                (true, vec![self.planes[0].srv.clone(), self.planes[1].srv.clone()], (1.0, 1.0))
+                Bound { nv12: true, srvs: [Some(self.planes[0].srv.clone()), Some(self.planes[1].srv.clone()), None], scale: (1.0, 1.0) }
             }
             Planes::I420 { y, u, v } => {
                 self.plane(0, w, h, DXGI_FORMAT_R8_UNORM)?;
@@ -515,14 +519,22 @@ impl D3dPresenter {
                 self.upload(0, y, w);
                 self.upload(1, u, cw);
                 self.upload(2, v, cw);
-                (false, vec![self.planes[0].srv.clone(), self.planes[1].srv.clone(), self.planes[2].srv.clone()], (1.0, 1.0))
+                Bound {
+                    nv12: false,
+                    srvs: [Some(self.planes[0].srv.clone()), Some(self.planes[1].srv.clone()), Some(self.planes[2].srv.clone())],
+                    scale: (1.0, 1.0),
+                }
             }
             Planes::Texture(t) => {
                 if !Arc::ptr_eq(&t.d3d, &self.d3d) {
                     return Err("解码纹理与画面层不在同一个 D3D11 设备上".into());
                 }
                 let s = (t.w as f32 / t.tex.tw as f32, t.h as f32 / t.tex.th as f32);
-                return Ok((true, vec![t.tex.srv_y.clone(), t.tex.srv_uv.clone()], s));
+                return Ok(Bound {
+                    nv12: true,
+                    srvs: [Some(t.tex.srv_y.clone()), Some(t.tex.srv_uv.clone()), None],
+                    scale: s,
+                });
             }
         };
         self.diag.uploads += 1;
@@ -629,12 +641,20 @@ impl Presenter for D3dPresenter {
             let mut rtv = None;
             self.d3d.device.CreateRenderTargetView(&back, None, Some(&mut rtv)).map_err(err("CreateRenderTargetView"))?;
             let rtv = rtv.ok_or("CreateRenderTargetView 返回空")?;
+            // 画面铺满整个可绘制区域时不需要整屏清黑（letterbox / 无帧时才清）
+            let covers_all = bound.as_ref().is_some_and(|(_, place, _)| {
+                let v = place.viewport;
+                v.x <= 0.5 && v.y <= 0.5 && v.x + v.w >= geom.drawable_w as f32 - 0.5 && v.y + v.h >= geom.drawable_h as f32 - 0.5
+            });
             {
                 let _g = self.d3d.lock();
                 let ctx = &self.d3d.context;
-                ctx.ClearRenderTargetView(&rtv, &[0.0, 0.0, 0.0, 1.0]);
-                if let Some(((nv12, srvs, (su, sv)), place, color)) = &bound {
+                if !covers_all {
+                    ctx.ClearRenderTargetView(&rtv, &[0.0, 0.0, 0.0, 1.0]);
+                }
+                if let Some((b, place, color)) = &bound {
                     let rows = color_rows(*color);
+                    let (su, sv) = b.scale;
                     let uv = [place.uv.x * su, place.uv.y * sv, (place.uv.x + place.uv.w) * su, (place.uv.y + place.uv.h) * sv];
                     let mut cbd = [0f32; 16];
                     cbd[..4].copy_from_slice(&uv);
@@ -658,10 +678,9 @@ impl Presenter for D3dPresenter {
                     ctx.IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
                     ctx.VSSetShader(&self.vs, None);
                     ctx.VSSetConstantBuffers(0, Some(&[Some(self.cb.clone())]));
-                    ctx.PSSetShader(if *nv12 { &self.ps_nv12 } else { &self.ps_i420 }, None);
+                    ctx.PSSetShader(if b.nv12 { &self.ps_nv12 } else { &self.ps_i420 }, None);
                     ctx.PSSetConstantBuffers(0, Some(&[Some(self.cb.clone())]));
-                    let views: Vec<Option<ID3D11ShaderResourceView>> = srvs.iter().cloned().map(Some).collect();
-                    ctx.PSSetShaderResources(0, Some(&views));
+                    ctx.PSSetShaderResources(0, Some(&b.srvs));
                     ctx.PSSetSamplers(0, Some(&[Some(if place.pixel_exact { self.point.clone() } else { self.linear.clone() })]));
                     ctx.Draw(3, 0);
                     // 解绑：不让上下文持有解码纹理和后缓冲区（ResizeBuffers 要求没有引用）

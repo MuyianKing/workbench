@@ -328,7 +328,6 @@ fn run_session(
     let mut ending = false;
     let mut end_sent_at: Option<std::time::Instant> = None;
     // 会话级状态一律声明在 loop 外（放循环里会被每 ~100ms 重建——VoiceGate 踩过的坑）。
-    let mut level_log_at = std::time::Instant::now();
     // Enter 结束走低级键盘钩子（回调只置原子标志），不受 100ms 轮询采样限制；
     // 不限制模式：焦点判定可能把「在输入框」误判成模式 1，按 Enter 也得能关。
     let _enter_hook = crate::asr_focus::EnterHookGuard::install();
@@ -396,11 +395,6 @@ fn run_session(
             app.state::<AsrState>()
                 .level
                 .store(rms, std::sync::atomic::Ordering::Relaxed);
-            // 响度采样日志（每 ~2s 一条，标定灵敏度用；校准完成后删）
-            if level_log_at.elapsed() >= Duration::from_secs(2) {
-                level_log_at = std::time::Instant::now();
-                crate::error_log::error("语音识别", format!("响度采样 rms={:.1}", rms as f64 / 10.0));
-            }
             if frame.len() >= FRAME_BYTES && ws.send(Message::Binary(frame.into())).is_err() {
                 return Err("发送音频到腾讯云 ASR 失败".to_string());
             }
@@ -417,7 +411,6 @@ fn run_session(
             continue;
         }
         if crate::asr_focus::take_enter_pressed() {
-            crate::error_log::warn("语音识别", "诊断：钩子捕获 Enter，停止并立即收窗");
             // 与热键停止走同一条路径（推进 phase → 收尾 finish() 回 Idle）。
             toggle(app.clone());
             // 关键：toggle 的 Stop 分支只在 MODE_INPUT 收窗，模式 1 的「小框框」

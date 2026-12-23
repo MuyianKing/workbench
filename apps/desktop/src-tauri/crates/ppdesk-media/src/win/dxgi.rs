@@ -1,8 +1,9 @@
 //! Windows 抓屏：DXGI Desktop Duplication（每个显示器一个 IDXGIOutputDuplication），失败时回退 GDI BitBlt。
 //!
-//! - 画面拷到 staging 纹理再 Map 回 CPU。DXGI 本身不带光标，**也不再合成光标**（GDI 路径同样不画）：
-//!   光标位置和形状由 [`crate::cursor`] 单独取、经 ctrl 的 `cur` 消息同步，控制端用本机系统光标显示（SPEC-RS §18.9）。
-//!   只动鼠标时 DXGI 返回的帧没有画面更新（LastPresentTime 为 0），不出新帧。
+//! - 画面在 GPU 上用 Video Processor 缩放并转成 NV12 纹理（[`GpuConvert::blit`]），直接作为 [`FrameData::Gpu`]
+//!   交给硬件编码 MFT（零回读）；GPU 转换建不起来才把 BGRA 读回 CPU 走原来的 CPU 转换。DXGI 本身不带光标，
+//!   **也不再合成光标**（GDI 路径同样不画）：光标位置和形状由 [`crate::cursor`] 单独取、经 ctrl 的 `cur` 消息同步，
+//!   控制端用本机系统光标显示（SPEC-RS §18.9）。只动鼠标时 DXGI 返回的帧没有画面更新（LastPresentTime 为 0），不出新帧。
 //! - 按画质档位限宽缩小后转 NV12（BT.709 limited），帧率不超过档位上限。
 //! - 走 DXGI 还是 GDI 由 [`crate::capture_policy`] 决定：DXGI 建好后还没给过画面时 GDI 同时出画面（控制端不黑屏），
 //!   DXGI 一给出画面更新就只用 DXGI；画面静止时的超时不算失败（0.2.0 曾因此在正常机器上误切到 GDI，只有约 10fps）。
@@ -21,6 +22,7 @@
 //! - 抓屏线程用 [`crate::catch_panic`] 包住，出错时经 [`CaptureStream::failed`] 报告，只结束本会话。
 
 use super::convert::GpuConvert;
+use super::gpu::{GpuDevice, GpuFrame};
 use super::{ensure_com, wide_eq};
 use crate::capture_policy::{self as policy, CapturePolicy, Path};
 use crate::{scaled_size, CaptureParams, CaptureStream, DisplayInfo, Frame, FrameData, FrameSink};
@@ -32,7 +34,8 @@ use windows::Win32::Foundation::HMODULE;
 use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_UNKNOWN;
 use windows::Win32::Graphics::Direct3D11::{
     D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D, D3D11_CPU_ACCESS_READ, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
-    D3D11_MAPPED_SUBRESOURCE, D3D11_MAP_READ, D3D11_SDK_VERSION, D3D11_TEXTURE2D_DESC, D3D11_USAGE_STAGING,
+    D3D11_CREATE_DEVICE_VIDEO_SUPPORT, D3D11_MAPPED_SUBRESOURCE, D3D11_MAP_READ, D3D11_SDK_VERSION, D3D11_TEXTURE2D_DESC,
+    D3D11_USAGE_STAGING,
 };
 use windows::Win32::Graphics::Dxgi::{
     CreateDXGIFactory1, IDXGIFactory1, IDXGIOutput1, IDXGIOutputDuplication, DXGI_ERROR_ACCESS_LOST, DXGI_ERROR_WAIT_TIMEOUT,
@@ -138,8 +141,8 @@ fn run(stop: Arc<AtomicBool>, d: DisplayInfo, size: (u32, u32), fps: u32, sink: 
     let mut dirty = false;
     let mut scaled = vec![];
     let mut nv12 = vec![];
-    // DXGI GPU 转换路径的待发帧（YUV 已转好）；有它时不再走 CPU 的 desk → NV12
-    let mut pending_nv12: Option<(u32, u32, Vec<u8>)> = None;
+    // GPU 转换路径的待发帧（NV12 已在显存里）；有它时不再走 CPU 的 desk → NV12
+    let mut pending_gpu: Option<GpuFrame> = None;
     let mut logged_path: Option<&'static str> = None;
     let mut create_err_logged = false;
     let mut wgc: Option<super::wgc::Wgc> = None;
@@ -202,20 +205,20 @@ fn run(stop: Arc<AtomicBool>, d: DisplayInfo, size: (u32, u32), fps: u32, sink: 
                 Path::Dxgi => DXGI_IDLE_WAIT,
                 _ => gdi_wait,
             };
-            match x.next(timeout.max(Duration::from_millis(1)), size, &mut pending_nv12, &mut desk) {
+            match x.next(timeout.max(Duration::from_millis(1)), size, &mut pending_gpu, &mut desk) {
                 Ok(true) => {
                     dirty = true;
                     desk_from_gdi = false;
                     if policy.dxgi_frame(Instant::now()) == policy::Action::DropDxgi {
                         dxgi = None;
-                        pending_nv12 = None;
+                        pending_gpu = None;
                     }
                 }
                 Ok(false) => {}
                 Err(e) => {
                     log::info!("[capture] DXGI 需要重建：{e}");
                     dxgi = None;
-                    pending_nv12 = None;
+                    pending_gpu = None;
                     policy.dxgi_lost();
                     continue;
                 }
@@ -229,7 +232,7 @@ fn run(stop: Arc<AtomicBool>, d: DisplayInfo, size: (u32, u32), fps: u32, sink: 
                         log::warn!("[capture] 画面在变化但 DXGI 不再出帧（未接显示器？），改用 WGC / GDI 抓屏 {}", d.id);
                         dxgi = None;
                         probe_px = None;
-                        pending_nv12 = None;
+                        pending_gpu = None;
                     }
                 }
             }
@@ -238,7 +241,7 @@ fn run(stop: Arc<AtomicBool>, d: DisplayInfo, size: (u32, u32), fps: u32, sink: 
         }
         if let (true, Some(cap)) = (policy.path().uses_wgc(), wgc.as_mut()) {
             last_gdi = Some(Instant::now());
-            match cap.poll(size, &mut pending_nv12, &mut wgc_buf) {
+            match cap.poll(size, &mut pending_gpu, &mut wgc_buf) {
                 Ok(super::wgc::WgcFrame::Gpu) => {
                     dirty = true;
                     desk_from_gdi = false;
@@ -250,14 +253,14 @@ fn run(stop: Arc<AtomicBool>, d: DisplayInfo, size: (u32, u32), fps: u32, sink: 
                     }
                     dirty = true;
                     desk_from_gdi = false;
-                    pending_nv12 = None;
+                    pending_gpu = None;
                 }
                 Ok(super::wgc::WgcFrame::None) => {}
                 Err(e) => {
                     log::warn!("[capture] WGC 抓屏出错（{e}），改用 GDI，{}s 后再试", WGC_RETRY.as_secs());
                     wgc = None;
                     wgc_next_try = Some(Instant::now() + WGC_RETRY);
-                    pending_nv12 = None;
+                    pending_gpu = None;
                     continue;
                 }
             }
@@ -274,7 +277,7 @@ fn run(stop: Arc<AtomicBool>, d: DisplayInfo, size: (u32, u32), fps: u32, sink: 
                     dirty |= first || changed;
                     desk = Some(g);
                     desk_from_gdi = true;
-                    pending_nv12 = None;
+                    pending_gpu = None;
                 }
                 Err(e) => {
                     log::warn!("[capture] GDI 抓屏失败 {e}");
@@ -287,8 +290,9 @@ fn run(stop: Arc<AtomicBool>, d: DisplayInfo, size: (u32, u32), fps: u32, sink: 
             continue;
         }
         let ts = Instant::now();
-        if let Some((w, h, nv)) = pending_nv12.take() {
-            sink(Frame { width: w, height: h, ts, data: FrameData::Nv12(Arc::new(nv)) });
+        if let Some(gpu) = pending_gpu.take() {
+            let (w, h) = (gpu.width(), gpu.height());
+            sink(Frame { width: w, height: h, ts, data: FrameData::Gpu(gpu) });
             last_emit = Some(ts);
             dirty = false;
             continue;
@@ -315,6 +319,8 @@ struct Dxgi {
     dup: IDXGIOutputDuplication,
     staging: Option<(ID3D11Texture2D, u32, u32)>,
     device: ID3D11Device,
+    /// 与编码器共享的 D3D11 设备（GPU 帧纹理池）
+    gpu: Arc<GpuDevice>,
     /// GPU 抓屏转换（BGRA→NV12）；建不起来或运行时出错后置 gpu_off 回退 CPU 路径
     conv: Option<GpuConvert>,
     gpu_off: bool,
@@ -336,37 +342,52 @@ impl Dxgi {
                     if !wide_eq(&desc.DeviceName, &d.id) {
                         continue;
                     }
-                    let mut dev = None;
-                    let mut ctx = None;
-                    D3D11CreateDevice(
-                        &adapter,
-                        D3D_DRIVER_TYPE_UNKNOWN,
-                        HMODULE::default(),
-                        D3D11_CREATE_DEVICE_BGRA_SUPPORT,
-                        None,
-                        D3D11_SDK_VERSION,
-                        Some(&mut dev),
-                        None,
-                        Some(&mut ctx),
-                    )
-                    .map_err(|e| format!("D3D11CreateDevice：{e}"))?;
-                    let (Some(dev), Some(ctx)) = (dev, ctx) else { return Err("D3D11 设备为空".into()) };
+                    let base = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
+                    let video = base | D3D11_CREATE_DEVICE_VIDEO_SUPPORT;
+                    let mut made = None;
+                    let mut last_err = String::new();
+                    for flags in [video, base] {
+                        let mut dev = None;
+                        let mut ctx = None;
+                        match D3D11CreateDevice(
+                            &adapter,
+                            D3D_DRIVER_TYPE_UNKNOWN,
+                            HMODULE::default(),
+                            flags,
+                            None,
+                            D3D11_SDK_VERSION,
+                            Some(&mut dev),
+                            None,
+                            Some(&mut ctx),
+                        ) {
+                            Ok(()) => match (dev, ctx) {
+                                (Some(dv), Some(cx)) => {
+                                    made = Some((dv, cx));
+                                    break;
+                                }
+                                _ => last_err = "D3D11 设备为空".into(),
+                            },
+                            Err(e) => last_err = format!("D3D11CreateDevice：{e}"),
+                        }
+                    }
+                    let (dev, ctx) = made.ok_or_else(|| if last_err.is_empty() { "D3D11 设备为空".to_string() } else { last_err })?;
                     let out1: IDXGIOutput1 = out.cast().map_err(|e| format!("IDXGIOutput1：{e}"))?;
                     let dup = out1.DuplicateOutput(&dev).map_err(|e| format!("DuplicateOutput：{e}"))?;
-                    return Ok(Dxgi { ctx, dup, staging: None, device: dev, conv: None, gpu_off: false });
+                    let gpu = GpuDevice::from_raw(dev.clone(), ctx.clone())?;
+                    return Ok(Dxgi { ctx, dup, staging: None, device: dev, gpu, conv: None, gpu_off: false });
                 }
             }
         }
         Err(format!("找不到显示器 {}", d.id))
     }
 
-    /// 取下一帧：画面有更新时写入 `pending`（GPU 转好的 NV12）或 `desk`（CPU 回退的 BGRA）。
+    /// 取下一帧：画面有更新时写入 `pending`（GPU 转好的 NV12 纹理）或 `desk`（CPU 回退的 BGRA）。
     /// 返回是否需要出新帧（只有光标移动时不出）。
     fn next(
         &mut self,
         timeout: Duration,
         dst: (u32, u32),
-        pending: &mut Option<(u32, u32, Vec<u8>)>,
+        pending: &mut Option<GpuFrame>,
         desk: &mut Option<Desk>,
     ) -> Result<bool, String> {
         let mut info = DXGI_OUTDUPL_FRAME_INFO::default();
@@ -391,7 +412,7 @@ impl Dxgi {
         info: &DXGI_OUTDUPL_FRAME_INFO,
         res: Option<windows::Win32::Graphics::Dxgi::IDXGIResource>,
         dst: (u32, u32),
-        pending: &mut Option<(u32, u32, Vec<u8>)>,
+        pending: &mut Option<GpuFrame>,
         desk: &mut Option<Desk>,
     ) -> Result<bool, String> {
         let mut changed = false;
@@ -424,12 +445,12 @@ impl Dxgi {
         Ok(changed)
     }
 
-    /// GPU 转换：Video Processor 把 BGRA 源纹理缩放/转 NV12，Map 回紧凑 NV12 放进 pending
+    /// GPU 转换：Video Processor 把 BGRA 源纹理缩放/转 NV12，直接写进池里的 GPU 纹理（不回读 CPU）
     fn gpu_convert(
         &mut self,
         tex: &ID3D11Texture2D,
         dst: (u32, u32),
-        pending: &mut Option<(u32, u32, Vec<u8>)>,
+        pending: &mut Option<GpuFrame>,
     ) -> Result<(), String> {
         let mut td = D3D11_TEXTURE2D_DESC::default();
         // SAFETY: 只读纹理描述
@@ -443,15 +464,9 @@ impl Dxgi {
             self.conv = Some(GpuConvert::new(&self.device, &self.ctx, sw, sh, dw, dh)?);
         }
         let conv = self.conv.as_mut().ok_or("GpuConvert 未创建")?;
-        let mut out = match pending.take() {
-            Some((_, _, mut v)) => {
-                v.clear();
-                v
-            }
-            None => Vec::new(),
-        };
-        conv.convert(tex, &mut out)?;
-        *pending = Some((dw, dh, out));
+        let frame = self.gpu.acquire_nv12(dw, dh)?;
+        conv.blit(tex, frame.texture())?;
+        *pending = Some(frame);
         Ok(())
     }
 

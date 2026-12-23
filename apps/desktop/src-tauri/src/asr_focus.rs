@@ -111,7 +111,6 @@ unsafe extern "system" fn keyboard_proc(code: i32, wparam: usize, lparam: isize)
         // 排除抬键（KF_UP）：只认按下。
         if key.vkCode == VK_RETURN as u32 && key.flags & 0x8000 == 0 {
             ENTER_PRESSED.store(true, Ordering::SeqCst);
-            crate::error_log::warn("语音识别", "诊断：钩子回调捕获 Enter 按下");
         }
     }
     unsafe { CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam) }
@@ -138,11 +137,9 @@ impl EnterHookGuard {
             HOOK_TID.store(tid, Ordering::SeqCst);
             let hook: HHOOK = unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_proc), std::ptr::null_mut(), 0) };
             if hook.is_null() {
-                crate::error_log::warn("语音识别", "诊断：Enter 钩子安装失败");
                 HOOK_TID.store(0, Ordering::SeqCst);
                 return;
             }
-            crate::error_log::warn("语音识别", "诊断：Enter 钩子安装成功");
             // 阻塞取消息，直到收到退出信号。钩子回调由系统在 Installing 线程上调用，
             // 这里必须持续泵消息，否则钩子不工作。
             while unsafe { GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) } > 0 {

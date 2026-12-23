@@ -8,6 +8,7 @@ import { computed, onMounted } from 'vue'
 import AddProjectDialog from '@/components/AddProjectDialog.vue'
 import AiView from '@/components/AiView.vue'
 import AppHeader from '@/components/AppHeader.vue'
+import AuthInvalidDialog from '@/components/AuthInvalidDialog.vue'
 import CommandDialog from '@/components/CommandDialog.vue'
 import DeviceClaimDialog from '@/components/DeviceClaimDialog.vue'
 import EnvView from '@/components/env/EnvView.vue'
@@ -32,6 +33,7 @@ import VaultView from '@/components/VaultView.vue'
 import VideoPlayer from '@/components/VideoPlayer.vue'
 import VideoView from '@/components/VideoView.vue'
 import WorkView from '@/components/WorkView.vue'
+import { useAuthInvalid } from '@/composables/use-auth-invalid'
 import { useDeviceClaim } from '@/composables/use-device-claim'
 import { useMailStore } from '@/stores/mail'
 import { useNavStore } from '@/stores/nav'
@@ -41,6 +43,7 @@ import { useSettingsStore } from '@/stores/settings'
 import { useUpdateStore } from '@/stores/update'
 import { useWeatherStore } from '@/stores/weather'
 import { useZentaoStore } from '@/stores/zentao'
+import { subscribe } from '@/workbench/events'
 import { takeLoadWarnings } from '@/workbench/state'
 
 const store = useProjectsStore()
@@ -122,6 +125,11 @@ onMounted(() => {
   for (const message of takeLoadWarnings())
     ElMessage.warning(message)
   void store.init()
+  // 启动时对一次 OAuth 凭据失效标记（只读，不联网），失效则弹窗引导重新登录
+  const authInvalid = useAuthInvalid()
+  void authInvalid.check()
+  window.workbench.onSyncFailed(() => void authInvalid.check())
+  subscribe('authChanged', () => void authInvalid.check())
   // 设备认领检测挂在项目数据 init 之后：它要读设置里的仓库地址与设备列表，不能挡住启动
   void deviceClaim.check()
   weather.start()
@@ -172,6 +180,7 @@ onMounted(() => {
     <CommandDialog />
     <QuitConfirmDialog />
     <DeviceClaimDialog />
+    <AuthInvalidDialog />
 
     <!--
       视频播放器本体是全局单例（与终端面板同一层、不随换页切换）：在视频页时它传送进

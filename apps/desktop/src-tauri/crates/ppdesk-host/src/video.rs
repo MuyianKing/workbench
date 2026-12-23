@@ -213,6 +213,8 @@ fn encode_loop(sh: Arc<Shared>, tx: mpsc::Sender<EncodedFrame>) {
     let idle = Duration::from_millis(1000 / IDLE_FPS as u64);
     let mut enc: Option<Box<dyn Encoder>> = None;
     let mut last: Option<Frame> = None;
+    // 上一帧保持到下一轮编码完成：GPU 纹理帧在 MFT 真正消费完之前不能被抓屏侧纹理池复用
+    let mut prev_frame: Option<Frame> = None;
     let mut last_encode: Option<Instant> = None;
     let mut last_idr: Option<Instant> = None;
     let sh_out = sh.clone();
@@ -251,6 +253,8 @@ fn encode_loop(sh: Arc<Shared>, tx: mpsc::Sender<EncodedFrame>) {
                 g = sh.cv.wait_timeout(g, wait.max(Duration::from_millis(1))).map(|r| r.0).unwrap_or_else(|p| p.into_inner().0);
             }
         };
+        // 新帧到来时轮换：上一个 last 留在 prev_frame，更早的那帧等本轮编码结束再释放
+        let _prev = if fresh.is_some() { Some(std::mem::replace(&mut prev_frame, last.take())) } else { None };
         let frame = match fresh {
             Some(f) => {
                 last = Some(f.clone());
@@ -270,7 +274,7 @@ fn encode_loop(sh: Arc<Shared>, tx: mpsc::Sender<EncodedFrame>) {
                 bitrate: sh.bitrate.load(Ordering::SeqCst),
                 fps: sh.fps.load(Ordering::SeqCst),
             };
-            match ppdesk_media::create_encoder(cfg, sink.clone()) {
+            match ppdesk_media::create_encoder_for(cfg, sink.clone(), &frame.data) {
                 Ok(e) => {
                     log::info!("[video] 编码器 {} {}x{} {}bps {}fps", e.name(), cfg.width, cfg.height, cfg.bitrate, cfg.fps);
                     *sh.encoder_name.lock().unwrap_or_else(|p| p.into_inner()) = e.name();

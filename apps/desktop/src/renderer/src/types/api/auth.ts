@@ -4,6 +4,7 @@
  */
 
 import type { Result } from '@workbench/core'
+import type { AuthInvalidWire } from '../contract.generated'
 import type {
   AccountProfile,
   AuthProvider,
@@ -17,6 +18,9 @@ export interface AuthChannel {
    * **不返回任何 token** —— 它在 Rust 侧，渲染层碰不到（见 AccountProfile）。
    */
   authStatus: () => Promise<Result<AuthStatus>>
+
+  /** 当前哪些平台的 OAuth 凭据已失效、需要重新登录（只读，不联网） */
+  authInvalidCredentials: () => Promise<Result<AuthInvalidWire>>
 
   /** 重新拉一次账号资料（启动时刷新头像与昵称） */
   authRefreshAccount: (provider: AuthProvider) => Promise<Result<AccountProfile>>

@@ -289,6 +289,7 @@ const domainsApi = {
   // 换 token、回环监听、凭据落盘都在 Rust 侧；这里只驱动轮询并落显示资料，
   // 全程不会有 token 回到渲染层（见 workbench/auth.ts）
   authStatus: () => guard(auth.authStatus(), '读取登录状态失败'),
+  authInvalidCredentials: () => guard(invoke('auth_invalid_credentials'), '读取凭据失效状态失败'),
   authRefreshAccount: (provider: AuthProvider) => auth.refreshAccount(provider),
   authLogin: (provider: AuthProvider, onAuthUrl?: (authUrl: string, opened: boolean) => void) =>
     auth.login(provider, onAuthUrl),

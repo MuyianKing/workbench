@@ -1,10 +1,11 @@
 //! PP远程被控端媒体（SPEC-RS §4）：显示器枚举、抓屏、H.264 编码。
 //!
 //! - 抓屏：mac ScreenCaptureKit（420v 直通 VideoToolbox）；Windows DXGI Desktop Duplication
-//!   （拷回 CPU、按档位缩小、转 NV12；失败回退 GDI）；画面里都**不带光标**，光标位置和形状由 [`cursor`] 单独取、经 ctrl 同步；
+//!   （GPU 转 NV12 纹理后直接给硬件编码 MFT，不回读 CPU；失败回退 WGC / GDI）；画面里都**不带光标**，
+//!   光标位置和形状由 [`cursor`] 单独取、经 ctrl 同步；
 //!   测试画面 [`fake`]（`PPDESK_FAKE_SCREEN`，与 Electron 版同一个假显示器 `fake-1` 1280×720）。
-//! - 编码：mac VideoToolbox（硬件优先，失败退 VT 软件）；Windows Media Foundation（同步 MFT，NV12 输入）。
-//!   输出统一为 Annex-B，IDR 前带 SPS/PPS，GOP 无限长，只在请求时出 IDR。
+//! - 编码：mac VideoToolbox（硬件优先，失败退 VT 软件）；Windows Media Foundation（硬件异步 MFT 优先、D3D11 纹理输入，
+//!   失败回退同步软件 MFT）。输出统一为 Annex-B，IDR 前带 SPS/PPS，GOP 无限长，只在请求时出 IDR。
 //! - 帧传递「最新帧优先」由调用方（ppdesk-host 的视频管线）负责：抓屏回调只把帧交给 [`FrameSink`]。
 //! - 出错不让整个程序退出：抓屏线程、系统回调都用 [`catch_panic`] 包住，panic 时记日志并经 [`CaptureStream::failed`] 报告，
 //!   由会话以 `capture-failed` 结束（release 配置是 `panic = "unwind"`）。
@@ -60,6 +61,9 @@ pub struct Frame {
 pub enum FrameData {
     /// NV12，BT.709 limited：Y 平面 `width*height` 字节，紧跟交错 UV 平面 `width*height/2` 字节（宽高为偶数，无行填充）
     Nv12(Arc<Vec<u8>>),
+    /// Windows：GPU 常驻的 NV12 纹理（DXGI / WGC 转换输出），硬件编码 MFT 直接吃，不回读 CPU
+    #[cfg(windows)]
+    Gpu(crate::win::gpu::GpuFrame),
     /// mac：SCK 给的 CVPixelBuffer（420v），直接交给 VideoToolbox
     #[cfg(target_os = "macos")]
     PixelBuffer(mac::PixelBuffer),
@@ -184,7 +188,7 @@ pub fn start_capture(display: &DisplayInfo, params: CaptureParams, sink: FrameSi
     }
 }
 
-/// 创建 H.264 编码器（Constrained Baseline，packetization-mode=1 可直接打包）
+/// 创建 H.264 编码器（Constrained Baseline，packetization-mode=1 可直接打包）；相当于不知道第一帧形态
 pub fn create_encoder(cfg: EncoderConfig, sink: EncodedSink) -> Result<Box<dyn Encoder>, String> {
     #[cfg(target_os = "macos")]
     {
@@ -192,11 +196,34 @@ pub fn create_encoder(cfg: EncoderConfig, sink: EncodedSink) -> Result<Box<dyn E
     }
     #[cfg(windows)]
     {
-        win::mf::create_encoder(cfg, sink)
+        win::mf::create_encoder(cfg, sink, None)
     }
     #[cfg(not(any(target_os = "macos", windows)))]
     {
         let _ = (cfg, sink);
+        Err("本平台暂无 H.264 编码器".into())
+    }
+}
+
+/// 同 [`create_encoder`]，但按第一帧的数据形态建编码器：
+/// Windows 的 GPU 纹理帧会把抓屏设备的 D3D11 输入接给硬件编码 MFT（零回读），不支持再回退系统内存
+pub fn create_encoder_for(cfg: EncoderConfig, sink: EncodedSink, data: &FrameData) -> Result<Box<dyn Encoder>, String> {
+    #[cfg(target_os = "macos")]
+    {
+        let _ = data;
+        mac::vt::VtEncoder::new(cfg, sink).map(|e| Box::new(e) as Box<dyn Encoder>)
+    }
+    #[cfg(windows)]
+    {
+        let gpu = match data {
+            FrameData::Gpu(f) => Some(f.device()),
+            FrameData::Nv12(_) => None,
+        };
+        win::mf::create_encoder(cfg, sink, gpu)
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        let _ = (cfg, sink, data);
         Err("本平台暂无 H.264 编码器".into())
     }
 }

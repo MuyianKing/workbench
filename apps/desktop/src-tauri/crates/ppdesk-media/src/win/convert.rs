@@ -1,24 +1,20 @@
 //! GPU 抓屏转换：D3D11 Video Processor 把 BGRA8 桌面纹理缩放 + 转成 NV12（BT.709 limited），
-//! 再用一张 NV12 staging 纹理 Map 回 CPU（只读回 YUV，不再把 BGRA 拷回 CPU 做逐像素换算）。
+//! 输出直接写进调用方给的 GPU 纹理（[`GpuConvert::blit`]），不再 `Map` 回 CPU——
+//! 帧以 GPU 常驻纹理交给硬件编码 MFT（见 `gpu.rs` / `mf_hw.rs`）。
 //!
-//! 画质口径不变：输出仍是 BT.709 limited NV12，尺寸由调用方决定（`scaled_size`），
-//! 只是把原先 CPU 的 `downscale_bgra` + `bgra_to_nv12` 换成 GPU 硬件转换。
+//! 画质口径不变：输出仍是 BT.709 limited NV12，尺寸由调用方决定（`scaled_size`）。
 
 use std::mem::ManuallyDrop;
 use windows::core::Interface;
 use windows::Win32::Foundation::RECT;
 use windows::Win32::Graphics::Direct3D11::*;
-use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_NV12, DXGI_RATIONAL, DXGI_SAMPLE_DESC};
+use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_NV12, DXGI_RATIONAL};
 
 pub struct GpuConvert {
-    ctx: ID3D11DeviceContext,
     video_device: ID3D11VideoDevice,
     video_ctx: ID3D11VideoContext,
     enumerator: ID3D11VideoProcessorEnumerator,
     processor: ID3D11VideoProcessor,
-    out_tex: ID3D11Texture2D,
-    out_view: ID3D11VideoProcessorOutputView,
-    staging: ID3D11Texture2D,
     src_w: u32,
     src_h: u32,
     dst_w: u32,
@@ -69,60 +65,6 @@ impl GpuConvert {
             }
             let processor = video_device.CreateVideoProcessor(&enumerator, 0).map_err(|e| format!("CreateVideoProcessor：{e}"))?;
 
-            let mut out_tex = None;
-            device
-                .CreateTexture2D(
-                    &D3D11_TEXTURE2D_DESC {
-                        Width: dst_w,
-                        Height: dst_h,
-                        MipLevels: 1,
-                        ArraySize: 1,
-                        Format: DXGI_FORMAT_NV12,
-                        SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
-                        Usage: D3D11_USAGE_DEFAULT,
-                        BindFlags: D3D11_BIND_RENDER_TARGET.0 as u32,
-                        CPUAccessFlags: 0,
-                        MiscFlags: 0,
-                    },
-                    None,
-                    Some(&mut out_tex),
-                )
-                .map_err(|e| format!("CreateTexture2D(NV12 输出)：{e}"))?;
-            let out_tex = out_tex.ok_or("NV12 输出纹理为空")?;
-
-            let mut staging = None;
-            device
-                .CreateTexture2D(
-                    &D3D11_TEXTURE2D_DESC {
-                        Width: dst_w,
-                        Height: dst_h,
-                        MipLevels: 1,
-                        ArraySize: 1,
-                        Format: DXGI_FORMAT_NV12,
-                        SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
-                        Usage: D3D11_USAGE_STAGING,
-                        BindFlags: 0,
-                        CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
-                        MiscFlags: 0,
-                    },
-                    None,
-                    Some(&mut staging),
-                )
-                .map_err(|e| format!("CreateTexture2D(NV12 staging)：{e}"))?;
-            let staging = staging.ok_or("NV12 staging 纹理为空")?;
-
-            let out_desc = D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC {
-                ViewDimension: D3D11_VPOV_DIMENSION_TEXTURE2D,
-                Anonymous: D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC_0 {
-                    Texture2D: D3D11_TEX2D_VPOV { MipSlice: 0 },
-                },
-            };
-            let mut out_view = None;
-            video_device
-                .CreateVideoProcessorOutputView(&out_tex, &enumerator, &out_desc, Some(&mut out_view))
-                .map_err(|e| format!("CreateVideoProcessorOutputView：{e}"))?;
-            let out_view = out_view.ok_or("输出视图为空")?;
-
             let src_rect = RECT { left: 0, top: 0, right: src_w as i32, bottom: src_h as i32 };
             let dst_rect = RECT { left: 0, top: 0, right: dst_w as i32, bottom: dst_h as i32 };
             video_ctx.VideoProcessorSetStreamSourceRect(&processor, 0, true, Some(&src_rect));
@@ -134,20 +76,7 @@ impl GpuConvert {
             video_ctx.VideoProcessorSetStreamColorSpace(&processor, 0, &in_cs);
             video_ctx.VideoProcessorSetOutputColorSpace(&processor, &out_cs);
 
-            Ok(GpuConvert {
-                ctx: ctx.clone(),
-                video_device,
-                video_ctx,
-                enumerator,
-                processor,
-                out_tex,
-                out_view,
-                staging,
-                src_w,
-                src_h,
-                dst_w,
-                dst_h,
-            })
+            Ok(GpuConvert { video_device, video_ctx, enumerator, processor, src_w, src_h, dst_w, dst_h })
         }
     }
 
@@ -155,9 +84,9 @@ impl GpuConvert {
         self.src_w == src_w && self.src_h == src_h && self.dst_w == dst_w && self.dst_h == dst_h
     }
 
-    /// 把 `src`（BGRA8，尺寸须与创建时一致）转成紧凑 NV12（Y 平面后紧跟 UV 平面，无行填充）写入 `out`
-    pub fn convert(&mut self, src: &ID3D11Texture2D, out: &mut Vec<u8>) -> Result<(), String> {
-        // SAFETY: 纹理与视图生命周期都在本函数内；Map 成功必 Unmap
+    /// 把 `src`（BGRA8）缩放/转成 NV12 写进 `dst`（NV12，尺寸须与创建时一致）。纯 GPU 操作，不等结果
+    pub fn blit(&mut self, src: &ID3D11Texture2D, dst: &ID3D11Texture2D) -> Result<(), String> {
+        // SAFETY: 纹理与视图生命周期都在本函数内
         unsafe {
             let in_desc = D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC {
                 FourCC: 0,
@@ -171,6 +100,15 @@ impl GpuConvert {
                 .CreateVideoProcessorInputView(src, &self.enumerator, &in_desc, Some(&mut in_view))
                 .map_err(|e| format!("CreateVideoProcessorInputView：{e}"))?;
             let in_view = in_view.ok_or("输入视图为空")?;
+            let out_desc = D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC {
+                ViewDimension: D3D11_VPOV_DIMENSION_TEXTURE2D,
+                Anonymous: D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC_0 { Texture2D: D3D11_TEX2D_VPOV { MipSlice: 0 } },
+            };
+            let mut out_view = None;
+            self.video_device
+                .CreateVideoProcessorOutputView(dst, &self.enumerator, &out_desc, Some(&mut out_view))
+                .map_err(|e| format!("CreateVideoProcessorOutputView：{e}"))?;
+            let out_view = out_view.ok_or("输出视图为空")?;
             let mut streams = [D3D11_VIDEO_PROCESSOR_STREAM {
                 Enable: true.into(),
                 OutputIndex: 0,
@@ -186,33 +124,12 @@ impl GpuConvert {
             }];
             let r = self
                 .video_ctx
-                .VideoProcessorBlt(&self.processor, &self.out_view, 0, &streams)
+                .VideoProcessorBlt(&self.processor, &out_view, 0, &streams)
                 .map_err(|e| format!("VideoProcessorBlt：{e}"));
             // ManuallyDrop 字段不会被自动释放，手动取走
             drop(ManuallyDrop::take(&mut streams[0].pInputSurface));
             drop(ManuallyDrop::take(&mut streams[0].pInputSurfaceRight));
             r?;
-
-            self.ctx.CopyResource(&self.staging, &self.out_tex);
-            let mut m = D3D11_MAPPED_SUBRESOURCE::default();
-            self.ctx.Map(&self.staging, 0, D3D11_MAP_READ, 0, Some(&mut m)).map_err(|e| format!("Map(NV12 staging)：{e}"))?;
-            let (w, h) = (self.dst_w as usize, self.dst_h as usize);
-            let pitch = m.RowPitch as usize;
-            let base = m.pData as *const u8;
-            out.clear();
-            out.resize(w * h * 3 / 2, 0);
-            for row in 0..h {
-                let s = std::slice::from_raw_parts(base.add(row * pitch), w);
-                out[row * w..(row + 1) * w].copy_from_slice(s);
-            }
-            // NV12：UV 平面紧跟在 Y 平面之后，行跨距同 RowPitch，每行 w 字节（交错 UV）
-            let uv_base = base.add(pitch * h);
-            let uv_off = w * h;
-            for row in 0..h / 2 {
-                let s = std::slice::from_raw_parts(uv_base.add(row * pitch), w);
-                out[uv_off + row * w..uv_off + (row + 1) * w].copy_from_slice(s);
-            }
-            self.ctx.Unmap(&self.staging, 0);
         }
         Ok(())
     }
@@ -223,7 +140,11 @@ mod tests {
     use super::*;
     use windows::Win32::Foundation::HMODULE;
     use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP};
-    use windows::Win32::Graphics::Direct3D11::{D3D11CreateDevice, D3D11_SDK_VERSION};
+    use windows::Win32::Graphics::Direct3D11::{
+        D3D11CreateDevice, ID3D11Texture2D, D3D11_BIND_RENDER_TARGET, D3D11_CPU_ACCESS_READ, D3D11_MAPPED_SUBRESOURCE, D3D11_MAP_READ,
+        D3D11_SDK_VERSION, D3D11_SUBRESOURCE_DATA, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, D3D11_USAGE_STAGING,
+    };
+    use windows::Win32::Graphics::Dxgi::Common::DXGI_SAMPLE_DESC;
 
     fn device() -> Option<(ID3D11Device, ID3D11DeviceContext)> {
         for drv in [D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP] {
@@ -273,33 +194,25 @@ mod tests {
                 bgra[o + 3] = 255;
             }
         }
-        let srd = D3D11_SUBRESOURCE_DATA {
-            pSysMem: bgra.as_ptr().cast(),
-            SysMemPitch: (w * 4) as u32,
-            SysMemSlicePitch: 0,
+        let srd = D3D11_SUBRESOURCE_DATA { pSysMem: bgra.as_ptr().cast(), SysMemPitch: (w * 4) as u32, SysMemSlicePitch: 0 };
+        let tex_desc = D3D11_TEXTURE2D_DESC {
+            Width: w as u32,
+            Height: h as u32,
+            MipLevels: 1,
+            ArraySize: 1,
+            Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+            Usage: D3D11_USAGE_DEFAULT,
+            BindFlags: 0,
+            CPUAccessFlags: 0,
+            MiscFlags: 0,
         };
-        let mut tex = None;
-        // SAFETY: 建一张带初始数据的 BGRA 纹理
-        unsafe {
-            dev.CreateTexture2D(
-                &D3D11_TEXTURE2D_DESC {
-                    Width: w as u32,
-                    Height: h as u32,
-                    MipLevels: 1,
-                    ArraySize: 1,
-                    Format: DXGI_FORMAT_B8G8R8A8_UNORM,
-                    SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
-                    Usage: D3D11_USAGE_DEFAULT,
-                    BindFlags: 0,
-                    CPUAccessFlags: 0,
-                    MiscFlags: 0,
-                },
-                Some(&srd),
-                Some(&mut tex),
-            )
-            .expect("CreateTexture2D(BGRA)");
-        }
-        let tex = tex.expect("BGRA 纹理");
+        // SAFETY: 建带初始数据的 BGRA 纹理
+        let tex: ID3D11Texture2D = unsafe {
+            let mut t = None;
+            dev.CreateTexture2D(&tex_desc, Some(&srd), Some(&mut t)).expect("CreateTexture2D(BGRA)");
+            t.expect("BGRA 纹理")
+        };
         let mut conv = match GpuConvert::new(&dev, &ctx, w as u32, h as u32, w as u32, h as u32) {
             Ok(c) => c,
             Err(e) => {
@@ -307,8 +220,48 @@ mod tests {
                 return;
             }
         };
-        let mut nv12 = vec![];
-        conv.convert(&tex, &mut nv12).expect("convert");
+        let nv_desc = D3D11_TEXTURE2D_DESC {
+            Width: w as u32,
+            Height: h as u32,
+            MipLevels: 1,
+            ArraySize: 1,
+            Format: DXGI_FORMAT_NV12,
+            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+            Usage: D3D11_USAGE_DEFAULT,
+            BindFlags: D3D11_BIND_RENDER_TARGET.0 as u32,
+            CPUAccessFlags: 0,
+            MiscFlags: 0,
+        };
+        let st_desc = D3D11_TEXTURE2D_DESC {
+            Usage: D3D11_USAGE_STAGING,
+            BindFlags: 0,
+            CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
+            ..nv_desc
+        };
+        // SAFETY: 建 NV12 输出纹理、转换、建 staging 读回
+        let mut nv12 = vec![0u8; w * h * 3 / 2];
+        unsafe {
+            let mut dst = None;
+            dev.CreateTexture2D(&nv_desc, None, Some(&mut dst)).expect("CreateTexture2D(NV12)");
+            let dst = dst.expect("NV12 纹理");
+            let mut st = None;
+            dev.CreateTexture2D(&st_desc, None, Some(&mut st)).expect("CreateTexture2D(staging)");
+            let st = st.expect("staging 纹理");
+            conv.blit(&tex, &dst).expect("blit");
+            ctx.CopyResource(&st, &dst);
+            let mut m = D3D11_MAPPED_SUBRESOURCE::default();
+            ctx.Map(&st, 0, D3D11_MAP_READ, 0, Some(&mut m)).expect("Map");
+            let base = m.pData as *const u8;
+            let pitch = m.RowPitch as usize;
+            for y in 0..h {
+                std::ptr::copy_nonoverlapping(base.add(y * pitch), nv12.as_mut_ptr().add(y * w), w);
+            }
+            let uv_base = base.add(pitch * h);
+            for y in 0..h / 2 {
+                std::ptr::copy_nonoverlapping(uv_base.add(y * pitch), nv12.as_mut_ptr().add(w * h + y * w), w);
+            }
+            ctx.Unmap(&st, 0);
+        }
         assert_eq!(nv12.len(), w * h * 3 / 2);
         // 每象限取 (2,2) 处的 Y 与对应 (1,1) 处的 UV（色度 2×2 块起点）
         for (i, &(r, g, b)) in colors.iter().enumerate() {

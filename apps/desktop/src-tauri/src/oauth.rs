@@ -21,6 +21,7 @@
 //! 要不要续期（`git_credentials`）；续期换来的新 refresh_token 必须落盘 —— Gitee 是轮换的，
 //! 旧的那张随即作废，还用旧的等于把这条路走死。
 
+use std::collections::HashSet;
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::{Mutex, OnceLock};
@@ -593,13 +594,17 @@ fn complete(provider: &'static Provider, code: &str, verifier: Option<&str>) -> 
 
     let tokens = match token_payload(provider, &response) {
         Ok(tokens) => tokens,
-        Err(err) => return json!({ "status": "failed", "error": err }),
+        Err(err) => {
+            crate::error_log::error("OAuth 登录", &err);
+            return json!({ "status": "failed", "error": err });
+        }
     };
 
     // 先落盘再拉资料：token 已经拿到了，这一步失败也不该让它白拿
     if let Err(err) = save(provider, &tokens) {
         return json!({ "status": "failed", "error": err });
     }
+    clear_invalid(provider.id);
 
     match fetch_account(provider, &tokens.access_token) {
         Ok(account) => json!({ "status": "ok", "account": account }),
@@ -633,7 +638,6 @@ fn token_payload(provider: &Provider, response: &http::Response) -> Result<Token
             ""
         };
         let message = format!("{} 拒绝了授权：{detail}{hint}", provider.label);
-        crate::error_log::error("OAuth 登录", &message);
         return Err(message);
     }
 
@@ -914,6 +918,63 @@ fn save(provider: &Provider, tokens: &TokenSet) -> Result<(), String> {
     credentials::store(provider.id, &text)
 }
 
+/// 本次运行里续期失败、且判为「凭据本身失效」的 provider id。
+///
+/// 只记 id、不记 token；进程内内存态，重启后由同步时再续期一次重新判定
+/// （与网关 `wb_account::token_expired` 同一取舍：重启重试一次比永久记住过期更稳）。
+fn invalid_providers() -> &'static Mutex<HashSet<&'static str>> {
+    static INVALID: OnceLock<Mutex<HashSet<&'static str>>> = OnceLock::new();
+    INVALID.get_or_init(|| Mutex::new(HashSet::new()))
+}
+
+fn mark_invalid(id: &'static str) {
+    invalid_providers()
+        .lock()
+        .unwrap_or_else(|err| err.into_inner())
+        .insert(id);
+}
+
+fn clear_invalid(id: &str) {
+    invalid_providers()
+        .lock()
+        .unwrap_or_else(|err| err.into_inner())
+        .remove(id);
+}
+
+/// 续期错误里哪些是「凭据已经失效、必须重新登录」，哪些只是网络/配置问题。
+///
+/// 只认上游明确拒绝凭据的文案；超时、DNS、HTTP 403 看不懂内容这类不算 ——
+/// 免得网络一抖就弹「重新登录」打扰用户。
+fn is_credential_invalid(err: &str) -> bool {
+    const NEEDLES: [&str; 8] = [
+        "refresh_token 无效",
+        "refresh_token is invalid",
+        "已撤销",
+        "revoked",
+        "incorrect_client_credentials",
+        "invalid_grant",
+        "authorization expired",
+        "没有 refresh_token",
+    ];
+    let lowered = err.to_ascii_lowercase();
+    NEEDLES.iter().any(|needle| lowered.contains(needle))
+}
+
+/// 当前凭据已失效、需要用户重新登录的平台列表（供界面弹窗提示）。
+///
+/// 只读内存标记与凭据管理器，不联网、不续期。重新登录成功或退出登录后对应项即消失。
+pub fn invalid_credentials() -> Vec<String> {
+    let invalid = invalid_providers()
+        .lock()
+        .unwrap_or_else(|err| err.into_inner())
+        .clone();
+    PROVIDERS
+        .iter()
+        .filter(|provider| invalid.contains(provider.id) && credentials::read(provider.id).is_some())
+        .map(|provider| provider.id.to_string())
+        .collect()
+}
+
 /// 取一组**当前可用**的凭据：过期就先续期，并把新的落盘。
 ///
 /// 别处不要直接 `credentials::read` —— 读回来的是上面那个 JSON 包装，拿去当 token 用
@@ -926,7 +987,15 @@ fn usable_tokens(provider: &'static Provider) -> Result<TokenSet, String> {
     }
 
     let fresh = renew(provider, &tokens)
-        .map_err(|err| format!("{} 的登录凭据已过期，续期也没成：{err}", provider.label))?;
+        .map_err(|err| {
+            let message = format!("{} 的登录凭据已过期，续期也没成：{err}", provider.label);
+            if is_credential_invalid(&err) {
+                mark_invalid(provider.id);
+            }
+            crate::error_log::error("OAuth 续期", &message);
+            message
+        })?;
+    clear_invalid(provider.id);
     if let Err(err) = save(provider, &fresh) {
         // 存不进去时这一份本次仍然能用（同步照跑），所以只记一行日志，不把同步打断
         crate::error_log::error("OAuth 续期", format!("拿到的凭据没能落盘（{err}），下次同步会再试一次"));
@@ -1044,7 +1113,9 @@ pub fn refresh_account(provider_id: &str) -> Result<Value, String> {
 
 pub fn logout(provider_id: &str) -> Result<(), String> {
     let provider = provider_of(provider_id)?;
-    credentials::remove(provider.id)
+    credentials::remove(provider.id)?;
+    clear_invalid(provider.id);
+    Ok(())
 }
 
 /// 同步前把凭据准备好：返回（注入 git 的环境变量，以及失败时补给用户的一句话）。
@@ -1076,9 +1147,13 @@ pub fn git_credentials() -> (Vec<(String, String)>, Option<String>) {
                 if let Err(err) = save(provider, &fresh) {
                     crate::error_log::error("OAuth 续期", format!("拿到的凭据没能落盘（{err}），下次同步会再试一次"));
                 }
+                clear_invalid(provider.id);
                 usable.push((provider, fresh));
             }
             Err(err) => {
+                if is_credential_invalid(&err) {
+                    mark_invalid(provider.id);
+                }
                 crate::error_log::error(
                     "OAuth 续期",
                     format!("{} 的登录凭据续期失败：{err}", provider.label),
@@ -1089,6 +1164,20 @@ pub fn git_credentials() -> (Vec<(String, String)>, Option<String>) {
     }
 
     (envs_for(&usable), hint_for(&usable, &skipped))
+}
+
+/// 同步前查询：当前有哪些平台的登录凭据已经失效、需要重新登录。
+///
+/// 与 `status()` 不同，这里不看「凭据管理器里有没有 token」，而看续期有没有被平台明确拒绝
+/// （`refresh_token` 无效 / 被撤销等）。新命令返回带 `// @contract` 的结构，不返回 `Value`。
+// @contract
+#[derive(Debug, Clone, Serialize)]
+pub struct AuthInvalidWire {
+    pub providers: Vec<String>,
+}
+
+pub fn auth_invalid_credentials() -> AuthInvalidWire {
+    AuthInvalidWire { providers: invalid_credentials() }
 }
 
 /// 给用户的那句话。**不注入任何凭据时是 None** —— 那时同步走的是系统 git 凭据，
@@ -1118,6 +1207,42 @@ mod tests {
     use std::net::TcpStream;
 
     use super::*;
+
+    #[test]
+    fn credential_invalid_classification_distinguishes_revoked_from_network() {
+        for msg in [
+            "Gitee 拒绝了授权：提供的 refresh_token 无效或已被撤销。",
+            "Gitee 拒绝了授权：The provided refresh_token is invalid or has been revoked.",
+            "这条凭据里没有 refresh_token（早期版本只存了 access_token）",
+            "Gitee 拒绝了授权：invalid_grant",
+        ] {
+            assert!(is_credential_invalid(msg), "该判为凭据失效：{msg}");
+        }
+        for msg in [
+            "Gitee 返回了看不懂的内容（HTTP 403）",
+            "连接超时（os error 10060）",
+            "dns 解析失败",
+        ] {
+            assert!(!is_credential_invalid(msg), "不该判为凭据失效：{msg}");
+        }
+    }
+
+    #[test]
+    fn invalid_marks_are_scoped_and_clearable() {
+        invalid_providers().lock().unwrap_or_else(|err| err.into_inner()).clear();
+        mark_invalid("gitee");
+        assert!(invalid_providers().lock().unwrap_or_else(|err| err.into_inner()).contains("gitee"));
+        // 只报凭据管理器里真有 token 的平台；没有 token 时界面不该看到失效提示
+        let expected = if credentials::read("gitee").is_some() {
+            vec!["gitee".to_string()]
+        }
+        else {
+            Vec::new()
+        };
+        assert_eq!(invalid_credentials(), expected);
+        clear_invalid("gitee");
+        assert!(invalid_credentials().is_empty());
+    }
 
     #[test]
     fn zentao_config_requires_all_fields_and_preserves_password() {

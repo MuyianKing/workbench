@@ -46,9 +46,6 @@ const displayText = computed(() => {
 
 onMounted(() => {
   try {
-    void reportDiag(
-      `[asr-indicator] 页面就绪 v=bubble visibility=${document.visibilityState} tauri=${Boolean(window.__TAURI__)}`,
-    )
     raf = requestAnimationFrame(roll)
     timer = window.setInterval(() => {
       void window.workbench.asrIndicatorState().then((state) => {

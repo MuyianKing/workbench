@@ -130,8 +130,21 @@
   Gitee 对过期 token 回 403 而不是 401，git 因此不会去问系统凭据，一支坏 token 会把本来能成的同步（公开仓库、或系统里本来
   就配好了凭据）一起拖死。所以「没登录才不注入」不够，得是**用不了就不注入** —— 系统凭据那条退路必须一直通。
 - 认证失败要自己解释账号这件事：`sync.rs` 的 `describe` 只在「本次确实注入了账号凭据 + git 的话看着像认证被拒」
-  （`looks_like_auth_failure`）时补一句「去设置 → 账号里重新登录」。别指望用户从 HTTP 403 想到账号上；反过来，走系统凭据的
+  （`looks_like_auth_failure`）时补一句「去设置 → 账号里重新登录」。别指望用户从 HTTP 403 想到账号；反过来，走系统凭据的
   那次失败不该被这句话甩锅给账号。
+- **续期被平台明确拒绝要弹窗提示重新登录**：`oauth.rs` 维护进程内的失效 provider 集合（`invalid_providers`），
+  只在 `renew()` 的错误命中「凭据本身失效」文案（`refresh_token` 无效 / 已撤销 / `invalid_grant` / `incorrect_client_credentials`
+  / 没有 `refresh_token`）时记入；网络超时、看不懂的 HTTP 403 不算，避免网络抖动误报。重新登录成功或退出登录清掉对应项。
+  `auth_invalid_credentials`（`AuthInvalidWire`）只读这个集合与凭据管理器，不联网、不续期；渲染层在启动后与任意同步失败时
+  查一次（`App.vue` 订阅 `onSyncFailed` 与 `authChanged`），有失效平台就弹一次全局 `AuthInvalidDialog`，提供「去重新登录」
+  直接走 `auth.login(provider)`；同一组平台点过「稍后」不再重复打扰。这条与上面的「续不上不注入、退回系统凭据」并存：
+  同步尽量不中断，但用户必须知道登录账号已经不能自动续期。
+- **陈旧 `index.lock` 自动清理**：`sync.rs` 的 `lock_workflow(dir)` 拿到按目录分的进程内锁后调 `drop_stale_index_lock`，
+  按 `fs_util::modified_ms` 判 `.git/index.lock` 超过 30 分钟（远大于 `GIT_TIMEOUT=60s` / `CLONE_TIMEOUT=120s`）才删，
+  只 `error_log::warn` 留痕、不阻断同步。落点选在 `lock_workflow` 是因为所有写 index 的路径（token-sync 各同步、
+  notes / kb / skills、vault、sync_images）都先拿这把锁，持锁清理不会和本进程其它同步撞；镜像 `vault::drop_stale_rebase`
+  的保守范式。`describe` 另识别 `Unable to create ... index.lock` 给出中文兜底。背景：2026-12-09 残留的一枚 0 字节锁
+  让同步克隆静默停摆 13 天，TBuddy 用量页因此一直只有本机数据（见 [gateway.md](gateway.md) 的「多机流水同步」）。
 
 ### 技能（skill）
 
@@ -316,7 +329,8 @@ OAuth 应用构建期内置，所以使用者零配置；代价是**打包的人
   src/wb_usage.rs        网关流水的 append / 读窗口 / 脱敏副本；import_rows 是认领回灌
                         （按 5 元组去重、按价表补回估算花费）
   src/oauth.rs           账号登录：两家的授权流程、回环回调、换 token 与账号信息
-                         （百分号编解码与 URL 拆分走 url / form_urlencoded，见 http.rs 同一条取舍）
+                         （百分号编解码与 URL 拆分走 url / form_urlencoded，见 http.rs 同一条取舍），
+                         以及失效凭据集合与 `auth_invalid_credentials` 命令
 ```
 
 渲染层两处（原注解）：

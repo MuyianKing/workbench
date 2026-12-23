@@ -97,9 +97,43 @@ fn workflow_lock(dir: &Path) -> &'static Mutex<()> {
     lock
 }
 
+/// 残留 `index.lock` 被认定「已经没人再用」的年龄阈值。
+/// 远大于 `GIT_TIMEOUT`（60s）与 `CLONE_TIMEOUT`（120s），正常在途的写操作不会被误判。
+const STALE_INDEX_LOCK_MS: u64 = 30 * 60 * 1000;
+
 /// 拿住某个仓库目录的同步锁。锁中毒只说明上一次跑到一半 panic 了，照常拿回来接着用。
+/// 拿到锁之后顺手清理残留的 `.git/index.lock`（见 `drop_stale_index_lock`）。
 pub(crate) fn lock_workflow(dir: &Path) -> MutexGuard<'static, ()> {
-    workflow_lock(dir).lock().unwrap_or_else(|err| err.into_inner())
+    let guard = workflow_lock(dir).lock().unwrap_or_else(|err| err.into_inner());
+    drop_stale_index_lock(dir);
+    guard
+}
+
+/// 清理超时残留的 `index.lock`，让被它卡死的同步自己恢复。
+///
+/// 进程被强杀（`proc::wait_with_timeout` 超时后 `kill_process_tree`）或中途崩溃时，
+/// git 写 index 到一半留下的 0 字节锁不会自己消失，之后每条 `add` / `commit` / `pull`
+/// 都以 `Unable to create '.../.git/index.lock': File exists` 失败，且同步失败是静默的 ——
+/// 实际表现就是「多机同步悄无声息地停了几个月」。镜像 `vault::drop_stale_rebase` 的保守范式：
+/// 只在已持有 `lock_workflow` 的前提下调用，按 mtime 判陈旧，清理失败只记日志、不阻断同步。
+fn drop_stale_index_lock(dir: &Path) {
+    let git = dir.join(".git");
+    if !git.is_dir() {
+        return;
+    }
+    let lock = git.join("index.lock");
+    let Ok(meta) = std::fs::metadata(&lock) else {
+        return;
+    };
+    let age = crate::common::now_millis().saturating_sub(fs_util::modified_ms(&meta) as i64) as u64;
+    if age < STALE_INDEX_LOCK_MS {
+        return;
+    }
+    if let Err(err) = std::fs::remove_file(&lock) {
+        crate::error_log::warn("同步", format!("清理残留的 index.lock 失败：{err}"));
+        return;
+    }
+    crate::error_log::warn("同步", format!("已清理残留 {age} 分钟的 index.lock：{}", lock.display()));
 }
 
 thread_local! {
@@ -1691,6 +1725,12 @@ pub(crate) fn describe(command: &str, outcome: &proc::Outcome) -> String {
         );
     }
 
+    // 兜底：万一这次残留的锁还没到 30 分钟就被撞上（例如另一个窗口刚被强杀），
+    // 把英文的「File exists」换成能照做的中文，别让人以为仓库坏了。
+    if detail.contains("index.lock") && detail.contains("File exists") {
+        return format!("git {command} 失败: 同步锁被残留的 index.lock 占着，下一次同步会自动清理；若持续出现请重启应用");
+    }
+
     let mut lines: Vec<&str> = detail.lines().map(str::trim).filter(|line| !line.is_empty()).collect();
     if lines.len() > 4 {
         lines = lines.split_off(lines.len() - 4);
@@ -1764,6 +1804,98 @@ fn safe_name(device: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 残留的 index.lock 按 mtime 判陈旧：旧的清掉、新鲜的留着、不是仓库的目录不碰。
+    /// 用一个把 mtime 往回拨的 helper 造陈旧锁，避免测试里真睡 30 分钟。
+    #[test]
+    fn drop_stale_index_lock_clears_old_and_keeps_fresh() {
+        let root = std::env::temp_dir().join(format!("wb-lock-{}", uuid::Uuid::new_v4()));
+        let git = root.join(".git");
+        std::fs::create_dir_all(&git).unwrap();
+        let lock = git.join("index.lock");
+
+        // 新鲜锁（刚写入）必须保留：它可能正被另一个 Workbench 窗口的 git 拿着
+        std::fs::write(&lock, b"").unwrap();
+        drop_stale_index_lock(&root);
+        assert!(lock.exists(), "新鲜的锁不该被清掉");
+
+        // 把 mtime 拨到 31 分钟前，模拟进程被强杀后无人清理的残留
+        set_mtime_ago(&lock, Duration::from_secs(31 * 60));
+        drop_stale_index_lock(&root);
+        assert!(!lock.exists(), "陈旧的锁应该被清掉");
+
+        // 不是仓库的目录不 panic
+        let plain = root.join("plain");
+        std::fs::create_dir_all(&plain).unwrap();
+        drop_stale_index_lock(&plain);
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// 真埋一把陈旧 index.lock 到克隆里再 publish：自愈后整条 pull → add → commit → push 能跑通。
+    #[test]
+    fn publish_recovers_from_a_stale_index_lock() {
+        if proc::probe_version("git").is_none() {
+            eprintln!("跳过：本机没有 git");
+            return;
+        }
+
+        let root = std::env::temp_dir().join(format!("wb-lock-pub-{}", uuid::Uuid::new_v4()));
+        let remote = root.join("remote.git");
+        let clone = root.join("clone");
+        std::fs::create_dir_all(&root).unwrap();
+        let init = proc::run_direct(
+            "git",
+            &["init".to_string(), "--bare".to_string(), remote.to_string_lossy().into_owned()],
+            GIT_TIMEOUT,
+            None,
+            &GIT_ENVS,
+        )
+        .unwrap();
+        assert!(init.ok());
+        let repo = remote.to_string_lossy().into_owned();
+        let shard = json!({ "version": 6, "device": "dev-z", "name": "Z", "updatedAt": 1, "sources": {} });
+        publish_at(&clone, &repo, "dev-z", Some(&shard), None, None, None).unwrap();
+
+        let lock = clone.join(".git").join("index.lock");
+        std::fs::write(&lock, b"").unwrap();
+        set_mtime_ago(&lock, Duration::from_secs(31 * 60));
+        assert!(lock.exists());
+
+        let theme = json!({ "device": "dev-z", "name": "Z", "theme": { "version": 2, "updatedAt": 2 } });
+        publish_at(&clone, &repo, "dev-z", None, Some(&theme), None, None).unwrap();
+        assert!(!lock.exists());
+        assert_eq!(read_shards_for(&clone, &repo).unwrap().config.len(), 1);
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// 把文件 mtime 调回 `ago` 之前（Windows 下 `Win32_Storage_FileSystem` 已在 Cargo.toml 启用）。
+    /// 这样测试不用真睡 30 分钟。
+    #[cfg(windows)]
+    fn set_mtime_ago(path: &Path, ago: Duration) {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::Foundation::{FILETIME, HANDLE};
+        use windows_sys::Win32::Storage::FileSystem::SetFileTime;
+
+        let file = std::fs::OpenOptions::new().write(true).open(path).unwrap();
+        let target = crate::common::now_millis() as u64 - ago.as_millis() as u64;
+        // FILETIME 是 1601-01-01 起的 100ns 间隔；Unix 纪元与其相差 11644473600 秒
+        let ticks = (target + 11_644_473_600_000) * 10_000;
+        let ft = FILETIME {
+            dwLowDateTime: ticks as u32,
+            dwHighDateTime: (ticks >> 32) as u32,
+        };
+        assert!(unsafe {
+            SetFileTime(file.as_raw_handle() as HANDLE, std::ptr::null(), std::ptr::null(), &ft)
+        } != 0);
+        let meta = std::fs::metadata(path).unwrap();
+        assert!(crate::common::now_millis() as u64 - fs_util::modified_ms(&meta)
+            >= ago.as_millis() as u64 - 2000);
+    }
+
+    #[cfg(not(windows))]
+    fn set_mtime_ago(_path: &Path, _ago: Duration) {}
 
     /// 本地路径远端按「不分大小写、不分分隔符」比 —— 这条口径现在只服务应用自己的克隆目录
     /// （用量 / 图片同步那边），笔记那边已经没有「设置里的地址 vs 磁盘上的地址」要比了。

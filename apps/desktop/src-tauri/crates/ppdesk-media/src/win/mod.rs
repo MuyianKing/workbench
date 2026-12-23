@@ -1,11 +1,12 @@
 //! Windows：显示器枚举、DXGI Desktop Duplication 抓屏（失败回退 GDI）、Media Foundation H.264 编码。
 //!
-//! 抓屏线程把画面拷回 CPU，合成光标，按画质档位缩小后转成 NV12 交给编码器（与测试画面同一条路径），
-//! 编码器只需支持 NV12 输入。
+//! 抓屏转换（Video Processor）直接输出 GPU 常驻 NV12 纹理（[`gpu`]），硬件编码 MFT 直接吃纹理、零回读；
+//! 软件编码或不支持 D3D11 输入的编码器回退下载到系统内存。GDI / 测试画面本来就是系统内存 NV12。
 
 pub mod convert;
 pub mod display;
 pub mod dxgi;
+pub mod gpu;
 pub mod mf;
 pub mod mf_hw;
 pub mod wgc;

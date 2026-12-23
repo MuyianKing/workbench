@@ -9,6 +9,7 @@ import { defineStore } from 'pinia'
  */
 import { ref } from 'vue'
 import { notifyError, notifySuccess } from '@/notify'
+import { emit } from '@/workbench/events'
 
 export const useAuthStore = defineStore('auth', () => {
   /**
@@ -56,6 +57,8 @@ export const useAuthStore = defineStore('auth', () => {
 
       if (outcome.status === 'ok') {
         notifySuccess(`已登录 ${accountLabel(outcome.account)}`)
+        // 重新登录成功后广播一次，让失效提示复查并收起（Rust 侧已清掉对应标记）
+        emit('authChanged', null)
       }
       else if (outcome.status === 'failed') {
         // 只剩「失败」要报：cancelled 是用户自己关掉或点了取消，弹红字只会惹人烦
@@ -103,6 +106,7 @@ export const useAuthStore = defineStore('auth', () => {
     }
 
     await refreshAuth()
+    emit('authChanged', null)
     return true
   }
 

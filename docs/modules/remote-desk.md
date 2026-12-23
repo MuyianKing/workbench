@@ -31,7 +31,10 @@ D3D11 画面层挂到透明 WebView2 下面）、
   + **Media Foundation 硬件异步 H.264 MFT**（NVENC / QSV / AMF，失败回退同步软件 MFT）+ webrtc-rs 发 offer + SendInput
   注入，全部在各自 OS 线程 / tokio 任务里，不占 UI 主线程（见 `crates/ppdesk-host` 与上游 SPEC-RS）。
   **画质口径不变**：不降分辨率 / 帧率 / 码率 / 清晰度，也不做过载自动降分辨率；只换执行路径提速
-  （DXGI / WGC 在 GPU 上转 NV12 再只回读 YUV；硬件编码器 `CODECAPI_AVEncCommonQualityVsSpeed=80` 偏画质）。
+  （DXGI / WGC 在 GPU 上转 NV12 后直接喂硬件编码 MFT；硬件编码器 `CODECAPI_AVEncCommonQualityVsSpeed=80` 偏画质）。
+  **抓屏转换结果留在 GPU 纹理里直接喂硬件编码 MFT**（`ppdesk-media/src/win/gpu.rs`：D3D11 设备管理器 + `IMFDXGIBuffer`，
+  全程零 CPU 回读；纹理按引用计数在抓屏与编码线程间轮转复用）；只有硬件 MFT 不支持 D3D11 输入、回退同步软件编码
+  或抓屏退回 GDI / 测试画面时才走系统内存 NV12（`GpuFrame::download` 只在此时发生）。
   GPU 转换不可用或出错时按帧回退 CPU 的 `downscale_bgra` + `bgra_to_nv12`；无硬件编码器时回退软件 MFT。
 - **CSP**：`tauri.conf.json` 的 `media-src` 放行 `mediastream:`（viewer 的 `<video>.srcObject`）；其余沿用全局 CSP，
   不给 viewer 加额外脚本来源。
@@ -65,7 +68,7 @@ D3D11 画面层挂到透明 WebView2 下面）、
   `#video` 只作占位并按位置报 `native_layout`。`viewer.js` 不改，上游垫片原样复用。
 - **原生管线**（`crates/ppdesk-viewer`）：`depack` 从 RTP 解 NAL → `assembler` 组帧（乱序 / 丢包、NACK / PLI 由它决定）→
   `decode`（Windows `win/mf.rs` H.264 解码 MFT：DXVA 硬件纹理或软件 NV12）→ `present`（`win/render.rs` D3D11 着色 YUV→RGB，
-  交换链挂透明 WebView2）。`pipeline.rs` 串起收流 / 解码 / 上屏线程并记录延迟。本 crate 只做 Windows，mac 源码不编译；
+  交换链挂透明 WebView2；画面铺满可绘制区时跳过整屏 Clear，着色器输入绑定用固定数组不发每帧堆分配）。`pipeline.rs` 串起收流 / 解码 / 上屏线程并记录延迟。本 crate 只做 Windows，mac 源码不编译；
   `vp8` feature 默认关（连 Electron 版 PPDesk 才需要 libvpx，build.rs 找不到库只警告）。
 - **主界面页**（`RemoteView.vue`，导航 id `remote`，挂在 `packages/appearance` 的 `VIEW_IDS` 末尾）：显示本机 ID（3-3-3）、
   在线状态、允许他人远程协助开关、验证方式（仅临时 / 仅固定 / 两者）、临时验证码（显示 / 隐藏 / 刷新 / 复制并分享）、固定密码
@@ -82,6 +85,8 @@ D3D11 画面层挂到透明 WebView2 下面）、
   `[viewer] [视频]`：控制端解码 fps/丢帧/码率/丢包/RTT + 被控端 `host-stats` 回报的抓屏 fps/编码 fps/编码器/发送延迟，
   以及 ICE / 画质切换 / 错误事件）经 `remote_log_page` 写进本机 `data/remote/logs/ppdesk.log`（`PAGE [level]` 行），
   排查高清卡顿不必再去被控端取日志。被控端自己的 `[host]` / `[encoder]` 日志仍在它本机同一文件里。
+  `[encoder] Media Foundation（硬件，D3D11 纹理输入）` 这行说明被控端走的是 GPU 常驻零回读路径；没有该标注时
+  看同行的告警确定是 MFT 不支持还是抓屏走了 GDI / 软件编码。
 - **通道**：`types/api/remote.ts` 的 `RemoteChannel` 并入 `WorkbenchApi`；载荷 `RemoteState` / `RemoteDevice` /
   `RemoteSessionInfo` / `RemoteViewerSession` 由 `// @contract` 生成到 `types/contract.generated.ts`。适配层
   `workbench/remote.ts` 只做 `invoke` + `guard` 与事件订阅。

@@ -7,19 +7,21 @@
 //!
 //! - 帧池用 CreateFreeThreaded（不需要 DispatcherQueue），抓屏线程轮询 TryGetNextFrame，只取最新一帧；
 //! - 不画光标（光标经 ctrl `cur` 单独同步）、不要黄色边框（Win11 支持，旧系统设置失败就算了）；
-//! - 画面拷到 staging 纹理再 Map 回 CPU，输出紧凑 BGRA。
+//! - 转换直接用 GPU Video Processor 写进共享设备的 NV12 纹理池（[`FrameData::Gpu`]，零回读），
+//!   转换不可用才把画面拷到 staging 纹理再 Map 回 CPU 输出紧凑 BGRA。
 
 use super::convert::GpuConvert;
+use super::gpu::{GpuDevice, GpuFrame};
+use std::sync::Arc;
 use windows::core::Interface;
 use windows::Graphics::Capture::{Direct3D11CaptureFramePool, GraphicsCaptureItem, GraphicsCaptureSession};
 use windows::Graphics::DirectX::Direct3D11::IDirect3DDevice;
 use windows::Graphics::DirectX::DirectXPixelFormat;
 use windows::Graphics::SizeInt32;
-use windows::Win32::Foundation::{HMODULE, POINT};
-use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
+use windows::Win32::Foundation::{POINT};
 use windows::Win32::Graphics::Direct3D11::{
-    D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D, D3D11_CPU_ACCESS_READ, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
-    D3D11_MAPPED_SUBRESOURCE, D3D11_MAP_READ, D3D11_SDK_VERSION, D3D11_TEXTURE2D_DESC, D3D11_USAGE_STAGING,
+    ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D, D3D11_CPU_ACCESS_READ, D3D11_MAPPED_SUBRESOURCE, D3D11_MAP_READ,
+    D3D11_TEXTURE2D_DESC, D3D11_USAGE_STAGING,
 };
 use windows::Win32::Graphics::Dxgi::IDXGIDevice;
 use windows::Win32::Graphics::Gdi::{MonitorFromPoint, MONITOR_DEFAULTTONULL};
@@ -38,6 +40,7 @@ pub enum WgcFrame {
 pub struct Wgc {
     device: ID3D11Device,
     ctx: ID3D11DeviceContext,
+    gpu: Arc<GpuDevice>,
     d3d: IDirect3DDevice,
     pool: Direct3D11CaptureFramePool,
     session: GraphicsCaptureSession,
@@ -57,21 +60,8 @@ impl Wgc {
         }
         // SAFETY: 标准 D3D11 / WinRT 互操作调用，返回值都经过检查
         unsafe {
-            let mut dev = None;
-            let mut ctx = None;
-            D3D11CreateDevice(
-                None,
-                D3D_DRIVER_TYPE_HARDWARE,
-                HMODULE::default(),
-                D3D11_CREATE_DEVICE_BGRA_SUPPORT,
-                None,
-                D3D11_SDK_VERSION,
-                Some(&mut dev),
-                None,
-                Some(&mut ctx),
-            )
-            .map_err(|e| format!("D3D11CreateDevice：{e}"))?;
-            let (Some(device), Some(ctx)) = (dev, ctx) else { return Err("D3D11 设备为空".into()) };
+            let (device, ctx) = super::gpu::create_device().map_err(|e| format!("D3D11CreateDevice：{e}"))?;
+            let gpu = GpuDevice::from_raw(device.clone(), ctx.clone())?;
             let dxgi: IDXGIDevice = device.cast().map_err(|e| format!("IDXGIDevice：{e}"))?;
             let d3d: IDirect3DDevice = CreateDirect3D11DeviceFromDXGIDevice(&dxgi)
                 .and_then(|i| i.cast())
@@ -91,7 +81,7 @@ impl Wgc {
             let _ = session.SetIsCursorCaptureEnabled(false);
             let _ = session.SetIsBorderRequired(false);
             session.StartCapture().map_err(|e| format!("StartCapture：{e}"))?;
-            Ok(Wgc { device, ctx, d3d, pool, session, _item: item, size, staging: None, conv: None, gpu_off: false })
+            Ok(Wgc { device, ctx, gpu, d3d, pool, session, _item: item, size, staging: None, conv: None, gpu_off: false })
         }
     }
 
@@ -100,7 +90,7 @@ impl Wgc {
     pub fn poll(
         &mut self,
         dst: (u32, u32),
-        pending: &mut Option<(u32, u32, Vec<u8>)>,
+        pending: &mut Option<GpuFrame>,
         px: &mut Vec<u8>,
     ) -> Result<WgcFrame, String> {
         // 帧池里可能攒了几帧，只要最新的；旧的立刻还给帧池
@@ -120,7 +110,7 @@ impl Wgc {
         &mut self,
         frame: &windows::Graphics::Capture::Direct3D11CaptureFrame,
         dst: (u32, u32),
-        pending: &mut Option<(u32, u32, Vec<u8>)>,
+        pending: &mut Option<GpuFrame>,
         px: &mut Vec<u8>,
     ) -> Result<WgcFrame, String> {
         let cs = frame.ContentSize().map_err(|e| format!("ContentSize：{e}"))?;
@@ -152,7 +142,7 @@ impl Wgc {
         frame: &windows::Graphics::Capture::Direct3D11CaptureFrame,
         cs: SizeInt32,
         dst: (u32, u32),
-        pending: &mut Option<(u32, u32, Vec<u8>)>,
+        pending: &mut Option<GpuFrame>,
     ) -> Result<(), String> {
         let surf = frame.Surface().map_err(|e| format!("Surface：{e}"))?;
         let access: IDirect3DDxgiInterfaceAccess = surf.cast().map_err(|e| format!("IDirect3DDxgiInterfaceAccess：{e}"))?;
@@ -166,15 +156,9 @@ impl Wgc {
             self.conv = Some(GpuConvert::new(&self.device, &self.ctx, sw, sh, dw, dh)?);
         }
         let conv = self.conv.as_mut().ok_or("GpuConvert 未创建")?;
-        let mut out = match pending.take() {
-            Some((_, _, mut v)) => {
-                v.clear();
-                v
-            }
-            None => Vec::new(),
-        };
-        conv.convert(&tex, &mut out)?;
-        *pending = Some((dw, dh, out));
+        let out = self.gpu.acquire_nv12(dw, dh)?;
+        conv.blit(&tex, out.texture())?;
+        *pending = Some(out);
         Ok(())
     }
 

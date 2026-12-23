@@ -51,6 +51,9 @@ export const eventsApi = {
   /** 后台自动同步跑完一轮（见 token.ts 的 getTokenUsage）：Token 面板据此立刻重取 */
   onTokenSynced: (handler: () => void) => events.subscribe('tokenSynced', handler),
 
+  /** 任意同步失败的信号（不传数据）：主窗口据此复查 OAuth 凭据是否失效 */
+  onSyncFailed: (handler: () => void) => events.subscribe('syncFailed', handler),
+
   onQuitConfirm: (handler: Parameters<WorkbenchApi['onQuitConfirm']>[0]) =>
     events.subscribe('quitConfirm', handler),
 

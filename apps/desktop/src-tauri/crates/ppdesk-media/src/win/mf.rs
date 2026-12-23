@@ -1,11 +1,11 @@
 //! Windows H.264 编码：Media Foundation 同步 H.264 编码 MFT（系统自带的 Microsoft H.264 Encoder，NV12 输入）。
 //!
+//! 只在没有硬件编码器时作为回退使用（硬件异步 MFT 见 [`super::mf_hw`]）。
 //! - 低延迟模式（一进一出）、CBR、Constrained Baseline（不支持时退 Baseline）、无 B 帧；GOP 设为 60 秒，
 //!   IDR 主要靠 CODECAPI_AVEncVideoForceKeyFrame 按需产生。
 //! - 输出是 Annex-B；关键帧前若没有 SPS/PPS，从输出类型的 MF_MT_MPEG_SEQUENCE_HEADER 补上。
 //! - 码率可以随时改（CODECAPI_AVEncCommonMeanBitRate）；分辨率变化时重建编码器。
-//! - 显卡的硬件 H.264 MFT 都是异步模型（METransformNeedInput / HaveOutput 事件），本版本暂未接入，
-//!   统一用同步的软件 MFT（见 SPEC-RS 进度说明）。
+//! - 输入是系统内存 NV12：GPU 帧（`FrameData::Gpu`）先经 `download` 读回并复用缓冲（只在软件回退路径发生）。
 
 use super::ensure_com;
 use crate::annexb::{nal_types, START_CODE};
@@ -15,6 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Once;
 use std::time::{Duration, Instant};
 use windows::core::{Interface, PWSTR};
+use windows::Win32::Graphics::Direct3D11::ID3D11Device;
 use windows::Win32::Media::MediaFoundation::{
     eAVEncCommonRateControlMode_CBR, eAVEncH264VProfile_Base, eAVEncH264VProfile_ConstrainedBase, CODECAPI_AVEncCommonMeanBitRate,
     CODECAPI_AVEncCommonRateControlMode, CODECAPI_AVEncMPVDefaultBPictureCount, CODECAPI_AVEncMPVGOPSize, CODECAPI_AVEncVideoForceKeyFrame,
@@ -60,15 +61,16 @@ pub struct MfEncoder {
     out_size: u32,
     seq_header: Vec<u8>,
     name: String,
-    buf: Vec<u8>,
+    /// 回退路径下载 GPU 帧用的复用 NV12 缓冲
+    cpu_buf: Vec<u8>,
 }
 
 // SAFETY: MfEncoder 只在一个线程（视频管线的编码线程）里使用；COM 对象是 MTA 自由线程的
 unsafe impl Send for MfEncoder {}
 
-/// 创建 Windows H.264 编码器：优先显卡硬件异步 MFT，失败回退到同步软件 MFT
-pub fn create_encoder(cfg: EncoderConfig, sink: EncodedSink) -> Result<Box<dyn Encoder>, String> {
-    match super::mf_hw::HwMfEncoder::new(cfg, sink.clone()) {
+/// 创建 Windows H.264 编码器：优先显卡硬件异步 MFT（有 GPU 设备时接 D3D11 纹理输入），失败回退到同步软件 MFT
+pub fn create_encoder(cfg: EncoderConfig, sink: EncodedSink, gpu: Option<ID3D11Device>) -> Result<Box<dyn Encoder>, String> {
+    match super::mf_hw::HwMfEncoder::new_with_gpu(cfg, sink.clone(), gpu) {
         Ok(e) => Ok(Box::new(e)),
         Err(e) => {
             log::warn!("[encoder] 没有可用的硬件 H.264 编码器（{e}），回退软件编码");
@@ -131,7 +133,7 @@ impl MfEncoder {
                             out_size,
                             seq_header,
                             name: format!("MediaFoundation({fname})"),
-                            buf: vec![],
+                            cpu_buf: vec![],
                         });
                     }
                     Err(e) => {
@@ -283,29 +285,28 @@ impl MfEncoder {
     }
 
     fn emit(&mut self, s: &IMFSample) -> Result<(), String> {
-        // SAFETY: 读输出样本的连续缓冲区；Lock/Unlock 配对
-        unsafe {
+        // SAFETY: 读输出样本的连续缓冲区；Lock/Unlock 配对，只拷贝一次
+        let (ts, key, data) = unsafe {
             let b = s.ConvertToContiguousBuffer().map_err(|e| format!("ConvertToContiguousBuffer：{e}"))?;
             let mut p = std::ptr::null_mut();
             let mut len = 0u32;
             b.Lock(&mut p, None, Some(&mut len)).map_err(|e| format!("Lock：{e}"))?;
-            self.buf.clear();
-            self.buf.extend_from_slice(std::slice::from_raw_parts(p, len as usize));
-            let _ = b.Unlock();
-            let t100 = s.GetSampleTime().unwrap_or(0).max(0) as u64;
-            let ts = self.base + Duration::from_nanos(t100 * 100);
-            let types = nal_types(&self.buf);
+            let src = std::slice::from_raw_parts(p, len as usize);
+            let types = nal_types(src);
             let key = types.contains(&5);
-            let mut data = Vec::with_capacity(self.buf.len() + self.seq_header.len() + 8);
+            let mut data = Vec::with_capacity(src.len() + self.seq_header.len() + 8);
             if key && !types.contains(&7) && !self.seq_header.is_empty() {
                 if !self.seq_header.starts_with(&START_CODE) && !self.seq_header.starts_with(&[0, 0, 1]) {
                     data.extend_from_slice(&START_CODE);
                 }
                 data.extend_from_slice(&self.seq_header);
             }
-            data.extend_from_slice(&self.buf);
-            (self.sink)(EncodedFrame { data, key, ts, width: self.cfg.width, height: self.cfg.height });
-        }
+            data.extend_from_slice(src);
+            let _ = b.Unlock();
+            let t100 = s.GetSampleTime().unwrap_or(0).max(0) as u64;
+            (self.base + Duration::from_nanos(t100 * 100), key, data)
+        };
+        (self.sink)(EncodedFrame { data, key, ts, width: self.cfg.width, height: self.cfg.height });
         Ok(())
     }
 }
@@ -317,14 +318,19 @@ impl Encoder for MfEncoder {
             *self = Self::build(cfg, self.sink.clone(), self.base)?;
             log::info!("[encoder] 分辨率变化，重建 MF 编码器 {}x{}", frame.width, frame.height);
         }
-        let FrameData::Nv12(d) = &frame.data;
         if force_idr {
             if let Some(c) = self.codec.as_ref() {
                 // SAFETY: 设置编码参数
                 let _ = unsafe { c.SetValue(&CODECAPI_AVEncVideoForceKeyFrame, &VARIANT::from(1u32)) };
             }
         }
-        let s = self.make_sample(d, frame.ts)?;
+        let s = match &frame.data {
+            FrameData::Nv12(d) => self.make_sample(d, frame.ts)?,
+            FrameData::Gpu(g) => {
+                g.download(&mut self.cpu_buf)?;
+                self.make_sample(&self.cpu_buf, frame.ts)?
+            }
+        };
         // SAFETY: 同步 MFT：ProcessInput 后把输出取干净
         match unsafe { self.t.ProcessInput(0, &s, 0) } {
             Ok(()) => {}

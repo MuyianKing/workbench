@@ -520,7 +520,9 @@ token 的时刻）——两者差很大说明时间花在上游排队 / 模型�
 - **读永远只读本地克隆，进页面时补一次 pull**：`read_gateway_rows` 不联网；克隆平时只在推送时（`ensure_clone`）顺带更新，本机
   没有流水就不会推送 —— 别的机器推上来的今天因此进不来。`GatewayView` 进页面（含从别的页面切回来）在首屏之后调一次
   `gateway_sync_pull`（只 pull、不写不提交不推），有变化再重读。一分钟内不重复拉（适配层的节流），失败静默、只影响「看到别的
-  机器」。
+  机器」；但 `bridge.ts` 的 `guard` 会发 `syncFailed` 信号，由 `App.vue` 复查 OAuth 凭据是否失效并按需弹窗（见
+  [sync-and-auth.md](sync-and-auth.md)）。`lock_workflow` 拿锁后会自动清理超过 30 分钟的残留 `index.lock`，避免一次崩溃让
+  多机同步长期静默失效。
 - 同步只加不删：本机流水被清空 / 删掉某个月时，仓库里已有的旧月份**不会被删**（`git add --ignore-removal`）。要清理某个月：
   先删本机 `usage.jsonl` 里那个月的行，再在仓库里手工删对应文件；只删仓库那边，下一次同步会按本机流水写回来。
 

@@ -10,6 +10,12 @@ import type { Result } from '@/types'
  * 「通道有没有实现」不在这里兜底：缺通道是装配时的编译错误（见 index.ts 的 MissingChannels）。
  */
 import { fail, ok } from '@workbench/core'
+import { emit } from './events'
+
+/** 同步失败时发一个信号（不传业务数据）：主窗口据此复查 OAuth 凭据是否失效 */
+export function notifySyncFailure(): void {
+  emit('syncFailed', null)
+}
 
 /** Tauri 注入到 window 上的全局对象（withGlobalTauri） */
 interface TauriGlobalApi {
@@ -142,11 +148,17 @@ export async function guard<T>(task: Promise<T>, fallback: string): Promise<Resu
     return ok(await task)
   }
   catch (error) {
+    let message = fallback
     if (error instanceof Error)
-      return fail(error.message)
-    if (typeof error === 'string' && error.trim())
-      return fail(error)
-    return fail(fallback)
+      message = error.message
+    else if (typeof error === 'string' && error.trim())
+      message = error
+
+    // 同步类命令失败时发一个信号（不传业务数据）：主窗口据此复查 OAuth 凭据是否失效。
+    // 只认 git 失败文案，避免任何无关 IPC 报错都去查一次凭据。
+    if (message.includes('git ') || message.includes('同步'))
+      notifySyncFailure()
+    return fail(message)
   }
 }
 

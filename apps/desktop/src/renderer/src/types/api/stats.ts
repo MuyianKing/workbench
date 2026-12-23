@@ -80,4 +80,7 @@ export interface StatsChannel {
    * 不必干等到下一个轮询周期。手点的同步按钮不走这条 —— 它自己等结果。
    */
   onTokenSynced: (fn: () => void) => () => void
+
+  /** 任意同步失败的信号（不传业务数据）：主窗口据此复查 OAuth 凭据是否失效 */
+  onSyncFailed: (fn: () => void) => () => void
 }
