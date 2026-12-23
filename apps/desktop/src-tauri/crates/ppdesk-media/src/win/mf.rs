@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 use windows::core::{Interface, PWSTR};
 use windows::Win32::Media::MediaFoundation::{
     eAVEncCommonRateControlMode_CBR, eAVEncH264VProfile_Base, eAVEncH264VProfile_ConstrainedBase, CODECAPI_AVEncCommonMeanBitRate,
+    CODECAPI_AVEncCommonQualityVsSpeed,
     CODECAPI_AVEncCommonRateControlMode, CODECAPI_AVEncMPVDefaultBPictureCount, CODECAPI_AVEncMPVGOPSize, CODECAPI_AVEncVideoForceKeyFrame,
     CODECAPI_AVLowLatencyMode, ICodecAPI, IMFActivate, IMFMediaType, IMFSample, IMFTransform, MFCreateMediaType, MFCreateMemoryBuffer,
     MFCreateSample, MFMediaType_Video, MFStartup, MFTEnumEx, MFT_FRIENDLY_NAME_Attribute, MFVideoFormat_H264, MFVideoFormat_NV12,
@@ -174,6 +175,8 @@ impl MfEncoder {
                 let _ = c.SetValue(&CODECAPI_AVEncMPVDefaultBPictureCount, &VARIANT::from(0u32));
                 let _ = c.SetValue(&CODECAPI_AVEncMPVGOPSize, &VARIANT::from(cfg.fps.max(1) * 60));
                 let _ = c.SetValue(&CODECAPI_AVEncCommonMeanBitRate, &VARIANT::from(cfg.bitrate));
+                // 与硬件路径一致：质量/速度权衡调到高质量端（不支持的 MFT 会忽略）
+                let _ = c.SetValue(&CODECAPI_AVEncCommonQualityVsSpeed, &VARIANT::from(80u32));
             }
             let out_type = |profile: u32| -> Result<IMFMediaType, String> {
                 let m = MFCreateMediaType().map_err(e("MFCreateMediaType"))?;

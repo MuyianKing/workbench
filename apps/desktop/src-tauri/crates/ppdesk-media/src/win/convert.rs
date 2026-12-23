@@ -75,6 +75,22 @@ impl GpuConvert {
             let out_cs = D3D11_VIDEO_PROCESSOR_COLOR_SPACE { _bitfield: (1 << 2) | (1 << 4) };
             video_ctx.VideoProcessorSetStreamColorSpace(&processor, 0, &in_cs);
             video_ctx.VideoProcessorSetOutputColorSpace(&processor, &out_cs);
+            // 抓屏缩小（画质档限宽）时把边缘增强推到属性范围偏高端，减轻双线性/iGPU 缩放后的发虚
+            if dst_w != src_w || dst_h != src_h {
+                if let Ok(range) = enumerator.GetVideoProcessorFilterRange(D3D11_VIDEO_PROCESSOR_FILTER_EDGE_ENHANCEMENT) {
+                    if range.Maximum > range.Minimum {
+                        let target = range.Default as f64 + (range.Maximum - range.Default) as f64 * 0.75;
+                        let level = target.round().clamp(range.Minimum as f64, range.Maximum as f64) as i32;
+                        video_ctx.VideoProcessorSetStreamFilter(
+                            &processor,
+                            0,
+                            D3D11_VIDEO_PROCESSOR_FILTER_EDGE_ENHANCEMENT,
+                            true,
+                            level,
+                        );
+                    }
+                }
+            }
 
             Ok(GpuConvert { video_device, video_ctx, enumerator, processor, src_w, src_h, dst_w, dst_h })
         }

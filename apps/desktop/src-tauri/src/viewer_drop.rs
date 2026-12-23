@@ -1,24 +1,22 @@
-//! 控制端窗口（viewer-*）接收资源管理器拖入文件的 Windows 兜底（见 docs/modules/remote-desk.md）。
+//! 控制端窗口（viewer-*）非客户区（标题栏等）拖入文件的 Windows 兜底（见 docs/modules/remote-desk.md）。
 //!
-//! 发布版整个应用以管理员运行（requireAdministrator），资源管理器是普通权限：UIPI 会拦掉跨完整性级别的
-//! 拖放。wry 在窗口上注册的 OLE `IDropTarget` 在提权进程里收不到中等权限资源管理器的 `DragEnter`，
-//! 表现为拖进去毫无反应。做法对齐 notepad4 PR #1340：撤掉 OLE drop target、放开 `WM_DROPFILES` /
-//! `WM_COPYGLOBALDATA` / `WM_COPYDATA` 的消息过滤、`DragAcceptFiles` 让资源管理器回退到传统
-//! `WM_DROPFILES` 投递；收到后读路径与落点，按 wry 拖放事件的形状发给页面（`tauri://drag-drop`），
-//! 前端 `onDragDrop` 照旧处理（普通权限 dev 也走这条路，两边行为一致）。
+//! 客户区的拖放走 WebView2 自己的 HTML5 拖放（viewer 窗口关了 Tauri 的拖放处理器，浏览器进程是中等完整性，
+//! 能接普通权限资源管理器的拖入并派发 DOM drag/drop）；但窗口标题栏属于顶层窗口的非客户区，WebView2 管不到，
+//! 提权进程的 OLE drop target 又会被 UIPI 拦掉：这里放开 `WM_DROPFILES` / `WM_COPYGLOBALDATA` / `WM_COPYDATA`
+//! 的消息过滤、`DragAcceptFiles` 让资源管理器回退到传统 `WM_DROPFILES` 投递（做法对齐 notepad4 PR #1340），
+//! 收到后读路径与落点，按 wry 拖放事件的形状发给页面（`tauri://drag-drop`），前端 `onDragDrop` 照旧处理。
 
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
 use tauri::{AppHandle, Emitter};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
-use windows::Win32::System::Ole::RevokeDragDrop;
 use windows::Win32::UI::Shell::{
     DefSubclassProc, DragAcceptFiles, DragFinish, DragQueryFileW, DragQueryPoint, HDROP, RemoveWindowSubclass,
     SetWindowSubclass,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    ChangeWindowMessageFilterEx, EnumChildWindows, MSGFLT_ALLOW, WM_COPYDATA, WM_DROPFILES,
+    ChangeWindowMessageFilterEx, MSGFLT_ALLOW, WM_COPYDATA, WM_DROPFILES,
 };
 
 /// 未公开的 `WM_COPYGLOBALDATA`（0x0049）：`WM_DROPFILES` 带的是全局内存句柄，跨 UIPI 要放行这条
@@ -44,10 +42,6 @@ fn as_hwnd(raw: isize) -> HWND {
 pub(crate) fn setup(raw_hwnd: isize, app: AppHandle, label: String) {
     let hwnd = as_hwnd(raw_hwnd);
     unsafe {
-        // wry 的 OLE drop target 在提权进程里会被 UIPI 拦掉（子窗口上各注册了一份），撤掉它后
-        // 资源管理器才会回退到父窗口的 WM_DROPFILES
-        let _ = RevokeDragDrop(hwnd);
-        revoke_children(hwnd);
         for msg in [WM_DROPFILES, WM_COPYGLOBALDATA, WM_COPYDATA] {
             let _ = ChangeWindowMessageFilterEx(hwnd, msg, MSGFLT_ALLOW, None);
         }
@@ -67,11 +61,6 @@ pub(crate) fn setup(raw_hwnd: isize, app: AppHandle, label: String) {
         );
 }
 
-/// 页面加载完再撤一次子窗口上的 OLE drop target：WebView2 的子窗口可能建得晚（须在主线程调用）
-pub(crate) fn refresh(raw_hwnd: isize) {
-    unsafe { revoke_children(as_hwnd(raw_hwnd)) };
-}
-
 /// 窗口销毁时清理（移除子类化、取消接受拖放、丢掉映射）
 pub(crate) fn teardown(label: &str) {
     let removed = {
@@ -89,14 +78,6 @@ pub(crate) fn teardown(label: &str) {
             DragAcceptFiles(hwnd, false);
         }
     }
-}
-
-unsafe fn revoke_children(hwnd: HWND) {
-    unsafe extern "system" fn each(child: HWND, _lp: LPARAM) -> windows::core::BOOL {
-        let _ = unsafe { RevokeDragDrop(child) };
-        windows::core::BOOL(1)
-    }
-    let _ = unsafe { EnumChildWindows(Some(hwnd), Some(each), LPARAM(0)) };
 }
 
 unsafe extern "system" fn viewer_wndproc(

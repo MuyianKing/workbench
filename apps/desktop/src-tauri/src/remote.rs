@@ -215,13 +215,43 @@ impl HostEnv for Env {
     }
 
     fn download_dir(&self) -> PathBuf {
-        let dir = self
-            .core
-            .user_data()
-            .join("downloads");
+        // 用户系统「下载」文件夹（资源管理器里看到的那个，可能被重定向到别的盘 / OneDrive）；
+        // 拿不到已知文件夹才退回 %USERPROFILE%\Downloads，再不行才落到数据目录下的 downloads
+        let dir = user_downloads_dir()
+            .or_else(|| std::env::var_os("USERPROFILE").map(|h| PathBuf::from(h).join("Downloads")))
+            .unwrap_or_else(|| self.core.user_data().join("downloads"));
         let _ = std::fs::create_dir_all(&dir);
         dir
     }
+
+    fn reveal_file(&self, _conn_id: &str, path: &str) {
+        // 控制端传输卡片上的「打开所在目录」：只有真实存在的文件才交给资源管理器选中
+        if std::path::Path::new(path).is_file() {
+            crate::system::reveal(path);
+        }
+    }
+}
+
+/// Windows 用户的「下载」库（`FOLDERID_Downloads`，支持目录被重定向 / 改位置）
+#[cfg(windows)]
+fn user_downloads_dir() -> Option<PathBuf> {
+    use windows::Win32::System::Com::CoTaskMemFree;
+    use windows::Win32::UI::Shell::{SHGetKnownFolderPath, FOLDERID_Downloads, KF_FLAG_DEFAULT};
+    unsafe {
+        let pw = SHGetKnownFolderPath(&FOLDERID_Downloads, KF_FLAG_DEFAULT, None).ok()?;
+        let mut len = 0usize;
+        while *pw.0.add(len) != 0 {
+            len += 1;
+        }
+        let s = String::from_utf16_lossy(std::slice::from_raw_parts(pw.0, len));
+        CoTaskMemFree(Some(pw.0 as _));
+        if s.is_empty() { None } else { Some(PathBuf::from(s)) }
+    }
+}
+
+#[cfg(not(windows))]
+fn user_downloads_dir() -> Option<PathBuf> {
+    None
 }
 
 /// 测试开关（仅 debug 构建读取环境变量；正式包一律关着）。与上游 PPDesk dev-flags 同名。
@@ -352,6 +382,10 @@ impl WorkbenchUi {
         .inner_size(1280.0, 800.0)
         .min_inner_size(480.0, 320.0)
         .background_color(tauri::window::Color(0, 0, 0, 255))
+        // 不接 Tauri 的窗口拖放处理器：wry 会把 WebView2 的外部拖放关掉（SetAllowExternalDrop(false)）并在
+        // 提权进程里装自己的 OLE drop target——UIPI 会拦掉普通权限资源管理器的拖入。关掉后由 WebView2
+        // 自己（浏览器进程是中等完整性，实测 S-1-16-8192）接客户区的拖放并派发 DOM drag/drop 给页面。
+        .disable_drag_drop_handler()
         .initialization_script(
             "window.__WB_REMOTE__ = Object.freeze({ kind: 'viewer', platform: 'win' });",
         )
@@ -367,11 +401,6 @@ impl WorkbenchUi {
                 }
                 tauri::webview::PageLoadEvent::Finished => {
                     core.with(|a| a.sm.viewer_page_loaded(&label));
-                    // WebView2 的子窗口可能建得晚：加载完再撤一次 OLE drop target（见 viewer_drop.rs）
-                    if let Ok(h) = window.hwnd() {
-                        let raw = h.0 as isize;
-                        let _ = window.run_on_main_thread(move || crate::viewer_drop::refresh(raw));
-                    }
                 }
             }
         })

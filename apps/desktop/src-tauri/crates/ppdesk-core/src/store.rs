@@ -163,7 +163,7 @@ impl Default for Config {
             require_confirm: false,
             server_url: DEFAULT_SERVER.into(),
             launch_at_login: false,
-            default_quality: "balanced".into(),
+            default_quality: "hd".into(),
             update_auto_check: true,
             update_skip_version: String::new(),
             language: String::new(),
@@ -248,6 +248,12 @@ impl Config {
         if let Some(v) = s("defaultQuality").filter(|v| QUALITIES.contains(v)) {
             d.default_quality = v.into();
         }
+        // defaultsVersion 2（2026-12-23）：默认画质从 balanced 改 hd。老配置里缺版本号且存着旧默认 balanced
+        // 的迁移到 hd；有版本号（用户明确设置过）或其它档位不动
+        let old_defaults = o.get("defaultsVersion").and_then(|v| v.as_u64()).unwrap_or(1) < 2;
+        if old_defaults && d.default_quality == "balanced" {
+            d.default_quality = "hd".into();
+        }
         if let Some(v) = b("updateAutoCheck") {
             d.update_auto_check = v;
         }
@@ -280,6 +286,7 @@ impl Config {
         m.insert("serverUrl".into(), json!(self.server_url));
         m.insert("launchAtLogin".into(), json!(self.launch_at_login));
         m.insert("defaultQuality".into(), json!(self.default_quality));
+        m.insert("defaultsVersion".into(), json!(2));
         m.insert("updateAutoCheck".into(), json!(self.update_auto_check));
         m.insert("updateSkipVersion".into(), json!(self.update_skip_version));
         m.insert("language".into(), json!(self.language));
@@ -700,7 +707,17 @@ mod tests {
         assert_eq!(c.verify_mode, "temp");
         assert_ne!(c.temp_code, "lr7bwupq");
         assert!(c.device_id.is_none());
-        assert_eq!(c.default_quality, "balanced");
+        assert_eq!(c.default_quality, "hd");
+    }
+
+    #[test]
+    fn quality_default_migrates_to_hd_once() {
+        assert_eq!(Config::from_json(&json!({"defaultQuality": "balanced"})).default_quality, "hd", "老默认迁移");
+        assert_eq!(Config::from_json(&json!({})).default_quality, "hd", "缺省为 hd");
+        let explicit = Config::from_json(&json!({"defaultQuality": "balanced", "defaultsVersion": 2}));
+        assert_eq!(explicit.default_quality, "balanced", "有版本号后用户明确选的 balanced 保留");
+        let saved = Config::from_json(&json!({"defaultQuality": "balanced"})).to_json();
+        assert_eq!(saved["defaultsVersion"], 2);
     }
 
     #[test]

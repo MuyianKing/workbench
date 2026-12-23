@@ -48,11 +48,12 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 const SHADER: &str = r#"
-cbuffer C : register(b0) { float4 uvRect; float4 mr; float4 mg; float4 mb; };
+cbuffer C : register(b0) { float4 uvRect; float4 mr; float4 mg; float4 mb; float4 texel; float4 ratio; };
 Texture2D t0 : register(t0);
 Texture2D t1 : register(t1);
 Texture2D t2 : register(t2);
 SamplerState s0 : register(s0);
+SamplerState s1 : register(s1);
 struct VOut { float4 pos : SV_Position; float2 uv : TEXCOORD0; };
 // 覆盖整个视口的三角形；uvRect = (u0, v0, u1, v1) 是要显示的纹理子区域（裁掉视口外的部分）
 VOut vs(uint vid : SV_VertexID) {
@@ -63,16 +64,79 @@ VOut vs(uint vid : SV_VertexID) {
     o.uv = lerp(uvRect.xy, uvRect.zw, t);
     return o;
 }
+// Catmull-Rom 核（4×4 双三次，放大时用；带负瓣＝轻微锐化，比双线性清楚）
+float cubic(float x) {
+    float a = abs(x);
+    if (a < 1.0) return (1.5 * a - 2.5) * a * a + 1.0;
+    if (a < 2.0) return ((-0.5 * a + 2.5) * a - 4.0) * a + 2.0;
+    return 0.0;
+}
+// 亮度：1:1 最近邻；放大 Catmull-Rom 4×4；缩小 4×4 网格超采样抗锯齿（texel/ratio 由 CPU 填）
+float luma(float2 uv) {
+    if (ratio.z > 0.5) return t0.SampleLevel(s0, uv, 0).r;
+    if (ratio.x > 1.0 || ratio.y > 1.0) {
+        float2 stepv = ratio.xy * texel.xy * 0.25;
+        float2 p = uv - stepv * 2.0 + stepv * 0.5;
+        float sum = 0.0;
+        [unroll] for (int j = 0; j < 4; j++) {
+            [unroll] for (int k = 0; k < 4; k++) {
+                sum += t0.SampleLevel(s0, p + float2(k, j) * stepv, 0).r;
+            }
+        }
+        return sum / 16.0;
+    }
+    float2 pos = uv / texel.xy - 0.5;
+    float2 base = floor(pos);
+    float2 f = pos - base;
+    float sum = 0.0;
+    float wsum = 0.0;
+    [unroll] for (int j = -1; j <= 2; j++) {
+        float wy = cubic(float(j) - f.y);
+        [unroll] for (int k = -1; k <= 2; k++) {
+            float w = wy * cubic(float(k) - f.x);
+            float2 tc = (base + float2(k, j) + 0.5) * texel.xy;
+            sum += w * t0.SampleLevel(s1, tc, 0).r;
+            wsum += w;
+        }
+    }
+    return sum / wsum;
+}
+// NV12 色度：1:1 或放大双线性；缩小 2×2 网格
+float2 chroma_nv12(float2 uv) {
+    if (ratio.z > 0.5 || (ratio.x <= 1.0 && ratio.y <= 1.0)) return t1.SampleLevel(s0, uv, 0).rg;
+    float2 stepv = ratio.xy * texel.xy * 0.5;
+    float2 p = uv - stepv + stepv * 0.5;
+    return (t1.SampleLevel(s0, p, 0).rg + t1.SampleLevel(s0, p + float2(stepv.x, 0.0), 0).rg
+          + t1.SampleLevel(s0, p + float2(0.0, stepv.y), 0).rg + t1.SampleLevel(s0, p + stepv, 0).rg) * 0.25;
+}
 float4 yuv(float y, float u, float v) {
     float4 c = float4(y, u, v, 1.0);
     return float4(saturate(float3(dot(mr, c), dot(mg, c), dot(mb, c))), 1.0);
 }
 float4 ps_nv12(VOut i) : SV_Target {
-    float2 c = t1.Sample(s0, i.uv).rg;
-    return yuv(t0.Sample(s0, i.uv).r, c.x, c.y);
+    float2 c = chroma_nv12(i.uv);
+    return yuv(luma(i.uv), c.x, c.y);
 }
 float4 ps_i420(VOut i) : SV_Target {
-    return yuv(t0.Sample(s0, i.uv).r, t1.Sample(s0, i.uv).r, t2.Sample(s0, i.uv).r);
+    float u = 0.0;
+    float v = 0.0;
+    if (ratio.z > 0.5 || (ratio.x <= 1.0 && ratio.y <= 1.0)) {
+        u = t1.SampleLevel(s0, i.uv, 0).r;
+        v = t2.SampleLevel(s0, i.uv, 0).r;
+    } else {
+        float2 stepv = ratio.xy * texel.xy * 0.5;
+        float2 p = i.uv - stepv + stepv * 0.5;
+        [unroll] for (int j = 0; j < 2; j++) {
+            [unroll] for (int k = 0; k < 2; k++) {
+                float2 q = p + float2(k, j) * stepv;
+                u += t1.SampleLevel(s0, q, 0).r;
+                v += t2.SampleLevel(s0, q, 0).r;
+            }
+        }
+        u *= 0.25;
+        v *= 0.25;
+    }
+    return yuv(luma(i.uv), u, v);
 }
 "#;
 
@@ -327,11 +391,13 @@ struct Diag {
     upload_ms: f64,
 }
 
-/// 着色器输入：（像素着色器是否 NV12、各平面视图、纹理坐标缩放）
+/// 着色器输入：（像素着色器是否 NV12、各平面视图、纹理坐标缩放、纹理像素尺寸）
 struct Bound {
     nv12: bool,
     srvs: [Option<ID3D11ShaderResourceView>; 3],
     scale: (f32, f32),
+    tex_w: u32,
+    tex_h: u32,
 }
 
 pub struct D3dPresenter {
@@ -431,7 +497,7 @@ impl D3dPresenter {
             let mut raster = None;
             dev.CreateRasterizerState(&rd, Some(&mut raster)).map_err(err("CreateRasterizerState"))?;
             let bd = D3D11_BUFFER_DESC {
-                ByteWidth: 64,
+                ByteWidth: 96,
                 Usage: D3D11_USAGE_DEFAULT,
                 BindFlags: D3D11_BIND_CONSTANT_BUFFER.0 as u32,
                 ..Default::default()
@@ -510,7 +576,13 @@ impl D3dPresenter {
                 self.plane(1, cw, ch, DXGI_FORMAT_R8G8_UNORM)?;
                 self.upload(0, y, w);
                 self.upload(1, uv, cw * 2);
-                Bound { nv12: true, srvs: [Some(self.planes[0].srv.clone()), Some(self.planes[1].srv.clone()), None], scale: (1.0, 1.0) }
+                Bound {
+                    nv12: true,
+                    srvs: [Some(self.planes[0].srv.clone()), Some(self.planes[1].srv.clone()), None],
+                    scale: (1.0, 1.0),
+                    tex_w: w,
+                    tex_h: h,
+                }
             }
             Planes::I420 { y, u, v } => {
                 self.plane(0, w, h, DXGI_FORMAT_R8_UNORM)?;
@@ -523,6 +595,8 @@ impl D3dPresenter {
                     nv12: false,
                     srvs: [Some(self.planes[0].srv.clone()), Some(self.planes[1].srv.clone()), Some(self.planes[2].srv.clone())],
                     scale: (1.0, 1.0),
+                    tex_w: w,
+                    tex_h: h,
                 }
             }
             Planes::Texture(t) => {
@@ -534,6 +608,8 @@ impl D3dPresenter {
                     nv12: true,
                     srvs: [Some(t.tex.srv_y.clone()), Some(t.tex.srv_uv.clone()), None],
                     scale: s,
+                    tex_w: t.tex.tw,
+                    tex_h: t.tex.th,
                 });
             }
         };
@@ -656,13 +732,22 @@ impl Presenter for D3dPresenter {
                     let rows = color_rows(*color);
                     let (su, sv) = b.scale;
                     let uv = [place.uv.x * su, place.uv.y * sv, (place.uv.x + place.uv.w) * su, (place.uv.y + place.uv.h) * sv];
-                    let mut cbd = [0f32; 16];
+                    let texel = [1.0 / b.tex_w.max(1) as f32, 1.0 / b.tex_h.max(1) as f32, 0.0, 0.0];
+                    let vp = place.viewport;
+                    let ratio = [
+                        ((uv[2] - uv[0]) * b.tex_w as f32) / vp.w.max(1.0),
+                        ((uv[3] - uv[1]) * b.tex_h as f32) / vp.h.max(1.0),
+                        if place.pixel_exact { 1.0 } else { 0.0 },
+                        0.0,
+                    ];
+                    let mut cbd = [0f32; 24];
                     cbd[..4].copy_from_slice(&uv);
                     cbd[4..8].copy_from_slice(&rows[0]);
                     cbd[8..12].copy_from_slice(&rows[1]);
                     cbd[12..16].copy_from_slice(&rows[2]);
+                    cbd[16..20].copy_from_slice(&texel);
+                    cbd[20..24].copy_from_slice(&ratio);
                     ctx.UpdateSubresource(&self.cb, 0, None, cbd.as_ptr() as *const c_void, 0, 0);
-                    let vp = place.viewport;
                     ctx.RSSetViewports(Some(&[D3D11_VIEWPORT {
                         TopLeftX: vp.x,
                         TopLeftY: vp.y,
@@ -681,7 +766,14 @@ impl Presenter for D3dPresenter {
                     ctx.PSSetShader(if b.nv12 { &self.ps_nv12 } else { &self.ps_i420 }, None);
                     ctx.PSSetConstantBuffers(0, Some(&[Some(self.cb.clone())]));
                     ctx.PSSetShaderResources(0, Some(&b.srvs));
-                    ctx.PSSetSamplers(0, Some(&[Some(if place.pixel_exact { self.point.clone() } else { self.linear.clone() })]));
+                    // s0：1:1 用最近邻、其它用线性（缩小网格采样）；s1 恒为最近邻（双三次逐 texel 取样）
+                    ctx.PSSetSamplers(
+                        0,
+                        Some(&[
+                            Some(if place.pixel_exact { self.point.clone() } else { self.linear.clone() }),
+                            Some(self.point.clone()),
+                        ]),
+                    );
                     ctx.Draw(3, 0);
                     // 解绑：不让上下文持有解码纹理和后缓冲区（ResizeBuffers 要求没有引用）
                     ctx.PSSetShaderResources(0, Some(&[None, None, None]));
@@ -730,5 +822,17 @@ impl Presenter for D3dPresenter {
             "noTiming": d.no_timing,
             "avgUploadMs": if d.uploads > 0 { d.upload_ms / d.uploads as f64 } else { 0.0 },
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shader_compiles() {
+        for (entry, target) in [("vs", "vs_4_0"), ("ps_nv12", "ps_4_0"), ("ps_i420", "ps_4_0")] {
+            compile(entry, target).unwrap_or_else(|e| panic!("{entry} 编译失败：{e}"));
+        }
     }
 }

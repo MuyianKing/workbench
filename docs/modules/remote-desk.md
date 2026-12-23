@@ -34,7 +34,11 @@ D3D11 画面层挂到透明 WebView2 下面）、
   H.264 `profile-level-id=42e01f`）+ webrtc-rs 发 offer + SendInput 注入，全部在各自 OS 线程 / tokio 任务里，
   不占 UI 主线程（见 `crates/ppdesk-host` 与上游 SPEC-RS）。
   **画质口径不变**：不降分辨率 / 帧率 / 码率 / 清晰度，也不做过载自动降分辨率；只换执行路径提速
-  （DXGI / WGC 在 GPU 上转 NV12；硬件编码器 `CODECAPI_AVEncCommonQualityVsSpeed=80` 偏画质）。
+  （DXGI / WGC 在 GPU 上转 NV12；硬件/软件编码器都设 `CODECAPI_AVEncCommonQualityVsSpeed=80` 偏画质；
+  GPU 抓屏缩小（dst ≠ src）时对 Video Processor 开 `EDGE_ENHANCEMENT`（范围值取偏高端），1:1 / 原画不启用）。
+  **默认档位高清（`defaultQuality=hd`，12Mbps/60fps/不限宽）+ 原画（`clarity=orig`，不缩小）**；老配置缺
+  `defaultsVersion`（<2）且存着旧默认 `balanced` 的一次性迁移到 `hd`，有版本号后用户显式选 `balanced` 仍保留
+  （`ppdesk-core/src/store.rs`），viewer 按设备记住的清晰度仍以 localStorage 为准。
   **抓屏转换结果留在 GPU 纹理池里跨线程传递，但编码前必须 `GpuFrame::download` 读回系统内存 NV12 再喂编码器**
   （`ppdesk-media/src/win/gpu.rs`：纹理按引用计数在抓屏与编码线程间轮转复用，编码线程复用 staging 纹理与缓冲读回）。
   不把 D3D11 纹理直接交给硬件编码 MFT：实测（2026-12-23，DXGI 抓屏与 MFT 共用设备时 D3D11 纹理输入）每帧编码从
@@ -57,18 +61,29 @@ D3D11 画面层挂到透明 WebView2 下面）、
   WebView2 在提权宿主里 `<input type=file>` 的系统选择框静默不弹（WebView2Feedback #802），所以控制端页面不放
   `<input type=file>`；「发送文件」由 Rust 命令 `remote_viewer_pick_files` 在应用进程里弹 `plugin:dialog` 选择框，
   选中的路径登记成不透明 id（`ViewerFiles` 按窗口 label 隔离，窗口销毁即清），页面按 id + 偏移经
-  `remote_viewer_read_file`（二进制 IPC）取字节再走现有 `R.sendFile`。拖入窗口的文件由 `remote_viewer_drop_files`
-  登记：wry 默认接管窗口拖放并关掉 WebView2 外部拖放，页面 DOM `drop` 收不到；提权运行时资源管理器（普通权限）
-  拖进管理员窗口还会被 UIPI 拦掉——`viewer_drop.rs` 在 viewer 窗口上撤掉 wry 注册的 OLE `IDropTarget`、
-  放开 `WM_DROPFILES` / `WM_COPYGLOBALDATA` / `WM_COPYDATA` 的消息过滤并 `DragAcceptFiles`，让资源管理器回退到
-  传统 `WM_DROPFILES` 投递（对齐 notepad4 PR #1340 的做法），收到后读路径与客户区落点，按 wry 事件同形发
-  `tauri://drag-drop` 给页面（`main.ts` 的 `onDragDrop` 照旧处理）；普通权限（dev）也走同一条路。
+  `remote_viewer_read_file`（二进制 IPC）取字节再走现有 `R.sendFile`。
+- **控制端拖入文件的两条入口**：viewer 窗口建的时候调了 `disable_drag_drop_handler()`，wry 不再把
+  WebView2 的外部拖放关掉、也不在提权进程里装自己的 OLE drop target（否则 UIPI 会拦掉普通权限资源管理器的
+  拖入）。**客户区**的拖放因此由 WebView2 自己接（它的浏览器进程实测是中等完整性 S-1-16-8192）并派发 DOM
+  `dragenter`/`dragover`/`drop`，页面走上游的 DOM 处理、用 `e.clientX/Y` 算落点，经 `remote_viewer_drop_files`
+  登记路径。**标题栏等非客户区** WebView2 管不到，由 `viewer_drop.rs` 兜底：`ChangeWindowMessageFilterEx` 放行
+  `WM_DROPFILES` / `WM_COPYGLOBALDATA` / `WM_COPYDATA`、`DragAcceptFiles` 让资源管理器回退到传统 `WM_DROPFILES`
+  投递（对齐 notepad4 PR #1340 的做法），子类化窗口过程读路径与客户区落点后按 wry 事件同形发 `tauri://drag-drop`
+  给页面（`main.ts` 的 `onDragDrop`），没有落点时存对方「下载」。
+- **被控端文件保存目录与「打开所在目录」**：默认保存目录是用户系统的「下载」文件夹（`remote.rs` 的
+  `HostEnv::download_dir` 用 `SHGetKnownFolderPath(FOLDERID_Downloads)`，支持目录被重定向 / 改位置；拿不到退回
+  `%USERPROFILE%\Downloads`，最后才落到数据目录下的 `downloads`），**不是**应用数据目录下的 `downloads`；
+  拖放落点文件夹优先，建不了文件才退回这个默认目录。控制端传输卡片 `done` 状态带一个文件夹图标，点击发 ctrl
+  `{t:'reveal-file', path}`，被控端校验文件存在后经 `HostEnv::reveal_file` 调 `system::reveal`（资源管理器打开
+  所在目录并选中该文件），文件不在了回 toast「文件已不存在或已被移动」。
 - **控制端画面走原生解码渲染（不用 WebView2 软解，且没有 WebView 回退）**：
   offer 由 `ppdesk-core` 的 `NativeOffer/NativeSignal/NativeStop` 三个 effect 路由到 `native.rs` → `ppdesk-viewer`：
   webrtc-rs 作 answerer 收 RTP，自己组帧与 NACK/PLI，H.265 / H.264 走 Media Foundation 解码 MFT（有硬件开 DXVA、输出 D3D11 纹理；
   H.265 的解码 MFT 来自「HEVC 视频扩展」，干净系统可能没装，装在系统里 `MFTEnumEx` 才枚举得到），
   D3D11 + DirectComposition 画在**透明 WebView2 下面**，工具栏 / 菜单 / 键鼠事件仍由 viewer 页面处理。
   这是根治 WebView2 软解 1440p@46fps 只有 ~27fps（丢帧 / 卡顿 / 滚动模糊 / 鼠标不跟手）的做法；**不靠降帧率 / 分辨率妥协**。
+  **缩放采样**：`win/render.rs` 着色器 1:1 用最近邻（point sampler）；放大对亮度做 Catmull-Rom 4×4 双三次（带负瓣＝轻锐化）、
+  色度走双线性；缩小对亮度 4×4、色度 2×2 网格超采样抗锯齿（`texel`/`ratio` 由 CPU 填进常量缓冲）。
   **HEVC 解码器建之前要尺寸**：HEVC 扩展的解码 MFT 要求在输入媒体类型里写 `MF_MT_FRAME_SIZE`（不写则 `SetOutputType`
   报 `MF_E_ATTRIBUTENOTFOUND`），所以 Windows 上 H.265 的解码器是第一个关键帧到达后从 SPS 解析宽高再建
   （`depack::h265_sps_size`）；建立前的能力预检用占位尺寸建一个再立即释放。**没有 WebView 回退**：能力不足
@@ -150,7 +165,7 @@ D3D11 画面层挂到透明 WebView2 下面）、
 
 ```
   apps/desktop/src-tauri/src/remote.rs           外壳：初始化 / Ui 副作用 / remote_* 命令 / viewer 窗口 / 退出清理
-  apps/desktop/src-tauri/src/viewer_drop.rs      控制端窗口拖入文件的 WM_DROPFILES 兜底（提权下跨 UIPI）
+  apps/desktop/src-tauri/src/viewer_drop.rs      控制端窗口非客户区拖入文件的 WM_DROPFILES 兜底
   apps/desktop/src-tauri/src/native.rs           原生控制端外壳：NativeOffer/Signal/Stop 接线、presenter_for、native_* 命令
   apps/desktop/src-tauri/src/main.rs             remote / native 模块登记、命令注册、setup 初始化、退出 shutdown
   apps/desktop/src-tauri/crates/ppdesk-*         八个上游 crate（认证 / 信令 / 媒体 / 输入 / RTC / 被控会话 / 核心 / 原生控制端）

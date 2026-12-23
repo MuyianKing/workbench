@@ -462,9 +462,13 @@ body.reconnecting #toasts { top: 100px; }
 .link-btn { border: 0; background: none; color: #1f6fff; cursor: pointer; font-size: 12px; padding: 0; }
 .tf { padding: 8px 0; border-top: 1px solid #ececf0; }
 .tf:first-child { border-top: 0; }
-.tf-row { display: flex; justify-content: space-between; gap: 8px; }
-.tf-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.tf-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.tf-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
 .tf-size { color: #86868b; flex: none; font-size: 12px; }
+.tf-open { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; margin: -2px -2px -2px 0; padding: 0; border: 0; border-radius: 5px; background: transparent; color: #86868b; cursor: pointer; }
+.tf-open:hover { background: #e8e8ed; color: #1f6fff; }
+.tf-open[hidden] { display: none; }
+.tf-open svg { width: 15px; height: 15px; }
 .tf-bar { height: 4px; margin: 6px 0 4px; border-radius: 2px; background: #e5e5ea; overflow: hidden; }
 .tf-bar span { display: block; height: 100%; width: 0; background: #1f6fff; transition: width .15s; }
 .tf.done .tf-bar span { background: #34c759; }

@@ -1829,6 +1829,18 @@ impl Session {
                     self.send_abr(None, None).await;
                 }
             }
+            // 控制端点了传输卡片上的文件夹图标：在被控端用资源管理器选中刚保存的文件
+            "reveal-file" => {
+                let path = msg.get("path").and_then(|v| v.as_str()).unwrap_or("");
+                if path.is_empty() || path.chars().count() > 1024 {
+                    return;
+                }
+                if !std::path::Path::new(path).is_file() {
+                    self.toast("文件已不存在或已被移动").await;
+                    return;
+                }
+                self.env.reveal_file(&self.cfg.conn_id, path);
+            }
             _ => self.on_input(msg, false).await,
         }
     }

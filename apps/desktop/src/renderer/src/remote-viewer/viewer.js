@@ -74,7 +74,7 @@
     unsettledMove: null,     // 最后一次经 input 通道发出、还没经 ctrl 补发的移动
     connected: false,
     endedByPeer: false,
-    quality: 'balanced',
+    quality: 'hd',
     scale: 'fit',
     clipSync: true,
     lastClip: null,
@@ -105,7 +105,7 @@
     vlog: null,
     // 对方屏幕分辨率：status unknown（还没收到）| loading | ok | unsupported | old（对方旧版本）
     res: { status: 'unknown', data: null, busy: false },
-    clarity: 'auto'          // 传输清晰度（rtc-common CLARITY）
+    clarity: 'orig'         // 传输清晰度（rtc-common CLARITY）：默认原画
   };
 
   // 连上后断开的重连状态：lostAt 断开时刻（0 = 没在重连）；online/offlineSince/changedAt 来自原生「本机网络变化」事件（只有 Rust 版有）
@@ -1041,7 +1041,7 @@
     list.appendChild(menuEl('div', 'menu-title', t('传输清晰度（只影响画面传输，不改对方系统）')));
     var old = r.status === 'old';
     if (old) list.appendChild(menuEl('div', 'menu-note warn', resReasonLabel('old')));
-    var q = R.QUALITY[st.quality] || R.QUALITY.balanced;
+    var q = R.QUALITY[st.quality] || R.QUALITY.hd;
     var src = currentDisplayInfo();
     var smalls = {
       auto: q.maxWidth ? t('跟随画质「{q}」，最宽 {w}', { q: tl(q.label), w: q.maxWidth }) : t('跟随画质「{q}」，不缩小', { q: tl(q.label) }),
@@ -1102,7 +1102,7 @@
   function loadClarity() {
     var v = null;
     try { v = localStorage.getItem(CLARITY_KEY + st.peerId); } catch (e) { /* ignore */ }
-    setClarity(R.isClarity(v) ? v : 'auto', false);
+    setClarity(R.isClarity(v) ? v : 'orig', false);
   }
 
   function displayName(id) {
@@ -2457,17 +2457,21 @@
     if (!tf.el) {
       tf.el = document.createElement('div');
       tf.el.className = 'tf';
-      tf.el.innerHTML = '<div class="tf-row"><span class="tf-name"></span><span class="tf-size"></span></div>' +
+      tf.el.innerHTML = '<div class="tf-row"><span class="tf-name"></span><span class="tf-size"></span>' +
+        '<button class="tf-open" type="button" title="打开文件所在目录" aria-label="打开文件所在目录" hidden>' +
+        '<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg></button></div>' +
         '<div class="tf-bar"><span></span></div><div class="tf-status"></div>';
       tf.el.querySelector('.tf-name').textContent = tf.name;
       tf.el.querySelector('.tf-name').title = tf.name;
       tf.el.querySelector('.tf-size').textContent = R.formatBytes(tf.size);
+      tf.el.querySelector('.tf-open').addEventListener('click', function () { openSavedFolder(tf); });
       $('transfers-list').appendChild(tf.el);
     }
     var pct = tf.size ? Math.floor((tf.sent / tf.size) * 100) : (tf.status === 'queued' ? 0 : 100);
     if (tf.status === 'done') pct = 100;
     tf.el.className = 'tf ' + tf.status;
     tf.el.querySelector('.tf-bar span').style.width = pct + '%';
+    tf.el.querySelector('.tf-open').hidden = !(tf.status === 'done' && tf.path);
     var text;
     switch (tf.status) {
       case 'queued': text = t('等待发送…'); break;
@@ -2480,6 +2484,12 @@
     var s = tf.el.querySelector('.tf-status');
     s.textContent = text;
     s.title = text;
+  }
+
+  /** 在对方电脑上打开已保存文件所在目录（传输卡片上的文件夹图标，经 ctrl 通道让被控端调资源管理器选中它） */
+  function openSavedFolder(tf) {
+    if (!tf || !tf.path || tf.status !== 'done') return;
+    if (!sendCtrl({ t: 'reveal-file', path: tf.path })) toast(t('连接已断开，未能打开对方文件夹'));
   }
 
   $('transfers-clear').addEventListener('click', function () {
@@ -2550,7 +2560,7 @@
     }
     if (skippedDir) toast(t('暂不支持发送文件夹，请压缩后再发送'));
     if (!files.length) {
-      if (!skippedDir) toast(t('没有拿到拖入的文件，请从访达拖入，或点工具栏的「发送文件」'), 4000);
+      if (!skippedDir) toast(t('没有拿到拖入的文件，请从文件资源管理器拖入，或点工具栏的「发送文件」'), 4000);
       return;
     }
     if (!st.file || st.file.readyState !== 'open') { toast(t('文件通道尚未就绪，请稍后再试')); return; }
@@ -2637,7 +2647,7 @@
     renderPeerName();
     setPhase('connecting');
     setClipSync(true);
-    setQuality('balanced');
+    setQuality('hd');
     renderKeysMenu();
     renderDisplays();
     renderResMenu();

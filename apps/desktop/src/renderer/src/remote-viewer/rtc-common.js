@@ -60,7 +60,7 @@
       // 按长边 / 短边放进框里（竖屏也一样）
       return Math.max(1, Math.max(w, h) / c.w, Math.min(w, h) / c.h);
     }
-    var q = QUALITY[level] || QUALITY.balanced;
+    var q = QUALITY[level] || QUALITY.hd;
     return q.maxWidth && w > q.maxWidth ? w / q.maxWidth : 1;
   }
 

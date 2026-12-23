@@ -50,8 +50,11 @@ pub trait HostEnv: Send + Sync + 'static {
         let _ = m;
         Err("不支持剪贴板图片 / 文件".into())
     }
-    /// 接收文件的保存目录（「下载」，测试时 PPDESK_DOWNLOAD_DIR）
+    /// 接收文件的默认保存目录（用户的「下载」文件夹；单测用临时目录）
     fn download_dir(&self) -> PathBuf;
+    /// 控制端请求在发送端打开已保存文件所在目录（传输卡片上的文件夹图标）：在被控端用资源管理器选中该文件。
+    /// 默认什么都不做（单测 / 不支持的平台）
+    fn reveal_file(&self, _conn_id: &str, _path: &str) {}
     /// 控制端在会话里请求 SSH 配对（name = 对方自填的名字，key = 对方公钥）。由应用弹窗问本机用户，
     /// 结果经 [`HostSession::signal`] 的 `{kind:"ssh-pair-result", result}` 发回。默认不支持：直接拒绝
     fn ssh_pair_request(&self, conn_id: &str, peer_id: &str, name: &str, key: &str) -> Result<(), String> {
