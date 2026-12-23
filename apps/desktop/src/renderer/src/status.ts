@@ -86,6 +86,7 @@ export function commandStatusLabel(status: ProjectStatus): string {
 export interface PoolAccountShape {
   enabled: boolean
   ready: boolean
+  authFailed: boolean
   quotaExhausted: boolean
   quotaResetsAt: number | null
   modelQuotas: { model: string, resetsAt: number }[]
@@ -136,10 +137,12 @@ export function poolModelQuotaActive(account: PoolAccountShape): boolean {
   return account.enabled && account.ready && account.modelQuotas.length > 0
 }
 
-/** 状态标签：停用 → 待续期 / 待登录 → 额度用完 → 部分模型用完 → 可用 */
+/** 状态标签：停用 → 鉴权失败 / 待续期 / 待登录 → 额度用完 → 部分模型用完 → 可用 */
 export function poolStatusText(account: PoolAccountShape, options: { readyLabel: string }): string {
   if (!account.enabled)
     return '已停用'
+  if (account.authFailed)
+    return '鉴权失败'
   if (!account.ready)
     return options.readyLabel
   if (poolQuotaActive(account))
@@ -151,7 +154,7 @@ export function poolStatusText(account: PoolAccountShape, options: { readyLabel:
 
 /** 卡面状态色：只表达状态，不做装饰 */
 export function poolStatusTone(account: PoolAccountShape): string {
-  if (!account.enabled)
+  if (!account.enabled || account.authFailed)
     return 'is-fail'
   if (!account.ready)
     return 'is-muted'
@@ -164,6 +167,8 @@ export function poolStatusTone(account: PoolAccountShape): string {
 export function poolQuotaHint(account: PoolAccountShape): string {
   if (!account.enabled || !account.ready)
     return ''
+  if (account.authFailed)
+    return '点「查余额」或「刷新积分」续期后恢复'
   if (poolQuotaActive(account)) {
     return account.quotaResetsAt
       ? `${formatTimestamp(account.quotaResetsAt * 1000)} 恢复`

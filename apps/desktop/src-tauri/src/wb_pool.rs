@@ -82,6 +82,7 @@ mod tests {
             quota_resets_at: 0,
             quota_models: Vec::new(),
             token_expired: false,
+            auth_failed: false,
         }
     }
 

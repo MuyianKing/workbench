@@ -244,6 +244,14 @@ pub fn format_wall_clock(unix: i64) -> String {
     )
 }
 
+/// 上游鉴权失败（HTTP 401）的判定：给各条链路统一口径，
+/// 打上账号的 `auth_failed` 标记后不再参与自动选号。
+pub fn is_unauthorized(message: &str) -> bool {
+    message.starts_with("HTTP 401 ")
+        || message.starts_with("查询额度失败：HTTP 401 ")
+        || message.contains("HTTP 401 Authorization Required")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -268,7 +276,17 @@ mod tests {
             quota_resets_at: 0,
             quota_models: Vec::new(),
             token_expired: false,
+            auth_failed: false,
         }
+    }
+
+    #[test]
+    fn 鉴权失败判定覆盖各条链路的错误串() {
+        assert!(is_unauthorized("HTTP 401 <html><title>401 Authorization Required</title>"));
+        assert!(is_unauthorized("查询额度失败：HTTP 401 <html>401 Authorization Required</html>"));
+        assert!(is_unauthorized("续期失败：HTTP 401 Authorization Required"));
+        assert!(!is_unauthorized("HTTP 403 forbidden"));
+        assert!(!is_unauthorized("查询额度失败：HTTP 429 too many requests"));
     }
 
     #[test]

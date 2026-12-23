@@ -8,6 +8,7 @@
 - 状态锁只在取快照 / 合回时持有，网络一律在锁外。
 - 账号视图不含 token（唯一例外是用户显式点「导出」）。
 - 选号先按积分到期时刻、再按优先级；额度用完自动让位。认不出的 429 不封号，但换一个号再试一次。
+- 上游回 401 的号打 `authFailed` 标记、退出自动选号（不改 `enabled`），显式「查余额 / 刷新积分」强制续期成功后自动恢复。
 - 不猜数字：上游没给的留空；积分只认 `usage.credit`，不拿 token × 倍率推。
 - 积分比率 = 积分总和 ÷ 总 token，跨账号 / 跨模型直接相除，不平均各组比率。
 - 出站先过 `wb_sanitize` 指纹清洗与 `normalize_body` 形状归一 —— 只改会被拦的整句、只归形状，不删用户内容。
@@ -77,6 +78,15 @@
   **曾经的分母是「今日发放总额」（`todayGrantedCredits`，今天发放的积分流水）**，2026-12 用户指出「今日额度不该比近三天总额还多」后改成今日到期口径 —— 发放是流量、临期是存量，两套数不能放一起比，且今天发的包多长远期，跟「今天能花多少」无关。
   `todayExpiringSize` 不读发放流水，只读余额快照里的包（与近三天卡、账号卡行尾天数、明细弹层红档同一份快照），花光 / 无期限（含企业周期重置）/ 到期未知 / 已过期 / 明天以后到期的包都不算。
   余额查询由 `queryAllCredits` 负责（一分钟内不重复、点「刷新积分」立即查），今日额度卡不再单独拉发放流水。
+- **鉴权失败（HTTP 401）是独立于额度用完的第四档标记**（`Account.authFailed`，落盘，与 `enabled` 分开）：
+  上游把 access token 判失效、而本地 `expires_at` 还没进入续期窗口时，计费域 / 对话 / 模型目录三条链路都可能撞
+  `401 Authorization Required`（openresty）。过去只在请求前按本地过期时间预判续期，这类号会一直带着失效 token 反复撞 401、
+  每轮刷新积分都报错。现在统一由 `wb_api_billing::is_unauthorized` 判定：对话链路 401 时打标并换下一个号重试；
+  查余额与拉模型目录 401 时打标并落盘；`is_ready()` 把 `auth_failed` 排掉，`wb_pool::order` / `first` 与福利自动跑的
+  `targets_of` 因此不再选中它，界面卡面显示「鉴权失败」（红档）与「点『查余额』或『刷新积分』续期后恢复」。
+  **恢复只走显式动作**：点单个「查余额」或右下角「刷新积分」时 `wb_gateway_credits` 对 `auth_failed` 的号强制续一次
+  `wb_api_auth::refresh`，成功则 `absorb_grant` 清标并继续查余额；续期失败则保留标记、不拿旧 token 打上游。
+  「启用 / 停用」开关不清理这个标记，导出 / 导入也不搬运它（本机瞬时状态）。
 - **账号页「近三天到期已用 / 总额」统计卡（排在「今日额度」之后、积分卡之前）**：分子是这些临期包**已经用掉的积分**（= 容量 − 剩余，取 `soonExpiryTotals` 的 `used`），分母是这些包的容量之和；
   判「临期」仍看包**还有没有剩余**（`remain > 0`），口径走 `packages/usage` 的 `soonExpiryTotals`（`creditExpiry` 的 `today` + `d3` 两档，UTC+8 自然日，与账号卡行尾天数、明细弹层红档一致）。
   花光 / 无期限（含企业周期重置）/ 到期未知 / 已过期 / 超过三天的包不参与。跨全部账号的 `credits[].packages` 汇总，与末列那个「剩余 / 总额」不是一回事。
@@ -442,7 +452,7 @@ JSON 让用户抄进密码管理器，另一台设备把它贴回来，**不必�
   settings.json      端口与自启开关
   accounts\<uid>.json  账号（token 明文；weight 是选号优先级，creditExpiresAt 是查余额时写回的
                        最近到期时刻，quotaExhaustedAt / quotaResetsAt 是整号额度标记，
-                       quotaModels 是按模型的额度标记）
+                       quotaModels 是按模型的额度标记，authFailed 是上游 401 的鉴权失败标记）
   usage.jsonl        请求流水（一行一条，只追加）
   models.json        上一次从上游拉下来的模型目录（含 fetchedAt）
   activity.jsonl     签到尝试记录（一行一次真实尝试，见「任务福利」）

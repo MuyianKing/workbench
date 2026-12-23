@@ -92,6 +92,7 @@ pub fn chat(request: &Request, accounts: &mut [Account], api_key: &str) -> Respo
     let mut last_meta: Option<UsageMeta> = None;
     let mut saw_quota = false;
     let mut saw_throttle = false;
+    let mut saw_auth_failed = false;
     let mut throttle_retries = 0u8;
 
     for index in order {
@@ -186,6 +187,16 @@ pub fn chat(request: &Request, accounts: &mut [Account], api_key: &str) -> Respo
                     }
                     return Response::error(429, "rate_limit_error", &message);
                 }
+                if crate::wb_api_billing::is_unauthorized(&text) {
+                    // 上游把 token 判失效（本地还没到期）：打标，让这个号退出自动选号；
+                    // 显式刷新余额时续期成功后会自动恢复。记账后换下一个号重试。
+                    account.mark_auth_failed();
+                    let _ = account.save(&crate::paths::gateway_accounts_dir());
+                    saw_auth_failed = true;
+                    last_error = Some(upstream_text(status, &text));
+                    last_meta = Some(meta);
+                    continue;
+                }
                 // 不是额度问题：不换号，原样翻给调用方
                 record(&meta, &Capture::new(), false, &error_summary(status, &text));
                 return Response::error(status, "upstream_error", &upstream_text(status, &text));
@@ -214,6 +225,17 @@ pub fn chat(request: &Request, accounts: &mut [Account], api_key: &str) -> Respo
             record(meta, &Capture::new(), false, &error_summary(429, &message));
         }
         return Response::error(429, "rate_limit_error", &message);
+    }
+    if saw_auth_failed {
+        let message = last_error.unwrap_or_else(|| "上游鉴权失败".to_string());
+        if let Some(meta) = last_meta.as_ref() {
+            record(meta, &Capture::new(), false, &error_summary(401, &message));
+        }
+        return Response::error(
+            401,
+            "token_expired",
+            &format!("{message}\n账号已标记为鉴权失败、不再参与自动选号；在网关页点「查余额」或「刷新积分」续期后自动恢复"),
+        );
     }
     let message = last_error.unwrap_or_else(|| "没有可用的账号".to_string());
     Response::error(401, "token_expired", &message)
@@ -245,6 +267,13 @@ fn unavailable(accounts: &[Account], model: &str, now: i64) -> Response {
                 "{model} 的额度都用完了：预计 {} 恢复，先换个模型",
                 crate::wb_api_billing::format_wall_clock(at)
             ),
+        );
+    }
+    if accounts.iter().any(|account| account.auth_failed) {
+        return Response::error(
+            401,
+            "token_expired",
+            "没有可用的账号：部分账号鉴权失败，在网关页点「刷新积分」续期后自动恢复",
         );
     }
     Response::error(

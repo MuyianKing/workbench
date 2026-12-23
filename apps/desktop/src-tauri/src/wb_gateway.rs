@@ -298,7 +298,32 @@ fn merge_request_state(inner: &mut Inner, accounts: &[Account]) {
         slot.quota_exhausted_at = account.quota_exhausted_at;
         slot.quota_resets_at = account.quota_resets_at;
         slot.quota_models = account.quota_models.clone();
+        slot.auth_failed = account.auth_failed;
     }
+}
+
+/// 上游回 401 后打标并落盘。只动 `auth_failed`（必要时带上刚续好的 token），
+/// 不动 `enabled` 与用户偏好。
+fn mark_auth_failed(
+    state: &tauri::State<'_, Gateway>,
+    uid: &str,
+    renewed: bool,
+    snapshot: &Account,
+) -> Result<(), String> {
+    let mut inner = state.lock()?;
+    if let Some(slot) = inner.accounts.iter_mut().find(|item| item.uid == uid) {
+        slot.mark_auth_failed();
+        if renewed {
+            slot.access_token = snapshot.access_token.clone();
+            slot.refresh_token = snapshot.refresh_token.clone();
+            slot.expires_at = snapshot.expires_at;
+            slot.domain = snapshot.domain.clone();
+            slot.enterprise_id = snapshot.enterprise_id.clone();
+            slot.token_expired = snapshot.token_expired;
+        }
+        slot.save(&crate::paths::gateway_accounts_dir())?;
+    }
+    Ok(())
 }
 
 
@@ -366,6 +391,8 @@ pub struct AccountView {
     pub enabled: bool,
     pub ready: bool,
     pub needs_refresh: bool,
+    /// 上游回 401 打过标：不参与自动选号，显式刷新续期成功后自动恢复
+    pub auth_failed: bool,
     /// 选号优先级（账号文件里的 `weight`，数大的先用）
     pub priority: u8,
     /// 额度标记是否还在生效（生效时这个号不会被选中）
@@ -473,11 +500,25 @@ pub fn wb_gateway_credits(
             .ok_or_else(|| format!("没有这个账号：{uid}"))?
     };
 
-    let renewed = account.needs_refresh();
-    if renewed {
+    // 显式刷新要把 401 打过标的号救回来：先强制续一次，拿不到新 token 就保留标记，
+    // 别拿旧 token 再去撞上游；续期成功则清标、继续查余额。
+    let had_auth_failure = account.auth_failed;
+    let mut renewed = false;
+    if had_auth_failure || account.needs_refresh() {
         wb_api_auth::refresh(&mut account)?;
+        renewed = true;
+        account.clear_auth_failed();
     }
-    let credits = crate::wb_api_billing::fetch(&account)?;
+    let credits = match crate::wb_api_billing::fetch(&account) {
+        Ok(credits) => credits,
+        Err(message) => {
+            if crate::wb_api_billing::is_unauthorized(&message) {
+                // 续期失败后仍打标（比如旧 token 恰好还能续期但新 token 依旧被拒）
+                mark_auth_failed(&state, &uid, renewed, &account)?;
+            }
+            return Err(message);
+        }
+    };
 
     // 余额是额度标记的第二个来源（第一个是对话失败时的错误正文）：
     // 上游明确说「一分不剩」就打标记；查到还有余额就把旧标记（可能是 24 小时兜底）清掉。
@@ -501,7 +542,7 @@ pub fn wb_gateway_credits(
 
     // 只把这次真的动过的字段写回内存里那一份：查询期间用户可能改过优先级 / 启停，
     // 拿整份快照覆盖会把那些改动一起冲掉。
-    if renewed || quota_changed || expiry_changed {
+    if renewed || had_auth_failure || quota_changed || expiry_changed {
         let mut inner = state.lock()?;
         if let Some(slot) = inner.accounts.iter_mut().find(|item| item.uid == uid) {
             if renewed {
@@ -511,6 +552,9 @@ pub fn wb_gateway_credits(
                 slot.domain = account.domain;
                 slot.enterprise_id = account.enterprise_id;
                 slot.token_expired = account.token_expired;
+            }
+            if had_auth_failure {
+                slot.auth_failed = account.auth_failed;
             }
             if quota_changed {
                 slot.quota_exhausted_at = account.quota_exhausted_at;
@@ -641,7 +685,7 @@ pub fn wb_gateway_models_refresh(
         // 与对话同一条选号顺序：优先用池子里优先级最高、且没被额度挡住的号
         crate::wb_pool::first(&inner.accounts, now_secs())
             .map(|index| &inner.accounts[index])
-            .or_else(|| inner.accounts.iter().find(|item| item.enabled))
+            .or_else(|| inner.accounts.iter().find(|item| item.enabled && !item.auth_failed))
             .cloned()
             .ok_or_else(|| "没有可用的账号：先登录一个再拉模型目录".to_string())?
     };
@@ -663,7 +707,15 @@ pub fn wb_gateway_models_refresh(
         }
     }
 
-    let catalog = crate::wb_models::fetch(&account)?;
+    let catalog = match crate::wb_models::fetch(&account) {
+        Ok(catalog) => catalog,
+        Err(message) => {
+            if crate::wb_api_billing::is_unauthorized(&message) {
+                mark_auth_failed(&state, &account.uid, renewed, &account)?;
+            }
+            return Err(message);
+        }
+    };
     crate::wb_models::save(&catalog)?;
     Ok(catalog.models.iter().map(ModelView::of).collect())
 }
@@ -787,6 +839,7 @@ fn view_of(account: &Account) -> AccountView {
         enabled: account.enabled,
         ready: account.is_ready(),
         needs_refresh: account.needs_refresh(),
+        auth_failed: account.auth_failed,
         priority: account.weight,
         quota_exhausted,
         quota_resets_at: if quota_exhausted {
@@ -903,6 +956,7 @@ mod tests {
             quota_resets_at: 0,
             quota_models: Vec::new(),
             token_expired: false,
+            auth_failed: false,
         }
     }
 

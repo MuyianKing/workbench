@@ -80,7 +80,7 @@ fn snapshot_accounts(state: &tauri::State<'_, Gateway>) -> Result<Vec<Account>, 
 fn targets_of(accounts: Vec<Account>, uid: Option<&str>) -> Vec<Account> {
     match uid.map(str::trim).filter(|value| !value.is_empty() && *value != "all") {
         Some(uid) => accounts.into_iter().filter(|item| item.uid == uid).collect(),
-        None => accounts.into_iter().filter(|item| item.enabled).collect(),
+        None => accounts.into_iter().filter(|item| item.enabled && !item.auth_failed).collect(),
     }
 }
 

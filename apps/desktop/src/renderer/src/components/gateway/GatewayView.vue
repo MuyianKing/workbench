@@ -104,7 +104,7 @@ const stats = computed(() => {
   const list = accounts.value
   // 「可用」按选号口径算：token 可用、额度标记已过期；额度用完的单列一格
   const quota = list.filter(item => quotaActive(item)).length
-  const usable = list.filter(item => item.ready && !quotaActive(item)).length
+  const usable = list.filter(item => item.ready && !item.authFailed && !quotaActive(item)).length
   const disabled = list.filter(item => !item.enabled).length
   const remain = Object.values(credits.value).reduce((sum, item) => sum + item.remain, 0)
   // 总额 = 剩余 + 近 30 天已用（与用量页「近 30 天 · 扣除积分」同一份流水，含同步进来的别的机器）；

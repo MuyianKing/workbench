@@ -104,6 +104,11 @@ pub struct Account {
     /// 运行时：续期失败过、需要重新登录。不写盘 —— 重启后重试一次比记住"过期"更有用
     #[serde(skip)]
     pub token_expired: bool,
+    /// 上游回 401（token 本地没到期但已被吊销），这个号不再参与自动选号。
+    /// 显式查余额 / 刷新积分时先试续期，成功就把标记清掉；与 `enabled` 分开，
+    /// 免得自动打标把用户的启停偏好改掉。
+    #[serde(default)]
+    pub auth_failed: bool,
 }
 
 fn default_true() -> bool {
@@ -137,6 +142,7 @@ impl Account {
             quota_resets_at: 0,
             quota_models: Vec::new(),
             token_expired: false,
+            auth_failed: false,
         };
         account.absorb_grant(grant);
         account
@@ -170,6 +176,7 @@ impl Account {
             }
         }
         self.token_expired = false;
+        self.auth_failed = false;
     }
 
     /// token 自带的过期时间。解析不出就是 None。
@@ -187,7 +194,25 @@ impl Account {
 
     /// 能不能拿去发请求。
     pub fn is_ready(&self) -> bool {
-        self.enabled && !self.token_expired && !self.access_token.trim().is_empty()
+        self.enabled
+            && !self.token_expired
+            && !self.auth_failed
+            && !self.access_token.trim().is_empty()
+    }
+
+    /// 上游把 token 判失效（HTTP 401）时打标：这个号不再参与自动选号，
+    /// 但 `enabled` 保持原样（用户偏好不被自动改写）。
+    pub fn mark_auth_failed(&mut self) {
+        self.auth_failed = true;
+    }
+
+    /// token 已换成新的一份（续期或重新登录），清掉 401 标记。
+    pub fn clear_auth_failed(&mut self) -> bool {
+        if self.auth_failed {
+            self.auth_failed = false;
+            return true;
+        }
+        false
     }
 
     /// 额度标记是否还在生效。标记过期后自动失效，不写盘 —— 下次真正选号时再看一遍即可。
@@ -506,6 +531,7 @@ pub fn parse_import(text: &str) -> Result<Vec<Account>, String> {
             quota_resets_at: 0,
             quota_models: Vec::new(),
             token_expired: false,
+            auth_failed: false,
         });
     }
     Ok(accounts)
@@ -545,6 +571,7 @@ mod tests {
             quota_resets_at: 0,
             quota_models: Vec::new(),
             token_expired: false,
+            auth_failed: false,
         }
     }
 
@@ -794,6 +821,7 @@ mod tests {
         assert_eq!(item.quota_exhausted_at, 0);
         assert!(item.quota_models.is_empty());
         assert!(!item.token_expired);
+        assert!(!item.auth_failed, "本机鉴权失败标记不跟着搬");
     }
 
     #[test]
@@ -809,10 +837,38 @@ mod tests {
             "quotaModels",
             "creditExpiresAt",
             "tokenExpired",
+            "authFailed",
         ] {
             assert!(!text.contains(key), "导出内容不该含 {key}");
         }
         assert!(text.contains("\"accessToken\""));
+    }
+
+    #[test]
+    fn 鉴权失败标记不进池子_续期后清掉并落盘() {
+        let dir = temp_dir("auth-failed");
+        let mut account = sample();
+        account.mark_auth_failed();
+        assert!(account.auth_failed);
+        assert!(!account.is_ready(), "鉴权失败时不再参与自动选号");
+        assert_eq!(account.save(&dir), Ok(()));
+
+        let loaded = load_all(&dir);
+        assert_eq!(loaded.len(), 1);
+        assert!(loaded[0].auth_failed, "标记要跨重启保留");
+
+        // 拿到新 token 即清标
+        let mut restored = loaded[0].clone();
+        restored.absorb_grant(&TokenGrant {
+            access_token: "fresh".into(),
+            refresh_token: "ref".into(),
+            expires_in: 3600,
+            domain: String::new(),
+        });
+        assert!(!restored.auth_failed);
+        assert!(restored.is_ready());
+        assert_eq!(restored.save(&dir), Ok(()));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -31,6 +31,8 @@ export interface GatewayAccount {
   enabled: boolean
   ready: boolean
   needsRefresh: boolean
+  /** 上游回 401 打过标：不参与自动选号，刷新积分续期成功后自动恢复 */
+  authFailed: boolean
   /** 选号优先级：数大的先用（1..=100） */
   priority: number
   /** 额度标记还在生效：这个号暂时不会被选中 */
