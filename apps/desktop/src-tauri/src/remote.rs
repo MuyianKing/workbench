@@ -171,6 +171,10 @@ impl ViewerFiles {
                 Err(e) => return Err(format!("读取文件失败：{e}")),
             }
         }
+        // 文件在传输途中被截断 / 改写：报错让前端结束这次传输，不能返回少一截的字节
+        if got < want {
+            return Err(format!("文件内容已变化（应读 {want} 字节，实际 {got} 字节），请重新选择文件"));
+        }
         buf.truncate(got);
         Ok(buf)
     }
@@ -772,8 +776,9 @@ pub fn remote_viewer_drop_files(
     Ok(RemoteDropResult { files: out, dirs })
 }
 
-/// 按不透明 id + 偏移读控制端要发送的文件（二进制 IPC，`sendFile` 按 1MB 一块取）
-#[tauri::command]
+/// 按不透明 id + 偏移读控制端要发送的文件（二进制 IPC，`sendFile` 按 1MB 一块取）。
+/// `(async)`：每块最多 1MB 的磁盘读放到线程池，不占主线程（否则会话里每次取块都可能卡住 UI 与其它 IPC）
+#[tauri::command(async)]
 pub fn remote_viewer_read_file(
     w: WebviewWindow,
     files: tauri::State<'_, ViewerFiles>,
@@ -838,6 +843,10 @@ mod tests {
         assert_eq!(files.read("viewer-a", &f.id, 4, 10).unwrap(), vec![5]);
         assert!(files.read("viewer-a", &f.id, 5, 10).unwrap().is_empty());
         assert!(files.read("viewer-b", &f.id, 0, 5).is_err());
+
+        // 文件被截断：报错而不是返回不足的字节（前端据此结束传输并提示重新选择）
+        std::fs::write(&path, [1u8, 2]).unwrap();
+        assert!(files.read("viewer-a", &f.id, 0, 5).is_err());
 
         files.clear_label("viewer-a");
         assert!(files.read("viewer-a", &f.id, 0, 5).is_err());

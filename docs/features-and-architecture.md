@@ -35,6 +35,7 @@ Workbench 的文档按「通用 / 模块」分层：
 | Git 页（只读浏览本地仓库 / 提交历史 / 差异） | [git-client.md](modules/git-client.md) |
 | 用量与外观同步、账号登录 | [sync-and-auth.md](modules/sync-and-auth.md) |
 | 应用内更新（GitHub Release / tauri-plugin-updater） | [update.md](modules/update.md) |
+| 远程协助（控制端 / 被控端、数据通道与延迟诊断） | [remote-desk.md](modules/remote-desk.md) |
 | 通道、状态与落盘（底座） | [ipc-and-state.md](modules/ipc-and-state.md) |
 
 ## 功能

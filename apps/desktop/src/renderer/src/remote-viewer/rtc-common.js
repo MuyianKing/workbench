@@ -179,32 +179,41 @@
     if (!paused && dc.__edResume) { var r = dc.__edResume; dc.__edResume = null; r(); }
   }
 
-  function waitResumed(dc) {
+  function waitResumed(dc, isCancelled) {
     return new Promise(function (resolve, reject) {
       if (!dc[FILE_PAUSE_KEY]) { resolve(); return; }
-      function fail() { dc.removeEventListener('close', fail); reject(new Error(t('通道已关闭'))); }
-      dc.__edResume = function () { dc.removeEventListener('close', fail); resolve(); };
+      var timer = null;
+      function cleanup() {
+        dc.removeEventListener('close', fail);
+        if (timer) { clearInterval(timer); timer = null; }
+        if (dc.__edResume === onResume) dc.__edResume = null;
+      }
+      function onResume() { cleanup(); resolve(); }
+      function fail() { cleanup(); reject(new Error(t('通道已关闭'))); }
+      function cancel() { cleanup(); reject(new Error(t('已取消'))); }
+      dc.__edResume = onResume;
       dc.addEventListener('close', fail);
+      if (isCancelled) timer = setInterval(function () { if (isCancelled()) cancel(); }, 100);
     });
   }
 
-  /** 等待 DataChannel 缓冲降到阈值以下 */
-  function waitBufferedLow(dc) {
+  /** 等待 DataChannel 缓冲降到阈值以下（可被取消） */
+  function waitBufferedLow(dc, isCancelled) {
     return new Promise(function (resolve, reject) {
       if (dc.readyState !== 'open') { reject(new Error(t('通道已关闭'))); return; }
       if (dc.bufferedAmount <= dc.bufferedAmountLowThreshold) { resolve(); return; }
-      function done() {
+      var timer = null;
+      function cleanup() {
         dc.removeEventListener('bufferedamountlow', done);
         dc.removeEventListener('close', fail);
-        resolve();
+        if (timer) { clearInterval(timer); timer = null; }
       }
-      function fail() {
-        dc.removeEventListener('bufferedamountlow', done);
-        dc.removeEventListener('close', fail);
-        reject(new Error(t('通道已关闭')));
-      }
+      function done() { cleanup(); resolve(); }
+      function fail() { cleanup(); reject(new Error(t('通道已关闭'))); }
+      function cancel() { cleanup(); reject(new Error(t('已取消'))); }
       dc.addEventListener('bufferedamountlow', done);
       dc.addEventListener('close', fail);
+      if (isCancelled) timer = setInterval(function () { if (isCancelled()) cancel(); }, 100);
     });
   }
 
@@ -218,6 +227,18 @@
     if (!dc || dc.readyState !== 'open') throw new Error(t('文件通道未就绪'));
     dc.bufferedAmountLowThreshold = LOW_WATER;
     var size = file.size;
+    var cancelSent = false;
+    function isCancelled() { return !!(opts.isCancelled && opts.isCancelled()); }
+    function sendCancel() {
+      if (cancelSent) return;
+      cancelSent = true;
+      sendJson(dc, { t: 'file-cancel', id: id });
+    }
+    function checkCancel() {
+      if (!isCancelled()) return;
+      sendCancel();
+      throw new Error(t('已取消'));
+    }
     var start = { t: 'file-start', id: id, name: file.name, size: size };
     if (opts.extra) Object.keys(opts.extra).forEach(function (k) { start[k] = opts.extra[k]; });
     if (!sendJson(dc, start)) {
@@ -225,27 +246,43 @@
     }
     var sent = 0;
     var lastReport = 0;
-    while (sent < size) {
-      if (opts.isCancelled && opts.isCancelled()) throw new Error(t('已取消'));
-      var blockEnd = Math.min(size, sent + READ_BLOCK);
-      var block = await file.slice(sent, blockEnd).arrayBuffer();
-      for (var off = 0; off < block.byteLength; off += CHUNK_SIZE) {
-        if (dc.readyState !== 'open') throw new Error(t('连接已断开'));
-        if (dc[FILE_PAUSE_KEY]) await waitResumed(dc);
-        if (dc.bufferedAmount > HIGH_WATER) await waitBufferedLow(dc);
-        var piece = block.slice(off, Math.min(block.byteLength, off + CHUNK_SIZE));
-        dc.send(piece);
-        sent += piece.byteLength;
-        var now = Date.now();
-        if (opts.onProgress && (now - lastReport > 100 || sent === size)) {
-          lastReport = now;
-          opts.onProgress(sent, size);
+    try {
+      while (sent < size) {
+        checkCancel();
+        var blockEnd = Math.min(size, sent + READ_BLOCK);
+        var block = await file.slice(sent, blockEnd).arrayBuffer();
+        checkCancel();
+        // 读空（文件被截断 / 变了）时若继续 while 会原地打转，进展永远是 0
+        if (!block || !block.byteLength) throw new Error(t('读取文件失败，文件可能已被修改'));
+        for (var off = 0; off < block.byteLength; off += CHUNK_SIZE) {
+          checkCancel();
+          if (dc.readyState !== 'open') throw new Error(t('连接已断开'));
+          if (dc[FILE_PAUSE_KEY]) { await waitResumed(dc, opts.isCancelled); checkCancel(); }
+          if (dc.bufferedAmount > HIGH_WATER) { await waitBufferedLow(dc, opts.isCancelled); checkCancel(); }
+          var piece = block.slice(off, Math.min(block.byteLength, off + CHUNK_SIZE));
+          dc.send(piece);
+          sent += piece.byteLength;
+          var now = Date.now();
+          if (opts.onProgress && (now - lastReport > 100 || sent === size)) {
+            lastReport = now;
+            opts.onProgress(sent, size);
+          }
         }
+        // 一块发完（同步循环通常不到 100ms，循环里只报过第一片）再报一次，进度条不停在旧值
+        if (opts.onProgress) { lastReport = Date.now(); opts.onProgress(sent, size); }
       }
+      checkCancel();
+      if (opts.onProgress) opts.onProgress(sent, size);
+      if (!sendJson(dc, { t: 'file-end', id: id })) throw new Error(t('连接已断开'));
+      return id;
+    } catch (e) {
+      // 取消引发的等待被拒等退出路径统一补发 file-cancel，让被控端删掉半截文件
+      if (isCancelled()) {
+        sendCancel();
+        throw new Error(t('已取消'));
+      }
+      throw e;
     }
-    if (opts.onProgress) opts.onProgress(sent, size);
-    if (!sendJson(dc, { t: 'file-end', id: id })) throw new Error(t('连接已断开'));
-    return id;
   }
 
   /**

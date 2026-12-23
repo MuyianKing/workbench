@@ -1278,6 +1278,13 @@ impl SessionManager {
             self.reject_incoming(conn_id, "locked");
             return;
         }
+        // 同一控制端设备重新连接：结束它名下的旧活动会话，避免两条会话同时抓屏 / 编码 / 上传
+        let stale: Vec<String> =
+            self.hosts.iter().filter(|x| x.peer_id == from && x.state == HState::Active).map(|x| x.conn_id.clone()).collect();
+        for old in stale {
+            log::info!("[session] 同一控制端重新连接，结束旧会话 {old}（新会话 {conn_id}）");
+            self.end_host(&old, "replaced", true);
+        }
         if self.host_count(&[HState::Active]) >= MAX_HOST_SESSIONS {
             self.reject_incoming(conn_id, "busy");
             return;

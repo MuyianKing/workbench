@@ -2478,7 +2478,8 @@ fn test_assoc_delayed_ack() -> Result<()> {
     }
     let delay = (pair.time.duration_since(since).as_millis() as f64) / 1000.0;
     debug!("received in {} seconds", delay);
-    assert!(delay >= 0.2, "should be >= 200msec");
+    // ppdesk 补丁：ACK_INTERVAL 从 200ms 降到 40ms（远程桌面控制通道低延迟）
+    assert!(delay >= 0.04, "should be >= 40msec");
 
     pair.drive();
 

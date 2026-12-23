@@ -49,7 +49,7 @@ use timer::{ACK_INTERVAL, RtoManager, Timer, TimerTable};
 
 use crate::association::stream::RecvSendState;
 use bytes::{Bytes, BytesMut};
-use log::{debug, error, trace, warn};
+use log::{debug, error, info, trace, warn};
 use rand::random;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::collections::{HashMap, VecDeque};
@@ -760,31 +760,14 @@ impl Association {
                 self.unregister_stream(si, reason.clone());
             }
 
-            debug!("[{}] association closed", self.side);
-            debug!(
-                "[{}] stats nDATAs (in) : {}",
+            info!(
+                "[sctp] close stats side={} nDATAs={} nSACKs={} nT3Timeouts={} nAckTimeouts={} nFastRetrans={}",
                 self.side,
-                self.stats.get_num_datas()
-            );
-            debug!(
-                "[{}] stats nSACKs (in) : {}",
-                self.side,
-                self.stats.get_num_sacks()
-            );
-            debug!(
-                "[{}] stats nT3Timeouts : {}",
-                self.side,
-                self.stats.get_num_t3timeouts()
-            );
-            debug!(
-                "[{}] stats nAckTimeouts: {}",
-                self.side,
-                self.stats.get_num_ack_timeouts()
-            );
-            debug!(
-                "[{}] stats nFastRetrans: {}",
-                self.side,
-                self.stats.get_num_fast_retrans()
+                self.stats.get_num_datas(),
+                self.stats.get_num_sacks(),
+                self.stats.get_num_t3timeouts(),
+                self.stats.get_num_ack_timeouts(),
+                self.stats.get_num_fast_retrans(),
             );
         }
 
@@ -1578,6 +1561,7 @@ impl Association {
         }
 
         self.process_fast_retransmission(d.cumulative_tsn_ack, htna, cum_tsn_ack_point_advanced)?;
+        self.abandon_sacked_missing_unreliable(d.cumulative_tsn_ack, htna, now)?;
 
         if self.use_forward_tsn {
             // RFC 3758 Sec 3.5 C1
@@ -2862,6 +2846,37 @@ impl Association {
         }
     }
 
+    /// ppdesk 补丁：control / cursor / input 共用的 association 里，无序不可靠（max_retransmits=0）的包只要被
+    /// SACK 报成缺口就立刻放弃（补 FORWARD-TSN 跳过），不再等 3 个 miss indicator 或 250ms+ 的 T3 超时。
+    /// 否则丢一个鼠标/光标包就会让 cwnd 降到 1 MTU、拖住后面的 ctrl 消息，实测一次会话能触发几十次 T3。
+    fn abandon_sacked_missing_unreliable(&mut self, cum_ack: u32, htna: u32, now: Instant) -> Result<()> {
+        if !self.use_forward_tsn || !sna32lt(cum_ack, htna) {
+            return Ok(());
+        }
+        let candidates: Vec<u32> = self
+            .inflight_queue
+            .sorted
+            .iter()
+            .copied()
+            .filter(|&tsn| {
+                sna32gt(tsn, cum_ack)
+                    && sna32lt(tsn, htna)
+                    && self.inflight_queue.get(tsn).is_some_and(|c| {
+                        c.unordered
+                            && c.is_outstanding()
+                            && c.nsent > 0
+                            && matches!(c.reliability, MessageReliability::Rexmit { max_retransmits: 0 })
+                    })
+            })
+            .collect();
+        for tsn in candidates {
+            if self.abandon_retransmit_candidate(tsn, now)? {
+                trace!("[{}] abandoned missing unreliable tsn={}", self.side, tsn);
+            }
+        }
+        Ok(())
+    }
+
     fn abandon_retransmit_candidate(&mut self, tsn: u32, now: Instant) -> Result<bool> {
         let c = self
             .inflight_queue
@@ -3506,7 +3521,6 @@ impl Association {
 
             Timer::T3RTX => {
                 self.stats.inc_t3timeouts();
-                self.rto_mgr.backoff();
                 // Refresh before C2 or mark_all_to_retrasmit reads abandoned().
                 if let Err(err) =
                     self.abandon_unretransmittable_messages(now, ChunkPayloadData::is_outstanding)
@@ -3514,26 +3528,57 @@ impl Association {
                     self.fail_message_queue(err);
                     return;
                 }
+                // ppdesk 补丁：T3 醒来时如果所有未确认包都是不可靠消息（cursor / input 等
+                // max_retransmits=0）且已被放弃，就不做拥塞反应——不把 cwnd 压回 1 MTU、也不
+                // 翻倍 RTO。否则在弱网下丢一个光标 / 鼠标包就会把同一条 association 上的 ctrl
+                // 消息拖到几百毫秒～秒级（实测 65s 内 95 次 T3）。
+                let retransmittable = self.inflight_queue.sorted.iter().any(|tsn| {
+                    self.inflight_queue
+                        .get(*tsn)
+                        .is_some_and(|c| c.is_outstanding())
+                });
+                if retransmittable {
+                    self.rto_mgr.backoff();
+                    // RFC 4960 sec 6.3.3
+                    //  E1)  For the destination address for which the timer expires, adjust
+                    //       its ssthresh with rules defined in Section 7.2.3 and set the
+                    //       cwnd <- MTU.
+                    // RFC 4960 sec 7.2.3
+                    //   When the T3-rtx timer expires on an address, SCTP should perform slow
+                    //   start by:
+                    //      ssthresh = max(cwnd/2, 4*MTU)
+                    //      cwnd = 1*MTU
 
-                // RFC 4960 sec 6.3.3
-                //  E1)  For the destination address for which the timer expires, adjust
-                //       its ssthresh with rules defined in Section 7.2.3 and set the
-                //       cwnd <- MTU.
-                // RFC 4960 sec 7.2.3
-                //   When the T3-rtx timer expires on an address, SCTP should perform slow
-                //   start by:
-                //      ssthresh = max(cwnd/2, 4*MTU)
-                //      cwnd = 1*MTU
-
-                self.ssthresh = std::cmp::max(self.cwnd / 2, 4 * self.mtu);
-                self.cwnd = self.mtu;
-                trace!(
-                    "[{}] updated cwnd={} ssthresh={} inflight={} (RTO)",
-                    self.side,
-                    self.cwnd,
-                    self.ssthresh,
-                    self.inflight_queue.get_num_bytes()
-                );
+                    self.ssthresh = std::cmp::max(self.cwnd / 2, 4 * self.mtu);
+                    self.cwnd = self.mtu;
+                    warn!(
+                        "[sctp] T3 重传超时 side={} n_rtos={} srtt={}ms rto={}ms inflight={} cwnd={} ssthresh={}",
+                        self.side,
+                        n_rtos,
+                        self.rto_mgr.srtt,
+                        self.rto_mgr.get_rto(),
+                        self.inflight_queue.get_num_bytes(),
+                        self.cwnd,
+                        self.ssthresh,
+                    );
+                    trace!(
+                        "[{}] updated cwnd={} ssthresh={} inflight={} (RTO)",
+                        self.side,
+                        self.cwnd,
+                        self.ssthresh,
+                        self.inflight_queue.get_num_bytes()
+                    );
+                } else {
+                    debug!(
+                        "[sctp] T3 无可靠重传 side={} n_rtos={} srtt={}ms rto={}ms inflight={} cwnd={}",
+                        self.side,
+                        n_rtos,
+                        self.rto_mgr.srtt,
+                        self.rto_mgr.get_rto(),
+                        self.inflight_queue.get_num_bytes(),
+                        self.cwnd,
+                    );
+                }
 
                 // RFC 3758 sec 3.5
                 //  A5) Any time the T3-rtx timer expires, on any destination, the sender
@@ -3548,7 +3593,9 @@ impl Association {
                     self.side, n_rtos, self.cwnd, self.ssthresh
                 );
 
-                self.inflight_queue.mark_all_to_retrasmit();
+                if retransmittable {
+                    self.inflight_queue.mark_all_to_retrasmit();
+                }
                 self.t3_retransmit_pending = true;
                 self.awake_write_loop();
             }

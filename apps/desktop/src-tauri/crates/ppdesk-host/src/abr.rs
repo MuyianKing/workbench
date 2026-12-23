@@ -281,6 +281,8 @@ impl AbrState {
         let since = *self.good_since.get_or_insert(now);
         if self.bitrate < self.ceiling && now.saturating_sub(since) >= RECOVER_AFTER_MS {
             self.bitrate = self.ceiling.min(js_round(self.bitrate as f64 + self.ceiling as f64 * UP_STEP) as u32);
+            // ppdesk 补丁：每次回升后重新计时，避免一次丢包降档后又连续快速冲回上限
+            self.good_since = Some(now);
             return (self, self.bitrate != prev.bitrate, Action::Up);
         }
         (self, false, Action::Hold)
@@ -433,6 +435,17 @@ mod tests {
     }
 
     #[test]
+    fn recovery_steps_need_fresh_stable_window() {
+        let cur = AbrState { bitrate: 2_000_000, good_since: Some(0), ..AbrState::new(5_000_000) };
+        let (u1, ch, a) = cur.step(Some(0.0), 10_000);
+        assert!(ch && a == Action::Up && u1.bitrate == 2_500_000);
+        let (h, ch, a) = u1.step(Some(0.0), 12_000);
+        assert!(!ch && a == Action::Hold && h.bitrate == 2_500_000, "刚回升要再等 10 秒稳定");
+        let (u2, ch, a) = h.step(Some(0.0), 20_000);
+        assert!(ch && a == Action::Up && u2.bitrate == 3_000_000);
+    }
+
+    #[test]
     fn queueing_without_loss_steps_down() {
         let mut s = AbrState::new(5_000_000);
         for t in 0..5 {
@@ -473,13 +486,13 @@ mod tests {
         assert_eq!(a, Action::Down);
         s = n;
         t += 2000;
-        while t < 200_000 {
+        while t < 400_000 {
             s = s.step_rtt(Some(0.12), Some(89), t).0;
             t += 2000;
         }
         assert_eq!(s.rtt_base, Some(89));
         assert!(s.random);
-        assert_eq!(s.bitrate, 5_000_000);
+        assert_eq!(s.bitrate, 5_000_000, "基线跟到 89ms 后按随机丢包恢复（每步额外等 10s）");
     }
 
     #[test]

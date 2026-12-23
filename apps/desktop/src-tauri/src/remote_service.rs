@@ -8,7 +8,8 @@
 //!   让无界面宿主优雅退出（GUI 启动时也会写同一个停止标志并等它退出，见 `wait_for_headless_host`）；
 //!   主界面退出 / 注销后自动把宿主拉回来。
 //! - 托盘界面仍由任务计划程序的登录任务以最高权限拉起（提权清单的 GUI 不能从 SYSTEM 服务静默拉起）。
-//! - `install` / `uninstall` 供 `commands::set_autostart` 与卸载钩子调用（只碰 `WorkbenchRemote` 服务）。
+//! - `install` / `uninstall` 供 `commands::set_autostart` 调用（只碰 `WorkbenchRemote` 服务）；
+//!   NSIS 安装 / 卸载钩子按同名服务停、删与拉起（见 `nsis-hooks.nsh`）。
 
 use crate::remote_host::{HOST_PID_FILE, HOST_STOP_FILE};
 use std::collections::HashMap;
@@ -50,7 +51,7 @@ use windows_sys::Win32::System::Threading::{
     PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, STARTUPINFOW,
 };
 
-/// 服务名（NSIS 卸载钩子 nsis-hooks.nsh 里同名）
+/// 服务名（NSIS 安装 / 卸载钩子 nsis-hooks.nsh 里同名）
 pub const SERVICE_NAME: &str = "WorkbenchRemote";
 const SERVICE_DISPLAY_NAME: &str = "Workbench 远程协助服务";
 const SERVICE_DESCRIPTION: &str = "开机即运行 Workbench 远程协助被控端，不依赖用户登录";

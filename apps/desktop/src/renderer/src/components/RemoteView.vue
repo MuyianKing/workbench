@@ -304,7 +304,6 @@ onUnmounted(() => {
             <el-switch
               v-model="allowRemote"
               :disabled="loading"
-              active-text="允许他人远程协助"
             />
           </header>
 

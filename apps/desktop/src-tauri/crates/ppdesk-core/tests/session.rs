@@ -412,6 +412,29 @@ fn same_peer_pending_eviction_and_auth_timeout() {
 }
 
 #[test]
+fn same_peer_active_session_replaced_by_new_incoming() {
+    let clock = Arc::new(FakeClock(AtomicU64::new(1_000_000)));
+    let mut a = node("111111111", "A", &clock);
+    let mut b = node("222222222", "B", &clock);
+    let mut srv = Server::default();
+    let label = open(&mut srv, &mut a, &mut b);
+    b.sm.viewer_submit_code(&label, &a.sm.store.data.temp_code.clone(), false);
+    srv.pump(&mut [&mut a, &mut b]);
+    let old = host_started(&a).pop().expect("旧会话应启动");
+    assert_eq!(a.sm.host_count(&[HState::Active]), 1);
+    a.sm.take_effects();
+    // 同一控制端设备重新连接（旧会话还停在 Active）：旧会话必须被结束，不能两条同时抓屏编码
+    a.sm.on_server_message(&json!({"type": "incoming", "connId": "c-new", "from": "222222222", "fromName": "B", "fromPlatform": "mac"}));
+    let fx = a.sm.take_effects();
+    assert!(fx.iter().any(|e| matches!(e, Effect::HostStop { conn_id } if conn_id == &old)));
+    assert!(a.sm.host(&old).is_none(), "旧会话已从会话表移除");
+    assert_eq!(a.sm.host_count(&[HState::Active]), 0);
+    assert!(a.sm.host("c-new").is_some());
+    let out = a.tr.out.lock().unwrap().clone();
+    assert!(out.iter().any(|m| m["type"] == "bye" && m["connId"] == old && m["reason"] == "replaced"));
+}
+
+#[test]
 fn require_confirm_timeout_and_allow() {
     let clock = Arc::new(FakeClock(AtomicU64::new(1_000_000)));
     let mut a = node("111111111", "A", &clock);

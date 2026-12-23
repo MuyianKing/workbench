@@ -25,7 +25,8 @@ fn sent_messages(
 
 #[test]
 fn due_t3_is_not_postponed_by_duplicate_gap_ack() -> Result<()> {
-    let (mut a, now, first) = sent_messages(2, ReliabilityType::Rexmit)?;
+    // ppdesk 补丁：用可靠消息测 T3 定时器语义（无序不可靠包在报缺口的 SACK 到来时会被立即放弃）
+    let (mut a, now, first) = sent_messages(2, ReliabilityType::Reliable)?;
     let sack = ChunkSelectiveAck {
         cumulative_tsn_ack: first.wrapping_sub(1),
         advertised_receiver_window_credit: 65536,
@@ -49,13 +50,14 @@ fn due_t3_is_not_postponed_by_duplicate_gap_ack() -> Result<()> {
     assert_eq!(a.stats.get_num_t3timeouts(), 0);
     a.handle_timeout(due);
     assert_eq!(a.stats.get_num_t3timeouts(), 1);
-    assert!(a.inflight_queue.get(first).unwrap().abandoned());
+    assert!(a.inflight_queue.get(first).unwrap().retransmit);
+    assert!(!a.inflight_queue.get(first).unwrap().abandoned());
     assert_eq!(
         a.timers.get(Timer::T3RTX),
         Some(due + Duration::from_millis(a.rto_mgr.get_rto())),
         "timeout processing still starts the next recovery timer"
     );
-    assert!(transmitted_data(&a.gather_outbound(due).0).is_empty());
+    assert_eq!(transmitted_data(&a.gather_outbound(due).0).len(), 1);
     Ok(())
 }
 
@@ -135,11 +137,14 @@ fn earliest_ack_after_due_restarts_t3_for_remaining_data() -> Result<()> {
 #[test]
 fn due_t3_survives_forward_only_sack_and_same_instant_is_idempotent() -> Result<()> {
     let (mut a, _, first) = sent_messages(1, ReliabilityType::Rexmit)?;
+    let cwnd = a.cwnd;
     a.rto_mgr.set_rto(1000, false);
     let first_timeout = a.timers.get(Timer::T3RTX).unwrap();
     a.handle_timeout(first_timeout);
     assert_eq!(a.stats.get_num_t3timeouts(), 1);
-    assert_eq!(a.rto_mgr.get_rto(), 2000);
+    // ppdesk 补丁：只有不可靠包（max_retransmits=0）超时时不翻倍 RTO、不把 cwnd 压回 1 MTU
+    assert_eq!(a.rto_mgr.get_rto(), 1000);
+    assert_eq!(a.cwnd, cwnd);
     assert_eq!(a.inflight_queue.get_num_bytes(), 0);
     assert_eq!(a.inflight_queue.len(), 1);
     assert!(a.inflight_queue.get(first).unwrap().abandoned());
@@ -173,10 +178,11 @@ fn due_t3_survives_forward_only_sack_and_same_instant_is_idempotent() -> Result<
     assert_eq!(a.timers.get(Timer::T3RTX), Some(forward_deadline));
     a.handle_timeout(due);
     assert_eq!(a.stats.get_num_t3timeouts(), 2);
-    // ppdesk 补丁：DATA RTO 上限 3 秒（原断言 4000）
-    assert_eq!(a.rto_mgr.get_rto(), 3000);
+    // ppdesk 补丁：FORWARD-TSN 重传也没有可靠 DATA 要重发，同样不退避
+    assert_eq!(a.rto_mgr.get_rto(), 1000);
+    assert_eq!(a.cwnd, cwnd);
     let rearmed = a.timers.get(Timer::T3RTX);
-    assert_eq!(rearmed, Some(due + Duration::from_millis(3000)));
+    assert_eq!(rearmed, Some(due + Duration::from_millis(1000)));
     let packets = a.gather_outbound(due).0;
     assert!(transmitted_data(&packets).is_empty());
     assert!(has_forward(&packets));
@@ -185,7 +191,7 @@ fn due_t3_survives_forward_only_sack_and_same_instant_is_idempotent() -> Result<
     // expiration must neither fire twice nor double RTO a second time.
     a.handle_timeout(due);
     assert_eq!(a.stats.get_num_t3timeouts(), 2);
-    assert_eq!(a.rto_mgr.get_rto(), 3000); // ppdesk 补丁：原 4000
+    assert_eq!(a.rto_mgr.get_rto(), 1000);
     assert_eq!(a.timers.get(Timer::T3RTX), rearmed);
 
     a.handle_sack(

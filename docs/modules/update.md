@@ -21,6 +21,10 @@
   这样本地无密钥也能 `pnpm run dist`，且签名覆盖最终字节。
 - **Windows 安装方式**：`installMode: passive`（NSIS 进度条，不是全静默）；release 档 `requireAdministrator` 且安装器
   perMachine，由提权进程 ShellExecuteW 拉起安装器不再弹 UAC；安装器带 `/UPDATE /R`，装完自动重启应用。
+- **覆盖安装前先停 `WorkbenchRemote` 服务**（`nsis-hooks.nsh` 的 `NSIS_HOOK_PREINSTALL`，装完 `NSIS_HOOK_POSTINSTALL` 拉起）：
+  该服务监督的无界面被控端 `--remote-host` 与服务工作进程都是同目录下的 `workbench.exe`（SYSTEM 身份），
+  关掉主界面也会被服务立刻拉回来，Restart Manager 关不掉它们，不先停服务安装器会报「无法终止 Workbench」；
+  停止用 `net stop`（等 SCM 报 STOPPED，服务循环会先结束无界面宿主），不能用 `sc stop`（立即返回、文件仍被占）。
 - **开发版（Rust `cfg(dev)` / 渲染层 `import.meta.env.DEV`）不检查也不安装**：`tauri dev` 的 exe 在 `target/debug`，
   更新器会把它当成安装目录。
 - **失败与「没有新版」分开**：`update_check` 已是最新回 `Ok(None)`，网络 / 验签 / 清单错误回 `Err(中文原因)`；

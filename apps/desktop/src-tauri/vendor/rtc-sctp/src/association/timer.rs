@@ -1,6 +1,8 @@
 use std::time::{Duration, Instant};
 
-pub(crate) const ACK_INTERVAL: u64 = 200;
+// ppdesk 补丁：延迟 SACK 从 200ms 降到 40ms。远程桌面控制通道的包极少，200ms 的延迟确认会把
+// 丢一个包后的快速重传拖到 600ms 以上，RTT 统计也被抬高；40ms 仍能给同批到达的包合并成一个 SACK。
+pub(crate) const ACK_INTERVAL: u64 = 40;
 const MAX_INIT_RETRANS: usize = 8;
 const PATH_MAX_RETRANS: usize = 5;
 const NO_MAX_RETRANS: usize = usize::MAX;
@@ -184,7 +186,10 @@ impl TimerTable {
 // RFC 9260 §16 recommends a one-second initial RTO.  This value is used by
 // both T1-init and T1-cookie before an RTT measurement is available.
 const RTO_INITIAL: u64 = 1000; // msec
-const RTO_MIN: u64 = 1000; // msec
+// ppdesk 补丁：RTO 下限从 1000ms 降到 250ms。原 RFC 推荐值在 20ms 级局域网/直连上意味着丢一个包
+// 最少卡 1 秒、再退避到 2/3 秒；控制端测到的 500~3000ms 延迟正是这个退避序列。首次测量 RTT 后
+// 按 srtt+4*rttvar 收敛到 250ms，真正的断网仍由 T3 退避和 ICE 重启兜底。
+const RTO_MIN: u64 = 250; // msec
 const RTO_MAX: u64 = 60000; // msec
 // ppdesk 补丁：DATA 的 RTO（RtoManager）上限另设 3 秒，原来也是 RTO_MAX（60 秒）。断网期间 RTO 翻倍退避，
 // ICE 重启连回后最多要等一个 RTO 才重传，60 秒太久；远程桌面的 RTT 远小于 3 秒。

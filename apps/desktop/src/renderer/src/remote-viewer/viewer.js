@@ -34,9 +34,12 @@
   // 鼠标移动走「input」通道（不排序、不重传，丢了就丢了，下一次移动会补上；不会像 ctrl 通道那样丢一个包就堵住后面所有消息）。
   // 停下这么久后再经 ctrl 可靠地补发一次最后的位置，免得最后一个移动恰好丢了、对方指针停在半路
   var MOVE_SETTLE_MS = 120;
+  // 连续移动鼠标时 input 通道最多每 30ms 发一条（约 33 条/秒）：减少 SCTP 小包数量，丢包时也不会让后面的控制消息反复进重传
+  var MOVE_SEND_MIN_MS = 30;
   // ctrl 通道打开后这么久还没收到 res-list：对方是不支持分辨率功能的旧版本
   var RES_OLD_MS = 4000;
   var RES_BUSY_MS = 20000;       // 修改分辨率迟迟没有结果时解除「修改中」
+  var RES_AUTO_DEBOUNCE_MS = 200; // 窗口大小变化后等这么久再自动匹配对方分辨率（避免拖动窗口时连续改）
   var CLARITY_KEY = 'ppdesk.viewer.clarity.';  // + 对方 ID：记住每台设备选的传输清晰度
 
   var ICONS = {
@@ -69,6 +72,7 @@
     ctrl: null,
     file: null,
     input: null,             // 被控端新版本才有：鼠标移动专用的不可靠通道（旧版被控端没有，全走 ctrl）
+    cursorDc: null,          // 被控端新版本才有：远端光标更新专用的不可靠通道（旧版被控端走 ctrl）
     mmSeq: 0,                // 鼠标移动序号（被控端据此丢掉迟到的旧移动）
     unsettledMove: null,     // 最后一次经 input 通道发出、还没经 ctrl 补发的移动
     connected: false,
@@ -83,7 +87,11 @@
     currentDisplay: null,
     fullscreen: false,
     rttApp: null,
+    rttIce: null,            // ICE 候选对的网络往返（ms，getStats 每秒采样），与 ctrl 往返分开记录
     rttHist: [],
+    pingSent: 0,
+    pongGot: 0,
+    rttWarnAt: 0,
     sampler: null,
     timers: {},
     pressedKeys: new Set(),
@@ -96,13 +104,17 @@
     remoteCur: null,         // 对方光标 {x,y}（0..1），不在当前显示器时为 null
     lastSentMove: null,      // 本地最后发出的鼠标位置 {x,y}
     lastMoveAt: 0,
+    lastMoveSendAt: 0,       // 上次经 input 通道发出鼠标移动的时间（MOVE_SEND_MIN_MS 节流）
     curCount: 0,             // 收到的光标更新数（视频日志用）
+    curDcCount: 0,           // 经 cursor 通道收到的光标更新数
+    curCtrlCount: 0,         // 经 ctrl 通道收到的光标更新数（旧版被控端 / 回退）
     curInFrame: true,        // 对方画面里是否带指针（被控端 cur-caps 告知；旧版被控端不发，真实抓屏都带）
     remoteShape: null,       // 对方当前指针形状（'arrow' / 'text' / 'hand' / …，被控端支持时才有）
     pointerOnPicture: true,  // 本机鼠标是否在画面内容上（object-fit 留出的黑边、原始大小时窗口外的部分不算）
     vlog: null,
     // 对方屏幕分辨率：status unknown（还没收到）| loading | ok | unsupported | old（对方旧版本）
-    res: { status: 'unknown', data: null, busy: false },
+    // pendingMatch = 窗口尺寸变了、待检查是否要自动匹配对方分辨率
+    res: { status: 'unknown', data: null, busy: false, pendingMatch: false },
     clarity: 'orig'         // 传输清晰度（rtc-common CLARITY）：默认原画
   };
 
@@ -344,6 +356,8 @@
     }
     st.ctrl = null;
     st.file = null;
+    st.input = null;
+    st.cursorDc = null;
     var v = $('video');
     if (v.srcObject) {
       v.srcObject.getTracks().forEach(function (t) { t.stop(); });
@@ -557,6 +571,7 @@
       if (ch.label === 'ctrl') bindCtrl(ch);
       else if (ch.label === 'file') bindFile(ch);
       else if (ch.label === 'input') bindInput(ch);
+      else if (ch.label === 'cursor') bindCursor(ch);
     };
     var gathered = [];
     pc.onicecandidate = function (e) {
@@ -780,6 +795,7 @@
     applyScale();
     focusStage();
     tbOnStreaming();
+    if (st.res.pendingMatch) scheduleAutoMatch();
   }
 
   var video = $('video');
@@ -809,11 +825,16 @@
       sendCtrl({ t: 'clip-caps', img: true, files: true });
       // 网络中断后能处理被控端的 ICE 重启 offer（旧版被控端不认识，忽略；收不到这条的被控端不会重启 ICE）
       // hostLog：被控端支持把本次会话的日志经 ctrl 同步到本机（写进本机 ppdesk.log，排查不用去被控端拷）
-      sendCtrl({ t: 'net-caps', iceRestart: true, relayOnly: !!st.relayOnly, hostLog: true });
+      // cursorDc：控制端能收 cursor 通道上的光标更新（旧版被控端仍走 ctrl）
+      sendCtrl({ t: 'net-caps', iceRestart: true, relayOnly: !!st.relayOnly, hostLog: true, cursorDc: true });
       sendCtrl({ t: 'clip-sync', on: !!st.clipSync });
       syncClipboardToPeer();
       clearTimer('ping');
-      st.timers.ping = setInterval(function () { sendCtrl({ t: 'ping', ts: Date.now() }); }, PING_INTERVAL);
+      st.timers.ping = setInterval(function () {
+        st.pingSent++;
+        sendCtrl({ t: 'ping', ts: Date.now() });
+      }, PING_INTERVAL);
+      st.pingSent++;
       sendCtrl({ t: 'ping', ts: Date.now() });
       videoLogTick(true);
       clearTimer('vlog');
@@ -838,13 +859,24 @@
           break;
         // 被控端的 NAT 类型（锥形可打洞 / 对称型打不通 / 有没有公网 IPv6），排查「为什么走了中转」
         case 'nat': if (msg.nat && typeof msg.nat === 'object') { st.peerNat = msg.nat; vlog('[ICE] 对方网络', String(msg.nat.label || msg.nat.kind || '未知'), '映射', (msg.nat.mapped || []).join(' / ') || '无', 'IPv6', msg.nat.ipv6 ? '有公网地址' : '无'); } break; // i18n-ignore
-        case 'cur': onRemoteCursor(msg); break;
+        case 'cur': onRemoteCursor(msg, 'ctrl'); break;
         case 'cur-caps': onCursorCaps(msg); break;
         case 'res-list': onResList(msg); break;
         case 'res-result': onResResult(msg); break;
         case 'ping': sendCtrl({ t: 'pong', ts: msg.ts }); break;
         case 'pong':
-          if (typeof msg.ts === 'number') { st.rttApp = R.rttDisplay(st.rttHist, Date.now() - msg.ts); renderRtt(); }
+          if (typeof msg.ts === 'number') {
+            var raw = Math.max(0, Math.round(Date.now() - msg.ts));
+            st.pongGot++;
+            st.rttApp = R.rttDisplay(st.rttHist, raw);
+            renderRtt();
+            // ctrl 通道明显变慢时记一条（节流 5s）：同时记下 ICE 网络往返和光标通道状态，便于区分 SCTP 重传/排队和页面延迟
+            var nowPong = Date.now();
+            if (raw >= 300 && nowPong - st.rttWarnAt >= 5000) {
+              st.rttWarnAt = nowPong;
+              vlog('[控制] ctrl 往返突增', raw + 'ms', '网络往返', (st.rttIce != null ? st.rttIce + 'ms' : '--'), 'ping/pong', st.pingSent + '/' + st.pongGot, '光标通道', st.cursorDc ? 'cursor' : 'ctrl', 'ctrl缓冲', st.ctrl ? st.ctrl.bufferedAmount : 0); // i18n-ignore
+            }
+          }
           break;
         default: break;
       }
@@ -873,6 +905,17 @@
         (hs.latAvg != null ? ' 发送延迟 平均 ' + hs.latAvg + 'ms 最大 ' + hs.latMax + 'ms' : '') : ''; // i18n-ignore
       var line = R.formatVideoLog(prev.stats, cur, 'inbound', { cursor: st.curCount - prev.cursor });
       vlog('[视频]', line, '画质', st.quality, hostPart); // i18n-ignore
+      // 控制通道诊断（每 10s 一行）：区分网络往返、ctrl 往返、被控端观测到的控制往返和光标通道状态
+      vlog('[控制]', // i18n-ignore
+        '延迟', (st.rttApp != null ? st.rttApp + 'ms' : '--'),
+        'rtt历史', (st.rttHist.length ? st.rttHist.join('/') + 'ms' : '--'),
+        '网络往返', (st.rttIce != null ? st.rttIce + 'ms' : '--'),
+        'ping/pong', st.pingSent + '/' + st.pongGot,
+        '光标通道', (st.cursorDc && st.cursorDc.readyState === 'open' ? 'cursor' : 'ctrl'),
+        '光标消息', st.curDcCount + '/' + st.curCtrlCount,
+        '被控端控制往返', (hs && hs.ctrlRtt != null ? hs.ctrlRtt + 'ms' : '--'),
+        '被控端光标通道', (hs && hs.cursorDc ? 'cursor' : 'ctrl'),
+        'ctrl缓冲', (st.ctrl ? st.ctrl.bufferedAmount : '--'));
       // 同一行也发给被控端记进它的日志（手机上的日志不好取；旧版被控端不认识 vdiag，忽略）
       sendCtrl({ t: 'vdiag', line: String(line).slice(0, R.VDIAG_MAX) });
     }).catch(function () { /* ignore */ });
@@ -935,6 +978,7 @@
       st.res.status = msg.supported ? 'ok' : 'unsupported';
     }
     renderResMenu();
+    if (st.res.pendingMatch && st.res.status === 'ok') scheduleAutoMatch();
   }
 
   function onResResult(msg) {
@@ -947,6 +991,8 @@
       toast(msg.reset ? t('恢复对方分辨率失败：{msg}', { msg: why }) : t('修改对方分辨率失败：{msg}', { msg: why }), 5000);
     }
     renderResMenu();
+    // 请求期间窗口又变了：等被控端随后发来的 res-list 刷新当前分辨率后再匹配一次
+    if (st.res.pendingMatch && !msg.ok) scheduleAutoMatch();
   }
 
   /** 「匹配本地窗口」的目标：不超过本窗口（放不下时用本地屏幕）尺寸、宽高比最接近的一档 */
@@ -956,6 +1002,36 @@
     return R.pickMatch(d.modes, window.innerWidth, window.innerHeight) ||
       R.pickMatch(d.modes, window.screen.width, window.screen.height) ||
       d.modes.reduce(function (a, b) { return a.w * a.h <= b.w * b.h ? a : b; });
+  }
+
+  /** 对方当前分辨率是不是 w×h（以 res-list 的 current 为准，缺失时退回 modes 里的 cur 标记） */
+  function isResCurrent(d, w, h) {
+    if (!d) return false;
+    if (d.current) return d.current.w === w && d.current.h === h;
+    return !!(d.modes && d.modes.some(function (m) { return m.cur && m.w === w && m.h === h; }));
+  }
+
+  /** 窗口大小变化：防抖后按新窗口尺寸自动匹配对方分辨率 */
+  function queueAutoMatch() {
+    st.res.pendingMatch = true;
+    scheduleAutoMatch();
+  }
+
+  /** 稍后检查待匹配的窗口尺寸；忙 / 还没出画面时保留 pendingMatch，等出画面 / res-list / 修改结果后再检查 */
+  function scheduleAutoMatch(delay) {
+    if (!st.res.pendingMatch) return;
+    setTimer('resAuto', runAutoMatch, delay == null ? RES_AUTO_DEBOUNCE_MS : delay);
+  }
+
+  function runAutoMatch() {
+    if (!st.res.pendingMatch) return;
+    if (st.phase !== 'streaming' || st.res.status !== 'ok' || st.res.busy) return;
+    var d = st.res.data;
+    var m = resMatchTarget();
+    st.res.pendingMatch = false;
+    if (!d || !m || isResCurrent(d, m.w, m.h)) return;
+    console.log('[分辨率] 自动匹配窗口 → ' + m.w + '×' + m.h); // i18n-ignore
+    requestResolution(m.w, m.h, { auto: true });
   }
 
   function menuEl(tag, cls, text) {
@@ -1012,7 +1088,7 @@
       var match = resMatchTarget();
       list.appendChild(menuItem({ res: 'match' }, t('匹配本地窗口'), match ? sizeText(match) : t('无合适的档位'), {
         disabled: r.busy || !match,
-        title: t('选一个不超过本窗口大小、宽高比最接近的分辨率，画面不用缩放')
+        title: t('选一个不超过本窗口大小、宽高比最接近的分辨率，画面不用缩放；窗口大小变化时也会自动重新匹配')
       }));
       if (d.original) {
         list.appendChild(menuItem({ res: 'reset' }, t('恢复原分辨率'), sizeText(d.original), { disabled: r.busy }));
@@ -1052,15 +1128,19 @@
     });
   }
 
-  function requestResolution(w, h) {
-    if (st.res.busy || st.res.status !== 'ok') return;
-    var cur = st.res.data && st.res.data.current;
-    if (cur && cur.w === w && cur.h === h) { toast(t('对方已经是 {size}', { size: w + '×' + h })); return; }
-    if (!sendCtrl({ t: 'res-set', w: w, h: h })) return;
+  function requestResolution(w, h, opts) {
+    opts = opts || {};
+    if (st.res.busy || st.res.status !== 'ok') return false;
+    if (isResCurrent(st.res.data, w, h)) {
+      if (!opts.auto) toast(t('对方已经是 {size}', { size: w + '×' + h }));
+      return false;
+    }
+    if (!sendCtrl({ t: 'res-set', w: w, h: h })) return false;
     st.res.busy = true;
     setTimer('resBusy', function () { st.res.busy = false; renderResMenu(); }, RES_BUSY_MS);
     toast(t('正在把对方分辨率改为 {size}…', { size: w + '×' + h }), 2500);
     renderResMenu();
+    return true;
   }
 
   function onResMenuClick(key) {
@@ -1074,16 +1154,24 @@
       toast(t('正在重新读取对方支持的分辨率…'), 2000);
       renderResMenu();
     } else if (key === 'match') {
+      clearTimer('resAuto');
+      st.res.pendingMatch = false;
       var m = resMatchTarget();
       if (m) requestResolution(m.w, m.h);
     } else if (key === 'reset') {
       if (st.res.busy || !sendCtrl({ t: 'res-reset' })) return;
+      clearTimer('resAuto');
+      st.res.pendingMatch = false;
       st.res.busy = true;
       setTimer('resBusy', function () { st.res.busy = false; renderResMenu(); }, RES_BUSY_MS);
       renderResMenu();
     } else {
       var p = /^(\d+)x(\d+)$/.exec(key);
-      if (p) requestResolution(Number(p[1]), Number(p[2]));
+      if (p) {
+        clearTimer('resAuto');
+        st.res.pendingMatch = false;
+        requestResolution(Number(p[1]), Number(p[2]));
+      }
     }
   }
 
@@ -1301,6 +1389,7 @@
   }
 
   function onStats(s) {
+    st.rttIce = typeof s.rtt === 'number' ? s.rtt : null;
     renderRtt(s.rtt);
     $('st-bitrate').textContent = R.formatBitrate(s.bitrate);
     $('st-res').textContent = s.width && s.height ? s.width + '×' + s.height : '--';
@@ -1423,10 +1512,17 @@
   function flushInput() {
     st.rafId = 0;
     var wheel = !!(st.wheelX || st.wheelY);
+    var delayMove = false;
     if (st.pendingMove) {
-      // 滚轮作用在指针所在的窗口上：要滚动时位置经 ctrl 可靠发出，免得这次移动恰好丢了、滚到别的窗口
-      sendMove(st.pendingMove, wheel);
-      st.pendingMove = null;
+      var nowMove = Date.now();
+      if (!wheel && st.lastMoveSendAt && nowMove - st.lastMoveSendAt < MOVE_SEND_MIN_MS) {
+        delayMove = true;
+      } else {
+        // 滚轮作用在指针所在的窗口上：要滚动时位置经 ctrl 可靠发出，免得这次移动恰好丢了、滚到别的窗口
+        sendMove(st.pendingMove, wheel);
+        st.lastMoveSendAt = nowMove;
+        st.pendingMove = null;
+      }
     } else if (wheel) {
       settleMoveNow();
     }
@@ -1439,8 +1535,9 @@
       var stage = $('stage');
       stage.scrollLeft += st.pan.vx;
       stage.scrollTop += st.pan.vy;
-      st.rafId = requestAnimationFrame(flushInput);
+      delayMove = true;
     }
+    if (delayMove) st.rafId = requestAnimationFrame(flushInput);
   }
 
   /** 按下 / 抬起鼠标键之前：把没发的移动经 ctrl 可靠发出，保证点击落在正确位置 */
@@ -1464,15 +1561,27 @@
     ch.onclose = function () { if (st.input === ch) st.input = null; };
   }
 
+  /** 被控端光标更新专用的不可靠通道（新版被控端才有；旧版走 ctrl） */
+  function bindCursor(ch) {
+    st.cursorDc = ch;
+    ch.onmessage = function (e) {
+      var msg = R.parseJson(e.data);
+      if (!msg || msg.t !== 'cur') return;
+      onRemoteCursor(msg, 'dc');
+    };
+    ch.onclose = function () { if (st.cursorDc === ch) st.cursorDc = null; };
+  }
+
   /**
-   * 发一次鼠标移动。没按着键时走 input 通道（快，可能丢），停下后经 ctrl 补发最后的位置；
-   * 拖动中（按着键）和点击前走 ctrl（可靠、有序，拖动轨迹不缺点）。
+   * 发一次鼠标移动。移动不管是否按着键都走 input 通道（快，可能丢），停下后经 ctrl 补发最后的位置；
+   * 滚轮前 / 按下抬起按键前走 ctrl（可靠、有序，保证位置先于点击到达）。
+   * 拖动过程不逐条走可靠有序的 ctrl：丢包重传会把所有后续移动/点击都堵住。
    */
   function sendMove(p, reliable) {
     if (rc.lostAt) return;
     var seq = ++st.mmSeq;
     var msg = { t: 'mm', x: p.x, y: p.y, q: seq, fromPlatform: myPlatform };
-    var fast = !reliable && st.pressedButtons.size === 0 && st.input && st.input.readyState === 'open';
+    var fast = !reliable && st.input && st.input.readyState === 'open';
     if (fast && R.sendJson(st.input, msg)) {
       st.unsettledMove = msg;
       setTimer('moveSettle', settleMoveNow, MOVE_SETTLE_MS);
@@ -1488,8 +1597,10 @@
 
   // ================================================================ 对方光标
 
-  function onRemoteCursor(msg) {
+  function onRemoteCursor(msg, via) {
     st.curCount++;
+    if (via === 'dc') st.curDcCount++;
+    else st.curCtrlCount++;
     if (R.isCursorShape(msg.s) && msg.s !== st.remoteShape) {
       st.remoteShape = msg.s;
       applyPointer();
@@ -1773,6 +1884,7 @@
   }
   window.addEventListener('resize', function () {
     renderRemoteCursor();
+    queueAutoMatch();
     clearTimer('fsSync');
     st.timers.fsSync = setTimeout(syncFullScreen, 200);
   });
@@ -1930,7 +2042,11 @@
       var item = menuBtn.parentElement;
       var wasOpen = item.classList.contains('open');
       closeMenus();
-      if (!wasOpen) { item.classList.add('open'); clearTimer('tbHide'); }
+      if (!wasOpen) {
+        if (menuBtn.dataset.menu === 'res') renderResMenu();
+        item.classList.add('open');
+        clearTimer('tbHide');
+      }
       return;
     }
     var q = e.target.closest('[data-quality]');
@@ -2073,10 +2189,14 @@
       // 被控端发来的剪贴板图片 / 文件（带 clip 字段的 file-start / file-end）
       if (msg.t === 'file-start' && msg.clip) { clipRecvStart(msg); return; }
       if (msg.t === 'file-end' && clipIn && msg.id === clipIn.id) { clipRecvEnd(); return; }
-      if (msg.t === 'file-pause' || msg.t === 'file-resume') { R.setFilePaused(ch, msg.t === 'file-pause'); return; }
+      if (msg.t === 'file-pause' || msg.t === 'file-resume') {
+        R.setFilePaused(ch, msg.t === 'file-pause');
+        vlog(msg.t, 'buffered=' + ch.bufferedAmount); // i18n-ignore
+        return;
+      }
       if (msg.t !== 'file-done') return;
       var tf = transfers.find(function (x) { return x.id === msg.id; });
-      if (!tf) return;
+      if (!tf || tf.cancelled) return;
       vlog('file-done', tf.name, msg.path ? 'ok' : 'fail ' + (msg.code || msg.error || '')); // i18n-ignore
       if (msg.path) {
         tf.status = 'done';
@@ -2109,7 +2229,7 @@
     if (st.phase !== 'streaming') return;
     if (!files.length) return;
     files.forEach(function (f) {
-      var tf = { id: R.uuid(), file: f, name: f.name, size: f.size, sent: 0, status: 'queued', path: '', error: '', el: null, drop: drop || null };
+      var tf = { id: R.uuid(), file: f, name: f.name, size: f.size, sent: 0, status: 'queued', path: '', error: '', el: null, drop: drop || null, cancelled: false };
       transfers.push(tf);
       renderTransfer(tf);
     });
@@ -2298,23 +2418,38 @@
         tf.status = 'sending';
         renderTransfer(tf);
         vlog('file-send', tf.name, tf.size); // i18n-ignore
+        // 卡住时每 5 秒记一行：能区分「等读文件」「等 file-resume」和「等通道缓冲降下来」
+        var progressTimer = setInterval(function () {
+          if (tf.status !== 'sending') return;
+          vlog('file-progress', tf.name, tf.sent + '/' + tf.size, // i18n-ignore
+            'buffered=' + Math.round(ch.bufferedAmount), 'state=' + ch.readyState, 'paused=' + !!ch.__edFilePaused); // i18n-ignore
+        }, 5000);
         try {
           await R.sendFile(ch, tf.file, {
             id: tf.id,
             // 老版被控端不认 drop，照旧存「下载」
             extra: tf.drop ? { drop: tf.drop } : null,
-            onProgress: function (sent) { tf.sent = sent; renderTransfer(tf); }
+            onProgress: function (sent) { tf.sent = sent; renderTransfer(tf); },
+            isCancelled: function () { return tf.cancelled; }
           });
-          if (tf.status === 'sending') {
+          if (tf.cancelled) {
+            renderTransfer(tf);
+          } else if (tf.status === 'sending') {
             tf.status = 'waiting';
             renderTransfer(tf);
           }
           vlog('file-sent', tf.name); // i18n-ignore
         } catch (e) {
-          tf.status = 'failed';
-          tf.error = (e && e.message) || t('发送失败');
-          renderTransfer(tf);
-          vlog('file-send-failed', tf.name, (e && e.message) || e); // i18n-ignore
+          if (tf.cancelled) {
+            vlog('file-cancelled', tf.name); // i18n-ignore
+          } else {
+            tf.status = 'failed';
+            tf.error = (e && e.message) || t('发送失败');
+            renderTransfer(tf);
+            vlog('file-send-failed', tf.name, (e && e.message) || e); // i18n-ignore
+          }
+        } finally {
+          clearInterval(progressTimer);
         }
         tf.file = null;
       }
@@ -2335,25 +2470,59 @@
     });
   }
 
+  /** 从列表和面板移除一条记录；全空时收起面板 */
+  function removeTransfer(tf) {
+    tf.removed = true;
+    if (tf.el && tf.el.parentNode) tf.el.parentNode.removeChild(tf.el);
+    transfers = transfers.filter(function (x) { return x !== tf; });
+    if (!transfers.length) {
+      var panel = $('transfers');
+      panel.classList.remove('show');
+      panel.classList.remove('collapsed');
+      updateTransfersTab();
+    }
+  }
+
+  /** 取消排队中 / 发送中的文件：记录直接从列表移除；发送中的由 sendFile 检测 tf.cancelled 退出并通知被控端删掉半截文件 */
+  function cancelTransfer(tf) {
+    if (!tf || (tf.status !== 'queued' && tf.status !== 'sending')) return;
+    tf.cancelled = true;
+    // 被控端正在 file-pause 等写盘时先解除暂停，sendFile 才能尽快醒来看到取消
+    if (tf.status === 'sending' && st.file) R.setFilePaused(st.file, false);
+    tf.status = 'cancelled';
+    tf.file = null;
+    vlog('file-cancel', tf.name); // i18n-ignore
+    removeTransfer(tf);
+  }
+
   function renderTransfer(tf) {
+    if (tf.removed) return;
     if (!tf.el) {
       tf.el = document.createElement('div');
       tf.el.className = 'tf';
       tf.el.innerHTML = '<div class="tf-row"><span class="tf-name"></span><span class="tf-size"></span>' +
+        '<button class="tf-cancel" type="button" title="取消传输" aria-label="取消传输" hidden>' +
+        '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>' +
         '<button class="tf-open" type="button" title="打开文件所在目录" aria-label="打开文件所在目录" hidden>' +
-        '<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg></button></div>' +
+        '<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg></button>' +
+        '<button class="tf-remove" type="button" title="移除记录" aria-label="移除记录" hidden>' +
+        '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>' +
         '<div class="tf-bar"><span></span></div><div class="tf-status"></div>';
       tf.el.querySelector('.tf-name').textContent = tf.name;
       tf.el.querySelector('.tf-name').title = tf.name;
       tf.el.querySelector('.tf-size').textContent = R.formatBytes(tf.size);
+      tf.el.querySelector('.tf-cancel').addEventListener('click', function () { cancelTransfer(tf); });
       tf.el.querySelector('.tf-open').addEventListener('click', function () { openSavedFolder(tf); });
+      tf.el.querySelector('.tf-remove').addEventListener('click', function () { removeTransfer(tf); });
       $('transfers-list').appendChild(tf.el);
     }
     var pct = tf.size ? Math.floor((tf.sent / tf.size) * 100) : (tf.status === 'queued' ? 0 : 100);
     if (tf.status === 'done') pct = 100;
     tf.el.className = 'tf ' + tf.status;
     tf.el.querySelector('.tf-bar span').style.width = pct + '%';
+    tf.el.querySelector('.tf-cancel').hidden = !(tf.status === 'queued' || tf.status === 'sending');
     tf.el.querySelector('.tf-open').hidden = !(tf.status === 'done' && tf.path);
+    tf.el.querySelector('.tf-remove').hidden = !(tf.status === 'done' || tf.status === 'failed');
     var text;
     switch (tf.status) {
       case 'queued': text = t('等待发送…'); break;
@@ -2361,6 +2530,7 @@
       case 'waiting': text = t('等待对方保存…'); break;
       case 'done': text = t('已保存到对方：{path}', { path: tf.path }); break;
       case 'failed': text = t('失败：{error}', { error: tf.error }); break;
+      case 'cancelled': text = t('已取消'); break;
       default: text = '';
     }
     var s = tf.el.querySelector('.tf-status');
@@ -2376,13 +2546,84 @@
 
   $('transfers-clear').addEventListener('click', function () {
     transfers = transfers.filter(function (tf) {
-      if (tf.status === 'done' || tf.status === 'failed') {
+      if (tf.status === 'done' || tf.status === 'failed' || tf.status === 'cancelled') {
         if (tf.el && tf.el.parentNode) tf.el.parentNode.removeChild(tf.el);
         return false;
       }
       return true;
     });
-    if (!transfers.length) $('transfers').classList.remove('show');
+    if (!transfers.length) {
+      $('transfers').classList.remove('show');
+      $('transfers').classList.remove('collapsed');
+      updateTransfersTab();
+    }
+  });
+
+  /** 面板收起时在右边缘露出展开标签，展开后隐藏 */
+  function updateTransfersTab() {
+    var panel = $('transfers');
+    $('transfers-tab').hidden = !(panel.classList.contains('show') && panel.classList.contains('collapsed'));
+  }
+
+  /** 拖动后 / 收起后 / 窗口变小时把传输面板限制在视口内（默认未拖动时不写 left/top） */
+  function clampTransfersPanel() {
+    var panel = $('transfers');
+    if (!panel.style.left) return;
+    var maxX = Math.max(0, window.innerWidth - panel.offsetWidth);
+    var maxY = Math.max(0, window.innerHeight - panel.offsetHeight);
+    panel.style.left = Math.min(Math.max(0, parseFloat(panel.style.left) || 0), maxX) + 'px';
+    panel.style.top = Math.min(Math.max(0, parseFloat(panel.style.top) || 0), maxY) + 'px';
+  }
+
+  /** 传输面板标题栏拖动：自由摆放，松手留在当前位置 */
+  (function bindTransfersDrag() {
+    var panel = $('transfers');
+    var head = panel.querySelector('.transfers-head');
+    var drag = null;
+    head.addEventListener('pointerdown', function (e) {
+      if (e.button !== 0 || (e.target.closest && e.target.closest('button'))) return;
+      var rect = panel.getBoundingClientRect();
+      drag = { dx: e.clientX - rect.left, dy: e.clientY - rect.top, pointerId: e.pointerId };
+      panel.classList.add('dragging');
+      e.preventDefault();
+      if (head.setPointerCapture) head.setPointerCapture(e.pointerId);
+    });
+    head.addEventListener('pointermove', function (e) {
+      if (!drag) return;
+      var maxX = Math.max(0, window.innerWidth - panel.offsetWidth);
+      var maxY = Math.max(0, window.innerHeight - panel.offsetHeight);
+      var x = Math.min(Math.max(0, e.clientX - drag.dx), maxX);
+      var y = Math.min(Math.max(0, e.clientY - drag.dy), maxY);
+      panel.style.left = x + 'px';
+      panel.style.top = y + 'px';
+      panel.style.right = 'auto';
+      panel.style.bottom = 'auto';
+    });
+    function end() {
+      if (!drag) return;
+      var id = drag.pointerId;
+      drag = null;
+      panel.classList.remove('dragging');
+      if (head.releasePointerCapture) { try { head.releasePointerCapture(id); } catch (err) { /* ignore */ } }
+    }
+    head.addEventListener('pointerup', end);
+    head.addEventListener('pointercancel', end);
+    window.addEventListener('resize', clampTransfersPanel);
+  })();
+
+  $('transfers-toggle').addEventListener('click', function () {
+    $('transfers').classList.add('collapsed');
+    this.setAttribute('aria-expanded', 'false');
+    updateTransfersTab();
+  });
+
+  $('transfers-tab').addEventListener('click', function () {
+    var panel = $('transfers');
+    panel.classList.remove('collapsed');
+    var toggle = $('transfers-toggle');
+    toggle.setAttribute('aria-expanded', 'true');
+    updateTransfersTab();
+    clampTransfersPanel();
   });
 
   // 拖拽发送

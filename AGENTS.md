@@ -139,6 +139,7 @@ Element Plus **按需引入**：不写回 `app.use(ElementPlus)` / 引整包 css
 | 环境配置（运行时只读 / MySQL、Redis 启停 / 端口与进程判定） | [environment](docs/modules/environment.md) |
 | 语音识别（全局热键 / waveIn 采集 / 腾讯云 ASR WebSocket / 写剪贴板） | [asr](docs/modules/asr.md) |
 | 应用内更新（GitHub Release / tauri-plugin-updater / minisign / latest.json） | [update](docs/modules/update.md) |
+| 远程协助（控制端 / 被控端数据通道、光标同步与延迟诊断） | [remote-desk](docs/modules/remote-desk.md) |
 
 没有列入表的模块（首页、项目、技能、样式、视频、快捷启动）也在 [docs/modules/](docs/modules/) 下各有一份文档，动手前先读「约束」一节。
 

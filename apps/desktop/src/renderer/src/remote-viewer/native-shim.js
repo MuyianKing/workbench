@@ -95,6 +95,7 @@ export function createNativeShim(deps) {
       _queue(bytes, fn) {
         var ch = this;
         ch._inflight += bytes;
+        ch._noteHigh();
         // ctrl / file 有序可靠：一个接一个交给 Rust，保证顺序；input 无序不可靠，直接发
         var run = function () {
           return fn().then(function (n) {
@@ -104,6 +105,7 @@ export function createNativeShim(deps) {
           }, function (e) {
             ch._inflight -= bytes;
             if (ch.readyState === 'open') console.warn('[native] 通道 ' + ch.label + ' 发送失败', e && e.message ? e.message : e);
+            ch._checkLow();
           });
         };
         if (!this.ordered) { run(); return; }
@@ -138,6 +140,7 @@ export function createNativeShim(deps) {
         if (!buf) throw new TypeError('NativeDataChannel 只支持字符串和 ArrayBuffer');
         this._bin.push(buf);
         this._binBytes += buf.byteLength;
+        this._noteHigh();
         if (this._binBytes >= CHUNK_FLUSH) this._flushBin();
         else if (!this._binTimer) {
           var ch = this;
@@ -145,19 +148,18 @@ export function createNativeShim(deps) {
         }
       }
       close() { this._closed(); }
-      /** 缓冲降到阈值以下时发 bufferedamountlow（Rust 侧的缓冲靠轮询更新） */
-      _checkLow() {
-        var ch = this;
-        if (ch.bufferedAmount <= ch.bufferedAmountLowThreshold) {
-          if (ch._wasHigh) {
-            ch._wasHigh = false;
-            clearInterval(ch._lowTimer);
-            ch._lowTimer = 0;
-            fireHandler(ch, 'bufferedamountlow', new Event('bufferedamountlow'));
-          }
-          return;
+      /**
+       * 缓冲超过阈值后记下高水位并开轮询，保证之后即使没有新的发送完成回调，
+       * 也能发现缓冲降下来并发 bufferedamountlow（否则 waitBufferedLow 会一直等不到）
+       */
+      _noteHigh() {
+        if (this.bufferedAmount > this.bufferedAmountLowThreshold) {
+          this._wasHigh = true;
+          this._startLowPoll();
         }
-        ch._wasHigh = true;
+      }
+      _startLowPoll() {
+        var ch = this;
         if (ch._lowTimer || ch.readyState !== 'open') return;
         ch._lowTimer = setInterval(function () {
           if (ch.readyState !== 'open') { clearInterval(ch._lowTimer); ch._lowTimer = 0; return; }
@@ -166,6 +168,21 @@ export function createNativeShim(deps) {
             ch._checkLow();
           }).catch(function () { /* ignore */ });
         }, 30);
+      }
+      /** 缓冲降到阈值以下时发 bufferedamountlow（Rust 侧的缓冲靠轮询更新） */
+      _checkLow() {
+        var ch = this;
+        if (ch.bufferedAmount <= ch.bufferedAmountLowThreshold) {
+          clearInterval(ch._lowTimer);
+          ch._lowTimer = 0;
+          if (ch._wasHigh) {
+            ch._wasHigh = false;
+            fireHandler(ch, 'bufferedamountlow', new Event('bufferedamountlow'));
+          }
+          return;
+        }
+        ch._wasHigh = true;
+        ch._startLowPoll();
       }
     }
 

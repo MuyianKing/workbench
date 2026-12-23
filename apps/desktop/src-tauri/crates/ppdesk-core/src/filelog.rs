@@ -107,10 +107,24 @@ impl FileLogger {
             Err(p) => p.into_inner(),
         };
         let Some(path) = g.path.clone() else { return };
+        // 日志文件被手工删掉 / 被别的进程轮转后，旧句柄在 Windows 上仍能写入但路径已不可见：
+        // 检测到路径不存在或被截断就丢掉旧句柄重新创建，避免之后整段日志“消失”。
+        if g.file.is_some() {
+            match std::fs::metadata(&path) {
+                Ok(m) if m.len() >= g.size => {}
+                _ => {
+                    g.file = None;
+                    g.size = 0;
+                }
+            }
+        }
         if g.file.is_none() || g.size > MAX_LOG {
             if g.size > MAX_LOG {
                 g.file = None;
                 let _ = std::fs::rename(&path, path.with_file_name("ppdesk.old.log"));
+            }
+            if let Some(parent) = path.parent() {
+                let _ = std::fs::create_dir_all(parent);
             }
             let mut opts = OpenOptions::new();
             opts.create(true).append(true);
@@ -207,6 +221,27 @@ mod tests {
         assert_eq!(iso_from_ms(0), "1970-01-01T00:00:00.000Z");
         assert_eq!(iso_from_ms(1733123456789), "2024-12-02T07:10:56.789Z");
         assert_eq!(iso_from_ms(951782400000), "2000-02-29T00:00:00.000Z");
+    }
+
+    #[test]
+    fn recreates_log_after_file_deleted() {
+        let dir = std::env::temp_dir().join(format!("ppdesk-filelog-{}", std::process::id()));
+        let path = dir.join("logs").join("ppdesk.log");
+        let _ = std::fs::remove_dir_all(&dir);
+        let l = FileLogger {
+            inner: Mutex::new(Inner { path: Some(path.clone()), file: None, size: 0 }),
+            default_level: log::LevelFilter::Info,
+            directives: vec![],
+            echo: false,
+        };
+        l.write_line("INFO", "first");
+        assert!(path.exists());
+        std::fs::remove_file(&path).unwrap();
+        assert!(!path.exists(), "删除后旧句柄不能继续占着名字");
+        l.write_line("INFO", "second");
+        assert!(path.exists(), "路径被删后下一次写日志应重新创建文件");
+        assert!(std::fs::read_to_string(&path).unwrap().contains("second"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

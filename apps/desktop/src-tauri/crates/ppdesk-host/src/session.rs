@@ -61,6 +61,8 @@ pub(crate) enum DcEvent {
     File(DataChannelEvent),
     /// input 通道（不排序、不重传，只传鼠标移动）
     Input(DataChannelEvent),
+    /// cursor 通道（不排序、不重传，只传被控端光标更新；新版控制端才开）
+    CursorChan(DataChannelEvent),
     /// 光标线程：位置或形状变了
     Cursor(CursorSample),
     KeyframeRequest,
@@ -201,6 +203,12 @@ struct Session {
     pc: Arc<dyn PeerConnection>,
     track: Arc<TrackLocalStaticRTP>,
     ctrl: Arc<dyn DataChannel>,
+    /// cursor 通道（不排序、不重传）：光标更新高频、丢了下一帧补上，不能堵 ctrl 的 pong / 输入
+    cursor_dc: Arc<dyn DataChannel>,
+    /// cursor 通道已打开
+    cursor_dc_open: bool,
+    /// 控制端报过 net-caps.cursorDc：能收 cursor 通道上的光标更新（旧版继续走 ctrl）
+    cursor_dc_ok: bool,
     input: InputSession,
     /// 已处理的最大鼠标移动序号（控制端发的 q）：移动经 input / ctrl 两条通道到达，更早的迟到了就丢掉
     mm_seq: f64,
@@ -240,6 +248,10 @@ struct Session {
     vstat_prev: Option<(Instant, u64, u64, u64)>,
     pli_task: bool,
     got_pong: bool,
+    /// 控制端对我们 ping 的回包往返（ms）：用来区分控制通道排队 / 重传和页面延迟
+    peer_rtt_ms: Option<u64>,
+    /// 上次记控制通道高延迟告警的时间（节流）
+    rtt_warn_at: u64,
     started: Instant,
     /// 本次会话新追加的日志行经 ctrl `host-log` 实时同步到控制端（写进控制端本机 ppdesk.log）
     log_tail: LogTail,
@@ -389,6 +401,11 @@ impl Session {
             .create_data_channel("input", Some(RTCDataChannelInit { ordered: false, max_retransmits: Some(0), ..Default::default() }))
             .await
             .map_err(|e| ("host-error", format!("创建 input 通道失败：{e}")))?;
+        // 光标更新专用：不排序、不重传（与 input 同型）；放到 ctrl 上会因可靠有序队头阻塞把 pong / 点击拖到秒级
+        let cursor_dc = pc
+            .create_data_channel("cursor", Some(RTCDataChannelInit { ordered: false, max_retransmits: Some(0), ..Default::default() }))
+            .await
+            .map_err(|e| ("host-error", format!("创建 cursor 通道失败：{e}")))?;
         let files = {
             let tx = dc_tx.clone();
             let writer = crate::files::spawn_writer(cfg.conn_id.clone(), cfg.fake_panic == FakePanic::File, move |r| {
@@ -413,7 +430,7 @@ impl Session {
                 }),
             )
         };
-        for (dc, kind) in [(ctrl.clone(), 0u8), (file.clone(), 1), (input_dc.clone(), 2)] {
+        for (dc, kind) in [(ctrl.clone(), 0u8), (file.clone(), 1), (input_dc.clone(), 2), (cursor_dc.clone(), 3)] {
             let tx = dc_tx.clone();
             let queued = file_queued.clone();
             teardown.tasks.push(tokio::spawn(async move {
@@ -430,7 +447,8 @@ impl Session {
                             }
                             DcEvent::File(ev)
                         }
-                        _ => DcEvent::Input(ev),
+                        2 => DcEvent::Input(ev),
+                        _ => DcEvent::CursorChan(ev),
                     };
                     if tx.send(ev).is_err() || closed {
                         break;
@@ -473,6 +491,9 @@ impl Session {
             pc,
             track,
             ctrl,
+            cursor_dc,
+            cursor_dc_open: false,
+            cursor_dc_ok: false,
             input,
             mm_seq: 0.0,
             mm_count: [0; 3],
@@ -503,6 +524,8 @@ impl Session {
             vstat_prev: None,
             pli_task: false,
             got_pong: false,
+            peer_rtt_ms: None,
+            rtt_warn_at: 0,
             started: Instant::now(),
             log_tail,
             log_peer: false,
@@ -759,6 +782,7 @@ impl Session {
             return;
         }
         if net.lost_since.is_none() {
+            self.send.connected.store(false, Ordering::SeqCst);
             net.lost_since = Some(now);
             log::info!(
                 "[host] 网络中断（{}），{}s 内尝试重连 {}",
@@ -1074,8 +1098,9 @@ impl Session {
         let r = vstat_rates(prev, cur);
         // 发送延迟 = 抓屏 → 最后一个包写进轨道（编码 + 排队 + 限速），不含网络
         let lat = self.send.take_latency();
+        let cursor_dc = self.cursor_dc_ok && self.cursor_dc_open;
         log::info!(
-            "[host] 视频 抓屏 {} {:.1}fps 编码 {:.1}fps（含静止补帧）发送 {:.1}fps 目标码率 {} 限速 {} 发送延迟 {} 编码器 {} {}",
+            "[host] 视频 抓屏 {} {:.1}fps 编码 {:.1}fps（含静止补帧）发送 {:.1}fps 目标码率 {} 限速 {} 发送延迟 {} 编码器 {} 控制往返 {} 光标通道 {} {}",
             st.capture_path,
             r.0,
             r.1,
@@ -1084,6 +1109,8 @@ impl Session {
             abr::format_bitrate(self.send.pace_bps.load(Ordering::Relaxed)),
             lat.map(|(a, m)| format!("平均 {a}ms 最大 {m}ms")).unwrap_or("-".into()),
             st.encoder,
+            self.peer_rtt_ms.map(|ms| format!("{ms}ms")).unwrap_or("-".into()),
+            if cursor_dc { "cursor" } else { "ctrl" },
             self.cfg.conn_id
         );
         self.send_ctrl(&json!({
@@ -1094,6 +1121,8 @@ impl Session {
             "encoder": st.encoder,
             "latAvg": lat.map(|l| l.0),
             "latMax": lat.map(|l| l.1),
+            "ctrlRtt": self.peer_rtt_ms,
+            "cursorDc": cursor_dc,
         }))
         .await;
     }
@@ -1302,6 +1331,17 @@ impl Session {
                     }
                 }
             }
+            DcEvent::CursorChan(e) => match e {
+                DataChannelEvent::OnOpen => {
+                    self.cursor_dc_open = true;
+                    log::info!("[host] cursor 通道已打开 {}", self.cfg.conn_id);
+                }
+                DataChannelEvent::OnClose => {
+                    self.cursor_dc_open = false;
+                    log::info!("[host] cursor 通道已关闭 {}", self.cfg.conn_id);
+                }
+                _ => {}
+            },
             DcEvent::Ctrl(e) => match e {
                 DataChannelEvent::OnOpen => self.on_ctrl_open().await,
                 DataChannelEvent::OnMessage(m) => {
@@ -1725,10 +1765,24 @@ impl Session {
         }
     }
 
-    /// host.js sendCursor：位置或形状变了才发，发送成功才记为已发
+    /// host.js sendCursor：位置或形状变了才发，发送成功才记为已发。
+    /// 新控制端走无序不可靠的 cursor 通道；没报能力 / 通道未打开 / 发送失败时退回 ctrl（兼容旧版）
     async fn send_cursor(&mut self, c: &CursorSample) {
         let Some(msg) = self.cursor_tx.next(c) else { return };
-        if self.send_ctrl(&msg).await {
+        let text = msg.to_string();
+        let sent = if self.cursor_dc_ok && self.cursor_dc_open {
+            match self.cursor_dc.send_text(&text).await {
+                Ok(()) => true,
+                Err(e) => {
+                    log::warn!("[host] cursor 通道发送失败，退回 ctrl：{e} {}", self.cfg.conn_id);
+                    self.cursor_dc_open = false;
+                    self.send_ctrl(&msg).await
+                }
+            }
+        } else {
+            self.send_ctrl(&msg).await
+        };
+        if sent {
             self.cursor_tx.commit(&msg);
         }
     }
@@ -1763,6 +1817,15 @@ impl Session {
                 self.net.peer_relay_only = msg.get("relayOnly").and_then(|v| v.as_bool()).unwrap_or(false);
                 // 控制端能把被控端日志写进它本机 ppdesk.log（见 log_tail）
                 self.log_peer = msg.get("hostLog").and_then(|v| v.as_bool()).unwrap_or(false);
+                let cursor_dc = msg.get("cursorDc").and_then(|v| v.as_bool()).unwrap_or(false);
+                if cursor_dc != self.cursor_dc_ok {
+                    log::info!(
+                        "[host] 控制端{} cursor 通道（{}）",
+                        if cursor_dc { "支持" } else { "不支持" },
+                        self.cfg.conn_id
+                    );
+                }
+                self.cursor_dc_ok = cursor_dc;
             }
             "clip-caps" => {
                 if !self.clip.peer_caps {
@@ -1772,10 +1835,18 @@ impl Session {
             }
             "clip-sync" => self.clip.peer_off = msg.get("on").and_then(|v| v.as_bool()) == Some(false),
             "pong" => {
-                if !self.got_pong {
-                    self.got_pong = true;
-                    let rtt = msg.get("ts").and_then(|t| t.as_u64()).map(|t| now_ms().saturating_sub(t));
-                    log::info!("[host] 收到 pong rtt={rtt:?}ms {}", self.cfg.conn_id);
+                if let Some(rtt) = msg.get("ts").and_then(|t| t.as_u64()).map(|t| now_ms().saturating_sub(t)) {
+                    self.peer_rtt_ms = Some(rtt);
+                    if !self.got_pong {
+                        self.got_pong = true;
+                        log::info!("[host] 收到 pong rtt={rtt}ms {}", self.cfg.conn_id);
+                    }
+                    // 控制通道明显变慢时单独记一条（节流 5s）：方便和发送延迟对照，区分是 ctrl 排队/重传还是页面延迟
+                    let now = now_ms();
+                    if rtt >= 300 && now.saturating_sub(self.rtt_warn_at) >= 5_000 {
+                        self.rtt_warn_at = now;
+                        log::warn!("[host] 控制通道往返 {rtt}ms（被控端 ping / 控制端 Rust 回 pong）{}", self.cfg.conn_id);
+                    }
                 }
             }
             "switch-display" => {

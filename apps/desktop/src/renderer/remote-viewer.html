@@ -14,12 +14,37 @@
   <!-- 对方的光标：被控端单独发来的位置（不依赖视频帧），对方自己移动鼠标时显示 -->
   <div id="remote-cursor" aria-hidden="true"><svg viewBox="0 0 16 22"><path d="M1 1v17l4.2-4.1 2.9 6.6 2.6-1.1-2.9-6.5H14z"/></svg></div>
 
+  <!-- 连接等待界面吉祥物（外壳 / 屏幕渐变只定义一次） -->
+  <svg class="mascot-defs" aria-hidden="true">
+    <defs>
+      <linearGradient id="mascot-shell" x1="0" y1="0" x2="0.4" y2="1"><stop offset="0" stop-color="#2a3d58"/><stop offset="1" stop-color="#101a29"/></linearGradient>
+      <linearGradient id="mascot-screen" x1="0" y1="0" x2="0.6" y2="1"><stop offset="0" stop-color="#0c1726"/><stop offset="1" stop-color="#04080e"/></linearGradient>
+    </defs>
+  </svg>
+
   <!-- 连接流程面板 -->
   <div id="panel" class="panel-layer">
+    <!-- 连接请求已发出，等待对方响应 -->
     <div class="card" id="card-connecting">
-      <div class="spinner"></div>
-      <div class="card-title">正在连接 <span class="peer-id-text"></span>…</div>
-      <div class="card-sub">正在通过服务器联系对方设备</div>
+      <div class="mascot-wrap" aria-hidden="true">
+        <svg class="mascot" viewBox="0 0 200 200">
+          <g class="shadow">
+            <ellipse cx="100" cy="176" rx="42" ry="8" fill="#3b82ff" opacity=".18"/>
+            <ellipse cx="100" cy="176" rx="42" ry="8" fill="#000" opacity=".45"/>
+          </g>
+          <g class="char">
+            <rect x="28" y="38" width="144" height="112" rx="32" fill="url(#mascot-shell)" stroke="#3f5778" stroke-width="2.5"/>
+            <path d="M44 68 C44 52 58 42 74 42" fill="none" stroke="rgba(170,200,255,.35)" stroke-width="2.5" stroke-linecap="round"/>
+            <rect x="38" y="48" width="124" height="92" rx="24" fill="url(#mascot-screen)" stroke="#16243a" stroke-width="1.5"/>
+            <path d="M48 60 L80 53 L62 136 L48 136 Z" fill="rgba(255,255,255,.035)"/>
+            <path d="M48 58 Q100 49 152 58" stroke="rgba(255,255,255,.10)" stroke-width="4" fill="none" stroke-linecap="round"/>
+            <path class="prompt" d="M70 74 L94 94 L70 114" fill="none" stroke="#f5f8ff" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+            <path class="cursor" d="M102 114 H130" stroke="#5b9bff" stroke-width="11" stroke-linecap="round"/>
+          </g>
+        </svg>
+      </div>
+      <div class="card-title">正在等待对方响应…</div>
+      <div class="card-sub">连接请求已发送至 <span class="peer-id-text"></span></div>
       <div class="card-actions"><button class="btn ghost" data-action="close">取消</button></div>
     </div>
 
@@ -46,7 +71,23 @@
     </form>
 
     <div class="card" id="card-waiting">
-      <div class="spinner"></div>
+      <div class="mascot-wrap" aria-hidden="true">
+        <svg class="mascot" viewBox="0 0 200 200">
+          <g class="shadow">
+            <ellipse cx="100" cy="176" rx="42" ry="8" fill="#3b82ff" opacity=".18"/>
+            <ellipse cx="100" cy="176" rx="42" ry="8" fill="#000" opacity=".45"/>
+          </g>
+          <g class="char">
+            <rect x="28" y="38" width="144" height="112" rx="32" fill="url(#mascot-shell)" stroke="#3f5778" stroke-width="2.5"/>
+            <path d="M44 68 C44 52 58 42 74 42" fill="none" stroke="rgba(170,200,255,.35)" stroke-width="2.5" stroke-linecap="round"/>
+            <rect x="38" y="48" width="124" height="92" rx="24" fill="url(#mascot-screen)" stroke="#16243a" stroke-width="1.5"/>
+            <path d="M48 60 L80 53 L62 136 L48 136 Z" fill="rgba(255,255,255,.035)"/>
+            <path d="M48 58 Q100 49 152 58" stroke="rgba(255,255,255,.10)" stroke-width="4" fill="none" stroke-linecap="round"/>
+            <path class="prompt" d="M70 74 L94 94 L70 114" fill="none" stroke="#f5f8ff" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+            <path class="cursor" d="M102 114 H130" stroke="#5b9bff" stroke-width="11" stroke-linecap="round"/>
+          </g>
+        </svg>
+      </div>
       <div class="card-title" id="waiting-title">验证通过，正在等待对方画面…</div>
       <div class="card-sub" id="waiting-sub">正在建立点对点连接</div>
       <div class="card-actions"><button class="btn ghost" data-action="close">取消</button></div>
@@ -190,14 +231,23 @@
     </div>
   </div>
 
-  <!-- 文件传输列表 -->
+  <!-- 文件传输列表（标题栏可拖动，右侧按钮往右收起） -->
   <div id="transfers" class="transfers">
-    <div class="transfers-head">
+    <div class="transfers-head" title="按住拖动">
       <span>文件传输</span>
-      <button class="link-btn" id="transfers-clear">清除已完成</button>
+      <div class="transfers-actions">
+        <button class="link-btn" id="transfers-clear">清除已完成</button>
+        <button class="transfers-toggle" id="transfers-toggle" type="button" title="收起" aria-label="收起" aria-expanded="true">
+          <svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
+        </button>
+      </div>
     </div>
     <div id="transfers-list"></div>
   </div>
+  <button class="transfers-tab" id="transfers-tab" type="button" title="展开文件传输" aria-label="展开文件传输" hidden>
+    <svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg>
+    <span>文件传输</span>
+  </button>
 
   <!-- 拖拽提示 -->
   <div id="drop-hint"><div>松开鼠标，把文件发送到对方电脑松开处的文件夹（不在文件夹上时存到「下载」）</div></div>

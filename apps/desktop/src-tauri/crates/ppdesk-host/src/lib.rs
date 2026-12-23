@@ -1,5 +1,5 @@
 //! PP远程被控端会话（SPEC-RS §4、§7–§9、§18.9）：认证通过后由应用壳启动，原生实现 Electron 版 `src/renderer/host/host.js` 的全部职责：
-//! 抓屏 → H.264 → webrtc-rs（被控端发 offer，ctrl / file / input 三个 DataChannel）、画质档位与弱网自适应码率、
+//! 抓屏 → H.264 → webrtc-rs（被控端发 offer，ctrl / file / input / cursor 四个 DataChannel）、画质档位与弱网自适应码率、
 //! 显示器列表与切换、心跳、键鼠注入、光标位置与形状同步、剪贴板双向同步、文件接收。协议字段与 host.js 完全一致。
 //!
 //! 线程：会话 actor、视频发送在 tokio；抓屏、编码、注入（ppdesk-input）、光标轮询（ppdesk-cursor）、文件写盘各自独立线程，

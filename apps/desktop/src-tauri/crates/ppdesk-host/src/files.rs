@@ -471,6 +471,14 @@ impl FileRx {
                 }
                 self.cur = Some(cur);
             }
+            Some("file-cancel") => {
+                let Some(id) = msg.get("id").and_then(|v| v.as_str()) else { return };
+                if self.cur.as_ref().is_none_or(|c| c.id != id) {
+                    return;
+                }
+                log::info!("[host] 控制端取消传输 {id}");
+                self.abort();
+            }
             Some("file-end") => {
                 let Some(id) = msg.get("id").and_then(|v| v.as_str()) else { return };
                 if self.cur.as_ref().is_none_or(|c| c.id != id) {
@@ -789,6 +797,25 @@ mod tests {
             std::fs::read_dir(&d).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
         names.sort();
         assert_eq!(names, ["测试 文件 (1).bin", "测试 文件.bin"], "失败 / 中断的文件不留在下载目录");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn cancel_removes_partial_file() {
+        let d = tmpdir("cancel");
+        let results: Arc<Mutex<Vec<WriteResult>>> = Arc::default();
+        let r2 = results.clone();
+        let w = spawn_writer("c".into(), false, move |r| r2.lock().unwrap().push(r));
+        let mut rx = FileRx::new(w, d.clone());
+
+        rx.on_text(&json!({"t":"file-start","id":"c1","name":"partial.bin","size": 100}));
+        rx.on_binary(&[1u8; 10]);
+        rx.on_text(&json!({"t":"file-cancel","id":"c1"}));
+        drop(rx);
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        let names: Vec<String> =
+            std::fs::read_dir(&d).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        assert!(names.is_empty(), "取消传输后应删掉没写完的文件：{names:?}");
         let _ = std::fs::remove_dir_all(&d);
     }
 

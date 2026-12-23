@@ -372,6 +372,9 @@ impl ViewerSession {
                 local_ips: ppdesk_rtc::ifbind::local_ips(),
                 connected_at: None,
                 stall: VideoStall::default(),
+                last_ctrl_rtt: None,
+                ctrl_warn_at: 0,
+                next_diag: None,
             };
             let mut tick = tokio::time::interval(Duration::from_secs(1));
             tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -499,6 +502,12 @@ struct Actor {
     /// 连接进入 connected 的时间（now_ms）；不是 connected 时为 None
     connected_at: Option<u64>,
     stall: VideoStall,
+    /// 最近一次 ctrl ping/pong 往返（ms，未包含页面延迟之外的部分）
+    last_ctrl_rtt: Option<u32>,
+    /// 上次记 ctrl 高延迟告警的时间（now_ms，节流）
+    ctrl_warn_at: u64,
+    /// 下一次记「通道诊断」日志的时间
+    next_diag: Option<Instant>,
 }
 
 /// 视频看门狗状态：连接通着（数据通道、光标都正常）但视频 RTP 断了——
@@ -614,8 +623,31 @@ impl Actor {
                 DataChannelEvent::OnMessage(m) => {
                     if m.is_string {
                         let text = String::from_utf8_lossy(&m.data).into_owned();
-                        if label == "ctrl" && self.rtt.on_ctrl_text(&text, now_ms()).is_some() {
-                            self.apply_rtt();
+                        if label == "ctrl" {
+                            if let Ok(v) = serde_json::from_str::<Value>(&text) {
+                                match v.get("t").and_then(Value::as_str) {
+                                    Some("ping") => {
+                                        // 原生控制端直接在 Rust 回 pong：不让页面主线程 / Tauri IPC 拖慢被控端对控制通道的观测
+                                        let ts = v.get("ts").cloned().unwrap_or(Value::Null);
+                                        if !self.send_ctrl(&json!({"t": "pong", "ts": ts})).await {
+                                            log::debug!("[viewer] ctrl 通道不存在，无法回复 ping");
+                                        }
+                                        return;
+                                    }
+                                    Some("pong") => {
+                                        if let Some(rtt) = self.rtt.on_ctrl_text(&text, now_ms()) {
+                                            self.last_ctrl_rtt = Some(rtt);
+                                            let now = now_ms();
+                                            if rtt >= 300 && now.saturating_sub(self.ctrl_warn_at) >= 5_000 {
+                                                self.ctrl_warn_at = now;
+                                                log::warn!("[viewer] ctrl 通道往返 {rtt}ms（控制端 ping / 被控端回 pong）{}", self.sh.conn_id);
+                                            }
+                                            self.apply_rtt();
+                                        }
+                                    }
+                                    _ => {}
+                                }
+                            }
                         }
                         self.sh.page("native:dc-msg", json!({"label": label, "text": text}));
                     } else {
@@ -652,6 +684,19 @@ impl Actor {
                 }
             }
         }));
+    }
+
+    /// 原生控制端主动发一条 ctrl 消息（如回 pong）
+    async fn send_ctrl(&self, msg: &Value) -> bool {
+        let dc = self.sh.dcs.lock().await.get("ctrl").cloned();
+        let Some(dc) = dc else { return false };
+        match dc.send_text(&msg.to_string()).await {
+            Ok(()) => true,
+            Err(e) => {
+                log::debug!("[viewer] 发送 ctrl 消息失败 {e}");
+                false
+            }
+        }
     }
 
     fn on_track(&mut self, t: Arc<dyn TrackRemote>) {
@@ -720,7 +765,21 @@ impl Actor {
     async fn on_tick(&mut self) {
         self.check_local_net();
         self.check_video_stall(now_ms());
-        let report = self.sh.pc.get_stats(Instant::now(), StatsSelector::None).await;
+        let now = Instant::now();
+        if self.next_diag.is_none_or(|t| now >= t) {
+            self.next_diag = Some(now + Duration::from_secs(10));
+            let cursor = self.sh.dcs.lock().await.contains_key("cursor");
+            let ctrl_min = self.rtt.ctrl.iter().copied().min();
+            log::info!(
+                "[viewer] 通道诊断 ICE 往返 {} 控制往返 最近 {} 最小 {} 光标通道 {} {}",
+                self.rtt.ice_ms.map(|ms| format!("{ms}ms")).unwrap_or("-".into()),
+                self.last_ctrl_rtt.map(|ms| format!("{ms}ms")).unwrap_or("-".into()),
+                ctrl_min.map(|ms| format!("{ms}ms")).unwrap_or("-".into()),
+                if cursor { "cursor" } else { "ctrl 回退" },
+                self.sh.conn_id
+            );
+        }
+        let report = self.sh.pc.get_stats(now, StatsSelector::None).await;
         let Some(selected) = selected_pair_id(&self.sh).await else { return self.apply_rtt() };
         for e in report.iter() {
             if let RTCStatsReportEntry::IceCandidatePair(p) = e {
