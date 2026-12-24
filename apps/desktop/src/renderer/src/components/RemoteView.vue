@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { InputInstance } from 'element-plus'
-import type { RemoteDevice, RemoteState } from '@/types'
+import type { RemoteDevice, RemoteHostFileEvent, RemoteState } from '@/types'
 import { Connection, CopyDocument, Hide, Key, Monitor, Refresh, View } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { computed, onActivated, onMounted, onUnmounted, ref } from 'vue'
@@ -12,6 +12,18 @@ import AppDialog from '@/components/AppDialog.vue'
  * 会话与信令都在 Rust 侧（`remote.rs` + `crates/ppdesk-*`），这里只读写通道；
  * 控制端画面走独立的 viewer 窗口（`remote-viewer.html`），由后台打开。
  */
+
+interface HostTransfer {
+  connId: string
+  id: string
+  name: string
+  size: number
+  sent: number
+  direction: 'in' | 'out'
+  state: RemoteHostFileEvent['state']
+  path: string
+  error: string
+}
 
 const VERIFY_OPTIONS = [
   { label: '临时验证码', value: 'temp' },
@@ -27,6 +39,10 @@ const connectInput = ref('')
 const connectError = ref('')
 let unlistenState: (() => void) | null = null
 let unlistenToast: (() => void) | null = null
+let unlistenHostFiles: (() => void) | null = null
+const hostTransfers = ref<HostTransfer[]>([])
+const hostDialogOpen = ref(false)
+const hostPicking = ref('')
 
 const formattedId = computed(() => formatId(state.value?.deviceId ?? ''))
 const idParts = computed(() => (state.value?.deviceId
@@ -62,6 +78,9 @@ const pwHint = computed(() =>
 const connectDigits = computed(() => connectInput.value.replace(/\D/g, ''))
 const canConnect = computed(() => connectDigits.value.length === 9)
 const activeSessions = computed(() => state.value?.activeSessions ?? [])
+const hostSessions = computed(() => activeSessions.value.filter(s => s.role === 'host'))
+const hostActiveCount = computed(() =>
+  hostTransfers.value.filter(t => t.state === 'queued' || t.state === 'sending' || t.state === 'waiting').length)
 const locked = computed(() => (state.value?.hostLockedUntil ?? 0) > Date.now())
 
 const serverUrl = computed(() => state.value?.serverUrl || '—')
@@ -218,6 +237,112 @@ async function saveServer(): Promise<void> {
   }
 }
 
+function formatBytes(n: number): string {
+  if (!Number.isFinite(n) || n <= 0)
+    return '0 B'
+  if (n < 1024)
+    return `${n} B`
+  if (n < 1024 * 1024)
+    return `${(n / 1024).toFixed(1)} KB`
+  if (n < 1024 * 1024 * 1024)
+    return `${(n / 1024 / 1024).toFixed(1)} MB`
+  return `${(n / 1024 / 1024 / 1024).toFixed(2)} GB`
+}
+
+function hostPercent(tf: HostTransfer): number {
+  if (tf.state === 'done' || tf.state === 'waiting')
+    return 100
+  return tf.size > 0
+    ? Math.min(100, Math.floor((tf.sent / tf.size) * 100))
+    : 0
+}
+
+function hostStatus(tf: HostTransfer): string {
+  switch (tf.state) {
+    case 'queued':
+      return tf.direction === 'in'
+        ? '等待接收…'
+        : '等待发送…'
+    case 'sending':
+      return `${tf.direction === 'in'
+        ? '接收中'
+        : '发送中'} ${hostPercent(tf)}%（${formatBytes(tf.sent)} / ${formatBytes(tf.size)}）`
+    case 'waiting':
+      return '等待对方保存…'
+    case 'done':
+      return tf.direction === 'in'
+        ? `已保存到本机：${tf.path}`
+        : '已发送到对方'
+    case 'failed':
+      return `失败：${tf.error || '未知错误'}`
+    case 'cancelled':
+      return '已取消'
+    default:
+      return ''
+  }
+}
+
+function applyHostFile(ev: RemoteHostFileEvent): void {
+  const idx = hostTransfers.value.findIndex(item => item.id === ev.id)
+  if (idx >= 0) {
+    hostTransfers.value[idx] = { ...ev }
+    return
+  }
+  hostTransfers.value.push({ ...ev })
+  if (ev.direction === 'in' || ev.state === 'queued')
+    hostDialogOpen.value = true
+}
+
+async function pickHostFiles(connId: string): Promise<void> {
+  if (hostPicking.value)
+    return
+  hostPicking.value = connId
+  try {
+    const result = await window.workbench.pickFilesForRemoteHost(connId)
+    if (!result.ok) {
+      ElMessage.error(result.error ?? '选择文件失败')
+      return
+    }
+    const picked = result.data ?? []
+    if (!picked.length)
+      return
+    for (const f of picked) {
+      if (hostTransfers.value.some(item => item.id === f.id))
+        continue
+      hostTransfers.value.push({
+        connId,
+        id: f.id,
+        name: f.name,
+        size: f.size,
+        sent: 0,
+        direction: 'out',
+        state: 'queued',
+        path: '',
+        error: '',
+      })
+    }
+    hostDialogOpen.value = true
+  }
+  finally {
+    hostPicking.value = ''
+  }
+}
+
+async function cancelHostFile(tf: HostTransfer): Promise<void> {
+  const result = await window.workbench.cancelRemoteHostFile(tf.connId, tf.id)
+  if (!result.ok)
+    ElMessage.error(result.error ?? '取消传输失败')
+}
+
+function removeHostFile(tf: HostTransfer): void {
+  hostTransfers.value = hostTransfers.value.filter(item => item.id !== tf.id)
+}
+
+function revealHostFile(tf: HostTransfer): void {
+  if (tf.direction === 'in' && tf.path)
+    void window.workbench.reveal(tf.path)
+}
+
 /** mounted 与 activated 挨着各来一次，用闸只放一个（与网关 / ETF 同一模式） */
 let entering = false
 async function enter(): Promise<void> {
@@ -240,6 +365,9 @@ onMounted(() => {
   unlistenToast = window.workbench.onRemoteToast(({ text }) => {
     ElMessage.info(text)
   })
+  unlistenHostFiles = window.workbench.onRemoteHostFiles((ev) => {
+    applyHostFile(ev)
+  })
   void enter()
 })
 
@@ -250,6 +378,7 @@ onActivated(() => {
 onUnmounted(() => {
   unlistenState?.()
   unlistenToast?.()
+  unlistenHostFiles?.()
 })
 </script>
 
@@ -292,6 +421,25 @@ onUnmounted(() => {
         当前有 {{ activeSessions.length }} 个远程会话进行中：{{
           activeSessions.map(s => `${s.role === 'host' ? '对方控制本机' : '正在控制'} ${formatId(s.peerId)}`).join('、')
         }}
+      </span>
+      <span v-if="hostSessions.length" class="active-banner__actions">
+        <el-button
+          v-for="s in hostSessions"
+          :key="s.connId"
+          size="small"
+          :loading="hostPicking === s.connId"
+          :title="`发送文件给正在控制本机的 ${formatId(s.peerId)}`"
+          @click="pickHostFiles(s.connId)"
+        >
+          发送文件
+        </el-button>
+        <el-button
+          v-if="hostTransfers.length"
+          size="small"
+          @click="hostDialogOpen = true"
+        >
+          文件传输{{ hostActiveCount ? `（${hostActiveCount}）` : '' }}
+        </el-button>
       </span>
       <span class="active-banner__trail">WebRTC 点对点</span>
     </p>
@@ -473,6 +621,62 @@ onUnmounted(() => {
     </div>
 
     <AppDialog
+      v-model="hostDialogOpen"
+      title="文件传输"
+      width="540"
+    >
+      <div v-if="!hostTransfers.length" class="host-files-empty">
+        暂无文件传输
+      </div>
+      <div v-else class="host-files">
+        <div v-for="tf in hostTransfers" :key="tf.id" class="host-file" :class="tf.state">
+          <div class="host-file__row">
+            <span class="host-file__dir" :class="tf.direction">{{ tf.direction === 'in' ? '传入' : '传出' }}</span>
+            <span class="host-file__name" :title="tf.name">{{ tf.name }}</span>
+            <span class="host-file__size">{{ formatBytes(tf.size) }}</span>
+            <el-button
+              v-if="tf.direction === 'out' && (tf.state === 'queued' || tf.state === 'sending' || tf.state === 'waiting')"
+              link
+              type="danger"
+              size="small"
+              @click="cancelHostFile(tf)"
+            >
+              取消
+            </el-button>
+            <el-button
+              v-if="tf.direction === 'in' && tf.state === 'done' && tf.path"
+              link
+              type="primary"
+              size="small"
+              @click="revealHostFile(tf)"
+            >
+              打开目录
+            </el-button>
+            <el-button
+              v-if="tf.state === 'done' || tf.state === 'failed' || tf.state === 'cancelled'"
+              link
+              size="small"
+              @click="removeHostFile(tf)"
+            >
+              移除
+            </el-button>
+          </div>
+          <div class="host-file__bar">
+            <span :style="{ width: `${hostPercent(tf)}%` }" />
+          </div>
+          <div class="host-file__status" :title="hostStatus(tf)">
+            {{ hostStatus(tf) }}
+          </div>
+        </div>
+      </div>
+      <template #footer>
+        <el-button @click="hostDialogOpen = false">
+          关闭
+        </el-button>
+      </template>
+    </AppDialog>
+
+    <AppDialog
       v-model="serverDialogOpen"
       title="服务器地址"
       width="440"
@@ -640,6 +844,108 @@ onUnmounted(() => {
   font-size: 12px;
   font-weight: 400;
   white-space: nowrap;
+}
+
+.active-banner__actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.host-files {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 50vh;
+  overflow: auto;
+}
+
+.host-files-empty {
+  padding: 26px 0;
+  color: var(--ink-3);
+  font-size: 13px;
+  text-align: center;
+}
+
+.host-file {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: rgba(var(--bg-surface-rgb), 0.5);
+}
+
+.host-file__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.host-file__dir {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--el-color-primary) 12%, transparent);
+  color: var(--el-color-primary);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.host-file__dir.in {
+  background: color-mix(in srgb, var(--st-ok) 14%, transparent);
+  color: var(--st-ok);
+}
+
+.host-file__name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 550;
+}
+
+.host-file__size {
+  flex: none;
+  color: var(--ink-3);
+  font-size: 12px;
+}
+
+.host-file__bar {
+  height: 4px;
+  margin: 8px 0 4px;
+  border-radius: 2px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.host-file__bar span {
+  display: block;
+  height: 100%;
+  background: var(--el-color-primary);
+  transition: width 0.15s;
+}
+
+.host-file.done .host-file__bar span {
+  background: var(--st-ok);
+}
+
+.host-file.failed .host-file__bar span {
+  background: var(--st-fail);
+}
+
+.host-file__status {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-3);
+  font-size: 12px;
+  user-select: text;
+}
+
+.host-file.failed .host-file__status {
+  color: var(--st-fail);
 }
 
 /* ---- 小卡片栅格 ---- */

@@ -28,15 +28,18 @@
 //! Chromium 系（含 Electron）粘图时先取注册格式 `PNG`、整条读图路径**不看 DPI**，
 //! 所以这一项对它们没有效果；有影响的正是按 DPI 摆图的那批程序。
 
+use std::path::PathBuf;
 use std::time::Duration;
 
 // GlobalFree 在 Foundation 里（windows-sys 把它与其余 Global* 分开放了），
 // 其余三个在 System::Memory —— 都是同一份 kernel32，不新增编译单元。
 use windows_sys::Win32::Foundation::{GlobalFree, HANDLE};
 use windows_sys::Win32::System::DataExchange::{
-    CloseClipboard, EmptyClipboard, OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
+    CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardSequenceNumber, IsClipboardFormatAvailable, OpenClipboard,
+    RegisterClipboardFormatW, SetClipboardData,
 };
-use windows_sys::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
+use windows_sys::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE};
+use windows_sys::Win32::UI::Shell::{DragQueryFileW, HDROP};
 
 /// CF_DIB / CF_DIBV5：windows-sys 0.61 没有这两个常量（它们是 Win32_System_Ole 那边的枚举），
 /// 值来自 winuser.h，稳定不变。上一个是 8（CF_DIB），带 alpha 的那个是 17（CF_DIBV5）。
@@ -45,6 +48,8 @@ const CF_DIBV5: u32 = 17;
 /// CF_UNICODETEXT：Unicode 文本（UTF-16LE + 结尾 NUL），值同样来自 winuser.h。
 /// 取色 / 取字复制的字符都是 BMP 内的十六进制 / OCR 文本，UTF-16 编码一一对应。
 const CF_UNICODETEXT: u32 = 13;
+/// CF_HDROP：资源管理器里 Ctrl+C 复制的文件列表（双 NUL 结尾的 UTF-16 路径 + DROPFILES 头），值同样来自 winuser.h。
+const CF_HDROP: u32 = 15;
 
 /// `BITMAPV5HEADER` 的长度
 const DIBV5_HEADER: u32 = 124;
@@ -108,25 +113,36 @@ fn utf16le_with_nul(text: &str) -> Vec<u8> {
     out
 }
 
-/// 打开 → 清空 → 做事 → 关闭。打开会被别的进程挡住，所以要重试。
-fn with_clipboard<F: FnOnce() -> Result<(), String>>(task: F) -> Result<(), String> {
-    let mut opened = false;
+/// 打开剪贴板（会被别的进程挡住，重试几次）
+fn open_clipboard() -> Result<(), String> {
     for _ in 0..8 {
         // 空窗口句柄：剪贴板是「一个会话」而不是某个窗口的，谁先打开归谁
         if unsafe { OpenClipboard(std::ptr::null_mut()) } != 0 {
-            opened = true;
-            break;
+            return Ok(());
         }
         std::thread::sleep(Duration::from_millis(20));
     }
-    if !opened {
-        return Err("剪贴板正被别的程序占用，稍后再试一次".into());
-    }
+    Err("剪贴板正被别的程序占用，稍后再试一次".into())
+}
 
+/// 打开 → 清空 → 做事 → 关闭
+fn with_clipboard<F: FnOnce() -> Result<(), String>>(task: F) -> Result<(), String> {
+    open_clipboard()?;
     // 必须先清空：不清的话上一次留下的那些格式还在，粘出来会是旧址
     unsafe { EmptyClipboard() };
     let outcome = task();
     // 失败也要关：不关的话剪贴板一直被我们占着，用户复制别的程序会失败
+    unsafe { CloseClipboard() };
+    outcome
+}
+
+/// 打开 → 读 → 关闭（不清空）
+fn with_clipboard_read<F, T>(task: F) -> Result<T, String>
+where
+    F: FnOnce() -> Result<T, String>,
+{
+    open_clipboard()?;
+    let outcome = task();
     unsafe { CloseClipboard() };
     outcome
 }
@@ -164,6 +180,314 @@ fn register_format(name: &str) -> u32 {
     let mut wide: Vec<u16> = std::ffi::OsStr::new(name).encode_wide().collect();
     wide.push(0);
     unsafe { RegisterClipboardFormatW(wide.as_ptr()) }
+}
+
+// ---------- 读剪贴板（远程协助剪贴板图片 / 文件同步用） ----------
+
+/// 剪贴板里能同步的媒体类型（只看格式有没有，不读内容）
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MediaKind {
+    None,
+    Image,
+}
+
+impl MediaKind {
+    /// 远程协助剪贴板协议里的字段值（与 ppdesk-host / viewer.js 一致）
+    pub fn wire(self) -> &'static str {
+        match self {
+            MediaKind::None => "",
+            MediaKind::Image => "img",
+        }
+    }
+}
+
+/// 剪贴板序号（内容每变一次就变；不打开剪贴板，轮询用）
+pub fn sequence() -> u32 {
+    unsafe { GetClipboardSequenceNumber() }
+}
+
+/// 看剪贴板里有没有同步的媒体（只看格式类型，不读内容）。
+/// 剪贴板文件（`CF_HDROP`）不在这里同步：文件可能很大，走远程协助的显式文件传输（带进度 / 可取消），
+/// 这里只保留图片（剪贴板截图 / 复制图片，方向性小、上限 10MB）。
+pub fn media_kind() -> MediaKind {
+    unsafe {
+        let png = register_format("PNG");
+        if IsClipboardFormatAvailable(CF_DIB) != 0
+            || IsClipboardFormatAvailable(CF_DIBV5) != 0
+            || (png != 0 && IsClipboardFormatAvailable(png) != 0)
+        {
+            return MediaKind::Image;
+        }
+    }
+    MediaKind::None
+}
+
+/// 读剪贴板里的文本（CF_UNICODETEXT）；没有或打开失败返回空串
+pub fn read_text() -> String {
+    with_clipboard_read(|| unsafe {
+        if IsClipboardFormatAvailable(CF_UNICODETEXT) == 0 {
+            return Ok(String::new());
+        }
+        let handle = GetClipboardData(CF_UNICODETEXT);
+        if handle.is_null() {
+            return Ok(String::new());
+        }
+        let size = GlobalSize(handle);
+        if size < 2 {
+            return Ok(String::new());
+        }
+        let ptr = GlobalLock(handle) as *const u16;
+        if ptr.is_null() {
+            return Ok(String::new());
+        }
+        let units = std::slice::from_raw_parts(ptr, size / 2);
+        let mut end = 0usize;
+        while end < units.len() && units[end] != 0 {
+            end += 1;
+        }
+        let text = String::from_utf16_lossy(&units[..end]);
+        GlobalUnlock(handle);
+        Ok(text)
+    })
+    .unwrap_or_default()
+}
+
+/// 读剪贴板里的文件列表（CF_HDROP，可以含文件夹，调用方按需过滤）；没有或读失败返回 Err
+pub fn read_files() -> Result<Vec<PathBuf>, String> {
+    with_clipboard_read(|| unsafe {
+        if IsClipboardFormatAvailable(CF_HDROP) == 0 {
+            return Err("剪贴板里没有文件".into());
+        }
+        let handle = GetClipboardData(CF_HDROP);
+        if handle.is_null() {
+            return Err("读取剪贴板文件失败".into());
+        }
+        let hdrop = handle as HDROP;
+        let count = DragQueryFileW(hdrop, 0xffff_ffff, std::ptr::null_mut(), 0);
+        let mut paths = Vec::with_capacity(count as usize);
+        for i in 0..count {
+            let len = DragQueryFileW(hdrop, i, std::ptr::null_mut(), 0);
+            if len == 0 {
+                continue;
+            }
+            let mut buf = vec![0u16; len as usize + 1];
+            let got = DragQueryFileW(hdrop, i, buf.as_mut_ptr(), len + 1);
+            if got == 0 {
+                continue;
+            }
+            buf.truncate(got as usize);
+            paths.push(PathBuf::from(String::from_utf16_lossy(&buf)));
+        }
+        Ok(paths)
+    })
+}
+
+/// 读剪贴板里的图片（优先注册格式 PNG，其次 CF_DIBV5 / CF_DIB），返回 (宽, 高, RGBA)
+pub fn read_image() -> Result<(usize, usize, Vec<u8>), String> {
+    with_clipboard_read(|| unsafe {
+        let png = register_format("PNG");
+        if png != 0 && IsClipboardFormatAvailable(png) != 0 {
+            if let Ok(bytes) = clipboard_bytes(png) {
+                if let Ok(img) = image::load_from_memory(&bytes) {
+                    let rgba = img.to_rgba8();
+                    let (w, h) = rgba.dimensions();
+                    if w > 0 && h > 0 {
+                        return Ok((w as usize, h as usize, rgba.into_raw()));
+                    }
+                }
+            }
+        }
+        for fmt in [CF_DIBV5, CF_DIB] {
+            if IsClipboardFormatAvailable(fmt) != 0 {
+                if let Ok(bytes) = clipboard_bytes(fmt) {
+                    if let Ok(v) = decode_dib(&bytes) {
+                        return Ok(v);
+                    }
+                }
+            }
+        }
+        Err("剪贴板里没有图片".into())
+    })
+}
+
+/// 把某种剪贴板格式的全局内存拷成 Vec（调用方已打开剪贴板）
+unsafe fn clipboard_bytes(format: u32) -> Result<Vec<u8>, String> {
+    let handle = GetClipboardData(format);
+    if handle.is_null() {
+        return Err("读取剪贴板失败".into());
+    }
+    let size = GlobalSize(handle);
+    if size == 0 {
+        return Err("剪贴板数据为空".into());
+    }
+    let ptr = GlobalLock(handle) as *const u8;
+    if ptr.is_null() {
+        return Err("读取剪贴板失败".into());
+    }
+    let out = std::slice::from_raw_parts(ptr, size).to_vec();
+    GlobalUnlock(handle);
+    Ok(out)
+}
+
+/// 把文件列表写进剪贴板（CF_HDROP + Preferred DropEffect=复制），之后资源管理器里 Ctrl+V 可直接粘贴
+pub fn write_files(paths: &[PathBuf]) -> Result<(), String> {
+    if paths.is_empty() {
+        return Err("没有要写入剪贴板的文件".into());
+    }
+    let bytes = dropfiles_bytes(paths);
+    with_clipboard(|| {
+        set_data(CF_HDROP, &bytes)?;
+        // Explorer 靠 Preferred DropEffect 判断复制还是剪切；不写有时会被当成剪切
+        let effect = register_format("Preferred DropEffect");
+        if effect != 0 {
+            let _ = set_data(effect, &1u32.to_le_bytes());
+        }
+        Ok(())
+    })
+}
+
+/// DROPFILES + UTF-16 路径列表（双 NUL 结尾），纯函数好单测
+fn dropfiles_bytes(paths: &[PathBuf]) -> Vec<u8> {
+    use std::os::windows::ffi::OsStrExt;
+    let mut wide: Vec<u16> = Vec::new();
+    for p in paths {
+        wide.extend(p.as_os_str().encode_wide());
+        wide.push(0);
+    }
+    wide.push(0);
+    let mut out = Vec::with_capacity(20 + wide.len() * 2);
+    push_u32(&mut out, 20); // pFiles：从结构开头到路径列表的偏移
+    push_i32(&mut out, 0); // pt.x
+    push_i32(&mut out, 0); // pt.y
+    push_u32(&mut out, 0); // fNC
+    push_u32(&mut out, 1); // fWide = TRUE
+    for unit in wide {
+        out.extend_from_slice(&unit.to_le_bytes());
+    }
+    out
+}
+
+// ---------- DIB 解码（读剪贴板图片用，纯函数可单测） ----------
+
+fn le_u16(bytes: &[u8], off: usize) -> Option<u16> {
+    let b = bytes.get(off..off + 2)?;
+    Some(u16::from_le_bytes([b[0], b[1]]))
+}
+
+fn le_u32(bytes: &[u8], off: usize) -> Option<u32> {
+    let b = bytes.get(off..off + 4)?;
+    Some(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+}
+
+fn le_i32(bytes: &[u8], off: usize) -> Option<i32> {
+    le_u32(bytes, off).map(|v| v as i32)
+}
+
+/// 按位掩码取通道值（8 位；掩码连续低位）
+fn mask_channel(v: u32, mask: u32) -> u8 {
+    if mask == 0 {
+        return 0;
+    }
+    let shift = mask.trailing_zeros();
+    let m = mask >> shift;
+    let bits = (32 - m.leading_zeros()) as usize;
+    let raw = (v & mask) >> shift;
+    let out = if bits >= 8 { raw >> (bits - 8) } else { raw << (8 - bits) };
+    (out & 0xff) as u8
+}
+
+/// 解 CF_DIB / CF_DIBV5（BITMAPINFOHEADER 系列）为 RGBA。支持 24/32 位 BI_RGB 与 BI_BITFIELDS / BI_ALPHABITFIELDS
+fn decode_dib(bytes: &[u8]) -> Result<(usize, usize, Vec<u8>), String> {
+    if bytes.len() < 40 {
+        return Err("图片数据无效".into());
+    }
+    let header = le_u32(bytes, 0).ok_or("图片数据无效")? as usize;
+    if header < 40 || header > bytes.len() {
+        return Err("图片数据无效".into());
+    }
+    let width = le_i32(bytes, 4).ok_or("图片数据无效")?;
+    let height_raw = le_i32(bytes, 8).ok_or("图片数据无效")?;
+    let bitcount = le_u16(bytes, 14).ok_or("图片数据无效")? as usize;
+    let compression = le_u32(bytes, 16).ok_or("图片数据无效")?;
+    if width <= 0 || height_raw == 0 || !matches!(bitcount, 16 | 24 | 32) {
+        return Err("图片格式不支持".into());
+    }
+    let w = width as usize;
+    let h = height_raw.unsigned_abs() as usize;
+    let top_down = height_raw < 0;
+    let (r_mask, g_mask, b_mask, a_mask, extra_masks) = match compression {
+        0 => (0, 0, 0, 0, 0),
+        3 | 6 => {
+            let a = if compression == 6 || header >= 56 { le_u32(bytes, 52).unwrap_or(0) } else { 0 };
+            let extra = if header == 40 {
+                if compression == 6 { 16 } else { 12 }
+            } else {
+                0
+            };
+            (
+                le_u32(bytes, 40).ok_or("图片数据无效")?,
+                le_u32(bytes, 44).ok_or("图片数据无效")?,
+                le_u32(bytes, 48).ok_or("图片数据无效")?,
+                a,
+                extra,
+            )
+        }
+        _ => return Err("图片格式不支持".into()),
+    };
+    let clr_used = le_u32(bytes, 32).unwrap_or(0) as usize;
+    let palette = if bitcount <= 8 {
+        if clr_used > 0 { clr_used * 4 } else { (1usize << bitcount) * 4 }
+    } else {
+        0
+    };
+    let stride = (w * bitcount).div_ceil(32) * 4;
+    let data_off = header + palette + extra_masks;
+    let need = data_off.checked_add(stride.checked_mul(h).ok_or("图片数据无效")?).ok_or("图片数据无效")?;
+    if need > bytes.len() {
+        return Err("图片数据无效".into());
+    }
+    let mut out = vec![0u8; w * h * 4];
+    for y in 0..h {
+        let row = if top_down { y } else { h - 1 - y };
+        let base = data_off + row * stride;
+        for x in 0..w {
+            let (r, g, b, a) = match (compression, bitcount) {
+                (0, 24) => {
+                    let p = base + x * 3;
+                    (bytes[p + 2], bytes[p + 1], bytes[p], 255)
+                }
+                (0, 32) => {
+                    let p = base + x * 4;
+                    (bytes[p + 2], bytes[p + 1], bytes[p], 255)
+                }
+                (_, 16) => {
+                    let v = le_u16(bytes, base + x * 2).unwrap_or(0) as u32;
+                    (
+                        mask_channel(v, r_mask),
+                        mask_channel(v, g_mask),
+                        mask_channel(v, b_mask),
+                        if a_mask != 0 { mask_channel(v, a_mask) } else { 255 },
+                    )
+                }
+                (_, 32) => {
+                    let v = le_u32(bytes, base + x * 4).unwrap_or(0);
+                    (
+                        mask_channel(v, r_mask),
+                        mask_channel(v, g_mask),
+                        mask_channel(v, b_mask),
+                        if a_mask != 0 { mask_channel(v, a_mask) } else { 255 },
+                    )
+                }
+                _ => return Err("图片格式不支持".into()),
+            };
+            let o = (y * w + x) * 4;
+            out[o] = r;
+            out[o + 1] = g;
+            out[o + 2] = b;
+            out[o + 3] = a;
+        }
+    }
+    Ok((w, h, out))
 }
 
 // ---------- DIB 构造（纯函数，可单测） ----------
@@ -473,5 +797,105 @@ mod tests {
 
     fn be_u32(bytes: &[u8], offset: usize) -> u32 {
         u32::from_be_bytes(bytes[offset..offset + 4].try_into().unwrap())
+    }
+
+    /// 造一份 BITMAPINFOHEADER 开头的 DIB：返回头部（40 字节）+ 后面附加段（掩码 / 像素）
+    fn dib_header(width: i32, height: i32, bitcount: u16, compression: u32, size_image: u32) -> Vec<u8> {
+        let mut h = vec![0u8; 40];
+        h[0..4].copy_from_slice(&40u32.to_le_bytes());
+        h[4..8].copy_from_slice(&width.to_le_bytes());
+        h[8..12].copy_from_slice(&height.to_le_bytes());
+        h[12..14].copy_from_slice(&1u16.to_le_bytes());
+        h[14..16].copy_from_slice(&bitcount.to_le_bytes());
+        h[16..20].copy_from_slice(&compression.to_le_bytes());
+        h[20..24].copy_from_slice(&size_image.to_le_bytes());
+        h
+    }
+
+    #[test]
+    fn dropfiles_头与路径列表() {
+        let bytes = dropfiles_bytes(&[PathBuf::from(r"C:\a\b.txt"), PathBuf::from(r"D:\中文.png")]);
+        assert_eq!(read_u32(&bytes, 0), 20, "pFiles 指向路径列表");
+        assert_eq!(read_u32(&bytes, 16), 1, "fWide = TRUE");
+        let units: Vec<u16> = bytes[20..]
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|b| u16::from_le_bytes(*b))
+            .collect();
+        let s = String::from_utf16(&units).unwrap();
+        assert_eq!(s, "C:\\a\\b.txt\u{0}D:\\中文.png\u{0}\u{0}");
+        assert!(units.ends_with(&[0, 0]), "双 NUL 结尾");
+    }
+
+    #[test]
+    fn 解_24_位自底向上_dib() {
+        // 1x2：字节里第一行是底行 (1,2,3)，第二行是顶行 (4,5,6)；每行 4 字节对齐
+        let mut bytes = dib_header(1, 2, 24, 0, 8);
+        bytes.extend_from_slice(&[3, 2, 1, 0, 6, 5, 4, 0]);
+        let (w, h, rgba) = decode_dib(&bytes).unwrap();
+        assert_eq!((w, h), (1, 2));
+        assert_eq!(rgba, vec![4, 5, 6, 255, 1, 2, 3, 255]);
+    }
+
+    #[test]
+    fn 解_32_位_bitfields_自顶向下_dib() {
+        // 40 字节头 + 3 个掩码（红/绿/蓝），再 1 个像素；高度 -1 = 自顶向下
+        let mut bytes = dib_header(1, -1, 32, 3, 4);
+        bytes.extend_from_slice(&0x00ff_0000u32.to_le_bytes());
+        bytes.extend_from_slice(&0x0000_ff00u32.to_le_bytes());
+        bytes.extend_from_slice(&0x0000_00ffu32.to_le_bytes());
+        bytes.extend_from_slice(&0x0012_3456u32.to_le_bytes());
+        let (w, h, rgba) = decode_dib(&bytes).unwrap();
+        assert_eq!((w, h), (1, 1));
+        assert_eq!(rgba, vec![0x12, 0x34, 0x56, 255], "没有 alpha 掩码时按不透明");
+    }
+
+    #[test]
+    fn 解_dibv5_带_alpha() {
+        // 124 字节头（掩码在 40..56 内），2x1；像素按 premultiplied 无关，直接取通道
+        let mut bytes = dib_header(2, 1, 32, 3, 8);
+        bytes.resize(124, 0);
+        bytes[0..4].copy_from_slice(&124u32.to_le_bytes());
+        bytes[40..44].copy_from_slice(&0x00ff_0000u32.to_le_bytes());
+        bytes[44..48].copy_from_slice(&0x0000_ff00u32.to_le_bytes());
+        bytes[48..52].copy_from_slice(&0x0000_00ffu32.to_le_bytes());
+        bytes[52..56].copy_from_slice(&0xff00_0000u32.to_le_bytes());
+        bytes.extend_from_slice(&0x8011_2233u32.to_le_bytes());
+        bytes.extend_from_slice(&0x00aa_bbccu32.to_le_bytes());
+        let (w, h, rgba) = decode_dib(&bytes).unwrap();
+        assert_eq!((w, h), (2, 1));
+        assert_eq!(rgba, vec![0x11, 0x22, 0x33, 0x80, 0xaa, 0xbb, 0xcc, 0]);
+    }
+
+    #[test]
+    fn 写进剪贴板的_dibv5_能原样解回来() {
+        let img = fixture();
+        let (v5, dib) = build_dibs(&img, 96);
+        let (w, h, rgba) = decode_dib(&v5).unwrap();
+        assert_eq!((w, h), (2, 2));
+        assert_eq!(rgba, img.into_raw(), "带 alpha 的 V5 往返一致");
+        // CF_DIB 是 BI_RGB，不存 alpha，解回来一律不透明
+        let (w, h, rgba) = decode_dib(&dib).unwrap();
+        assert_eq!((w, h), (2, 2));
+        let opaque: Vec<u8> = fixture()
+            .into_raw()
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .flat_map(|p| [p[0], p[1], p[2], 255])
+            .collect();
+        assert_eq!(rgba, opaque);
+    }
+
+    #[test]
+    fn dib_截断或格式不支持时报错() {
+        let mut bytes = dib_header(2, 2, 24, 0, 16);
+        bytes.truncate(40 + 4);
+        assert!(decode_dib(&bytes).is_err(), "像素数据不够");
+        let mut bad = dib_header(2, 2, 8, 0, 0);
+        bad.resize(45, 0);
+        assert!(decode_dib(&bad).is_err(), "8 位调色板图不支持");
+        assert!(decode_dib(&[0u8; 10]).is_err());
     }
 }

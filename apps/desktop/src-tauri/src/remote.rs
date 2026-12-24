@@ -15,8 +15,8 @@ use ppdesk_core::{AppInfo, Core, CoreConfig, Ui};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::io::{Read, Seek, SeekFrom};
-use std::path::PathBuf;
+use std::io::{Read, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow, WebviewWindowBuilder, WebviewUrl};
@@ -105,6 +105,33 @@ pub struct RemoteDropResult {
     pub dirs: usize,
 }
 
+// @contract
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteClipProbe {
+    pub seq: u64,
+    pub kind: String,
+}
+
+// @contract
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteClipItem {
+    pub name: String,
+    pub size: u64,
+}
+
+// @contract
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteClipPrepare {
+    pub bid: String,
+    pub kind: String,
+    pub items: Vec<RemoteClipItem>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub skipped: Option<usize>,
+}
+
 /// 控制端「发送文件」：只在 Rust 里按不透明 id 记住用户选过 / 拖入的路径，页面读字节时按 id + 偏移取，
 /// 不能自己传任意路径。为什么不让页面用 `<input type=file>`：发布版整个应用以管理员运行（app.manifest），
 /// WebView2 在提权宿主里 `<input type=file>` 的系统选择框静默不弹（WebView2Feedback #802），所以选择框改由
@@ -187,6 +214,273 @@ impl ViewerFiles {
     }
 }
 
+/// 控制端剪贴板图片 / 文件同步的暂存：
+/// - 发方向（控制端→被控端）：`clipPrepare` 按当前剪贴板拍下一批（文件路径或 PNG 字节），`clipReadRange` 按 bid + 序号取字节；
+/// - 收方向（被控端→控制端）：`clipPut` 把分片写进 `data/remote/clip-staging/<bid>/<index>.part`，`clipApply` 改名并放进系统剪贴板。
+///
+/// 每个 viewer 窗口只保留最新一批发送批次；接收暂存目录只留最新一批（剪贴板里的文件路径要一直有效，不在粘贴前删）。
+#[derive(Default)]
+pub(crate) struct ViewerClip {
+    batches: Mutex<HashMap<String, ppdesk_host::clip::OutBatch>>,
+    recv_bid: Mutex<Option<String>>,
+}
+
+/// 接收暂存根目录：与 ppdesk-host 被控端同一位置（`data/remote/clip-staging`）
+fn clip_staging_root() -> PathBuf {
+    crate::paths::data_dir().join("remote").join(ppdesk_host::clip::STAGING_DIR)
+}
+
+impl ViewerClip {
+    fn set_batch(&self, label: &str, batch: ppdesk_host::clip::OutBatch) {
+        self.batches
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(label.to_string(), batch);
+    }
+
+    fn take_item(&self, label: &str, bid: &str, index: usize) -> Result<ppdesk_host::clip::OutItem, String> {
+        let guard = self.batches.lock().unwrap_or_else(|p| p.into_inner());
+        let batch = guard
+            .get(label)
+            .filter(|b| b.bid == bid)
+            .ok_or_else(|| "文件已失效，请重新选择".to_string())?;
+        batch.items.get(index).cloned().ok_or_else(|| "文件序号无效".to_string())
+    }
+
+    fn clear_label(&self, label: &str) {
+        self.batches
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .remove(label);
+    }
+
+    /// 收到新一批的第一个分片：校验 bid，并清掉更早的批次目录
+    fn begin_recv(&self, bid: &str) -> Result<(), String> {
+        if !ppdesk_host::clip::valid_bid(bid) {
+            return Err("批次号无效".into());
+        }
+        let mut cur = self.recv_bid.lock().unwrap_or_else(|p| p.into_inner());
+        if cur.as_deref() != Some(bid) {
+            let root = clip_staging_root();
+            let _ = std::fs::create_dir_all(&root);
+            ppdesk_host::clip::clean_stale(&root, bid);
+            *cur = Some(bid.to_string());
+        }
+        Ok(())
+    }
+}
+
+/// 把控制端收到的分片写到 `root/<bid>/<index>.part`（offset 是写入位置，0 时截断重写）
+fn clip_put_chunk(root: &Path, bid: &str, index: usize, offset: u64, data: &[u8]) -> Result<(), String> {
+    if !ppdesk_host::clip::valid_bid(bid) {
+        return Err("批次号无效".into());
+    }
+    if index >= ppdesk_host::clip::FILES_COUNT_MAX {
+        return Err("文件序号无效".into());
+    }
+    let end = offset.checked_add(data.len() as u64).ok_or("偏移无效")?;
+    if end > ppdesk_host::clip::FILES_MAX {
+        return Err("剪贴板文件过大，未同步".into());
+    }
+    let dir = root.join(bid);
+    std::fs::create_dir_all(&dir).map_err(|e| format!("创建暂存目录失败：{e}"))?;
+    let path = dir.join(format!("{index}.part"));
+    let mut file = std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(offset == 0)
+        .open(&path)
+        .map_err(|e| format!("创建暂存文件失败：{e}"))?;
+    file.seek(SeekFrom::Start(offset))
+        .map_err(|e| format!("写入暂存文件失败：{e}"))?;
+    file.write_all(data)
+        .map_err(|e| format!("写入暂存文件失败：{e}"))?;
+    Ok(())
+}
+
+/// 一批文件收齐后把 `<index>.part` 按剪贴板里的文件名（清理非法字符、重名加序号）改名，返回最终路径
+fn clip_materialize_files(root: &Path, bid: &str, names: &[String]) -> Result<Vec<PathBuf>, String> {
+    use ppdesk_host::files::{extname, sanitize_file_name};
+    if !ppdesk_host::clip::valid_bid(bid) {
+        return Err("批次号无效".into());
+    }
+    if names.is_empty() || names.len() > ppdesk_host::clip::FILES_COUNT_MAX {
+        return Err("文件数量无效".into());
+    }
+    let dir = root.join(bid);
+    let mut out = Vec::with_capacity(names.len());
+    for (i, raw) in names.iter().enumerate() {
+        let src = dir.join(format!("{i}.part"));
+        if !src.is_file() {
+            return Err(format!("缺少第 {} 个文件", i + 1));
+        }
+        let safe = sanitize_file_name(raw);
+        let ext = extname(&safe);
+        let base = &safe[..safe.len() - ext.len()];
+        let mut n = 0usize;
+        let target = loop {
+            let candidate = if n == 0 {
+                dir.join(&safe)
+            } else {
+                dir.join(format!("{base} ({n}){ext}"))
+            };
+            if !candidate.exists() {
+                break candidate;
+            }
+            n += 1;
+            if n > 1000 {
+                return Err("无法生成文件名".into());
+            }
+        };
+        std::fs::rename(&src, &target).map_err(|e| format!("保存剪贴板文件失败：{e}"))?;
+        out.push(target);
+    }
+    Ok(out)
+}
+
+/// 控制端接收被控端发来的普通文件（`hfile-start` → 二进制分片 → `hfile-end`）：按窗口 + 文件 id
+/// 维护打开的文件句柄，边收边落盘到本机「下载」目录，不在内存里攒整份文件。
+#[derive(Default)]
+pub(crate) struct ViewerRecv {
+    entries: Mutex<HashMap<(String, String), RecvEntry>>,
+}
+
+struct RecvEntry {
+    path: PathBuf,
+    file: Option<std::fs::File>,
+    size: u64,
+    received: u64,
+    done: bool,
+}
+
+/// 控制端接收文件的保存目录：用户系统「下载」文件夹
+fn viewer_download_dir() -> PathBuf {
+    let dir = crate::remote_host::user_downloads_dir()
+        .or_else(|| std::env::var_os("USERPROFILE").map(|h| PathBuf::from(h).join("Downloads")))
+        .unwrap_or_else(|| crate::paths::data_dir().join("downloads"));
+    let _ = std::fs::create_dir_all(&dir);
+    dir
+}
+
+impl ViewerRecv {
+    fn start(&self, label: &str, id: &str, name: &str, size: u64) -> Result<(), String> {
+        let dir = viewer_download_dir();
+        self.start_in(&dir, label, id, name, size)
+    }
+
+    fn start_in(&self, dir: &Path, label: &str, id: &str, name: &str, size: u64) -> Result<(), String> {
+        if id.is_empty() || id.chars().count() > 64 {
+            return Err("文件编号无效".into());
+        }
+        if size > ppdesk_host::files::MAX_FILE_SIZE {
+            return Err("文件过大".into());
+        }
+        let key = (label.to_string(), id.to_string());
+        let mut guard = self.entries.lock().unwrap_or_else(|p| p.into_inner());
+        if guard.contains_key(&key) {
+            return Err("重复的文件编号".into());
+        }
+        if guard.len() >= 200 {
+            return Err("同时接收的文件过多".into());
+        }
+        let safe = ppdesk_host::files::sanitize_file_name(name);
+        let (file, path) = ppdesk_host::files::create_unique(dir, &safe).map_err(|e| format!("创建文件失败：{e}"))?;
+        guard.insert(
+            key,
+            RecvEntry { path, file: Some(file), size, received: 0, done: false },
+        );
+        Ok(())
+    }
+
+    fn write(&self, label: &str, id: &str, data: &[u8]) -> Result<u64, String> {
+        let key = (label.to_string(), id.to_string());
+        let mut guard = self.entries.lock().unwrap_or_else(|p| p.into_inner());
+        let entry = guard.get_mut(&key).ok_or_else(|| "文件传输已失效".to_string())?;
+        if entry.received.saturating_add(data.len() as u64) > entry.size {
+            return Err("收到的数据超过声明大小".into());
+        }
+        if let Some(f) = entry.file.as_mut() {
+            f.write_all(data).map_err(|e| format!("写入文件失败：{e}"))?;
+            entry.received += data.len() as u64;
+            Ok(entry.received)
+        } else {
+            Err("文件已结束".into())
+        }
+    }
+
+    fn finish(&self, label: &str, id: &str) -> Result<String, String> {
+        let key = (label.to_string(), id.to_string());
+        let mut guard = self.entries.lock().unwrap_or_else(|p| p.into_inner());
+        let Some(entry) = guard.get_mut(&key) else {
+            return Err("文件传输已失效".into());
+        };
+        if entry.received != entry.size {
+            let path = entry.path.clone();
+            drop(entry.file.take());
+            guard.remove(&key);
+            let _ = std::fs::remove_file(&path);
+            return Err("文件不完整".into());
+        }
+        let flushed = entry
+            .file
+            .take()
+            .map(|f| f.sync_all())
+            .transpose()
+            .map_err(|e| format!("保存文件失败：{e}"));
+        if let Err(e) = flushed {
+            let path = entry.path.clone();
+            guard.remove(&key);
+            let _ = std::fs::remove_file(&path);
+            return Err(e);
+        }
+        entry.done = true;
+        Ok(entry.path.to_string_lossy().into_owned())
+    }
+
+    fn cancel(&self, label: &str, id: &str) {
+        let key = (label.to_string(), id.to_string());
+        let mut guard = self.entries.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(mut entry) = guard.remove(&key) {
+            drop(entry.file.take());
+            if !entry.done {
+                let _ = std::fs::remove_file(entry.path);
+            }
+        }
+    }
+
+    fn reveal(&self, label: &str, id: &str) -> Result<(), String> {
+        let key = (label.to_string(), id.to_string());
+        let path = {
+            let guard = self.entries.lock().unwrap_or_else(|p| p.into_inner());
+            let entry = guard.get(&key).ok_or_else(|| "文件记录已失效".to_string())?;
+            if !entry.done {
+                return Err("文件尚未接收完成".into());
+            }
+            entry.path.clone()
+        };
+        if !path.is_file() {
+            return Err("文件已不存在或已被移动".into());
+        }
+        crate::system::reveal(&path.to_string_lossy());
+        Ok(())
+    }
+
+    /// 窗口销毁时清理它没收完的文件（已完成的保留）
+    fn clear_label(&self, label: &str) {
+        let mut guard = self.entries.lock().unwrap_or_else(|p| p.into_inner());
+        guard.retain(|(l, _), entry| {
+            if l != label {
+                return true;
+            }
+            drop(entry.file.take());
+            if !entry.done {
+                let _ = std::fs::remove_file(&entry.path);
+            }
+            false
+        });
+    }
+}
+
 // 被控端会话管理与宿主目录见 remote_host.rs（主界面与开机服务拉起的无界面宿主共用）
 use crate::remote_host::{dev_flag, HostManager};
 
@@ -255,6 +549,8 @@ impl WorkbenchUi {
                 core2.with(|a| a.sm.viewer_window_closed(&label_owned));
                 app.state::<crate::native::NativeManager>().window_closed(&label_owned);
                 app.state::<ViewerFiles>().clear_label(&label_owned);
+                app.state::<ViewerClip>().clear_label(&label_owned);
+                app.state::<ViewerRecv>().clear_label(&label_owned);
                 crate::viewer_drop::teardown(&label_owned);
             }
             tauri::WindowEvent::Focused(focused) => {
@@ -416,9 +712,11 @@ pub fn init(app: &AppHandle) {
         })
     });
     app.manage(core.clone());
-    app.manage(HostManager::default());
+    app.manage(HostManager::with_app(app.clone()));
     app.manage(crate::native::NativeManager::default());
     app.manage(ViewerFiles::default());
+    app.manage(ViewerClip::default());
+    app.manage(ViewerRecv::default());
     let ui = Arc::new(WorkbenchUi { app: app.clone() });
     core.start(ui);
 }
@@ -791,11 +1089,125 @@ pub fn remote_viewer_read_file(
     Ok(tauri::ipc::Response::new(files.read(&label, &id, offset, len)?))
 }
 
+/// 剪贴板序号与媒体类型（`kind`：`''` 无 / `'img'` 图片 / `'files'` 文件），控制端每秒看有没有变化
 #[tauri::command]
-pub fn remote_clip_read(w: WebviewWindow) -> Result<String, String> {
+pub fn remote_clip_probe(w: WebviewWindow) -> Result<RemoteClipProbe, String> {
     require_viewer(&w)?;
-    // MVP 不同步剪贴板：控制端读到的本机剪贴板为空（不把 Main 端剪贴板带到会话里）
-    Ok(String::new())
+    Ok(RemoteClipProbe {
+        seq: crate::clipboard::sequence() as u64,
+        kind: crate::clipboard::media_kind().wire().to_string(),
+    })
+}
+
+/// 把控制端当前剪贴板里的图片 / 文件拍成一批（生成 bid，供 `clipReadRange` 按范围读字节）
+#[tauri::command]
+pub async fn remote_clip_prepare(
+    w: WebviewWindow,
+    clip: tauri::State<'_, ViewerClip>,
+) -> Result<RemoteClipPrepare, String> {
+    require_viewer(&w)?;
+    use ppdesk_host::clip::{plan_media, ClipMedia};
+    let media = match crate::clipboard::media_kind() {
+        crate::clipboard::MediaKind::Image => {
+            let (width, height, rgba) = crate::clipboard::read_image()?;
+            ClipMedia::Image { width, height, rgba }
+        }
+        crate::clipboard::MediaKind::None => return Err("剪贴板里没有图片".into()),
+    };
+    let (batch, skipped) = plan_media(media).map_err(|n| n.msg)?;
+    let out = RemoteClipPrepare {
+        bid: batch.bid.clone(),
+        kind: batch.kind.wire().to_string(),
+        items: batch
+            .items
+            .iter()
+            .map(|it| RemoteClipItem { name: it.name.clone(), size: it.size })
+            .collect(),
+        skipped: (skipped > 0).then_some(skipped),
+    };
+    clip.set_batch(w.label(), batch);
+    Ok(out)
+}
+
+/// 按 bid + 序号 + 范围读控制端剪贴板那一批的内容（`sendFile` 每次读 1MB）
+#[tauri::command]
+pub async fn remote_clip_read_range(
+    w: WebviewWindow,
+    clip: tauri::State<'_, ViewerClip>,
+    bid: String,
+    index: usize,
+    offset: u64,
+    len: u64,
+) -> Result<tauri::ipc::Response, String> {
+    require_viewer(&w)?;
+    if len > 4 * 1024 * 1024 {
+        return Err("读取范围过大".into());
+    }
+    let item = clip.take_item(w.label(), &bid, index)?;
+    let data = ppdesk_host::clip::read_range(&item, offset, len as usize)
+        .map_err(|e| format!("读取文件失败：{e}"))?;
+    Ok(tauri::ipc::Response::new(data))
+}
+
+/// 被控端发来的剪贴板文件的一个分片（请求体是原始字节，bid / index / offset 在请求头里）
+#[tauri::command]
+pub async fn remote_clip_put(
+    w: WebviewWindow,
+    clip: tauri::State<'_, ViewerClip>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<(), String> {
+    require_viewer(&w)?;
+    let header = |name: &str| {
+        request
+            .headers()
+            .get(name)
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string)
+    };
+    let bid = header("ppdesk-bid").ok_or_else(|| "缺少批次号".to_string())?;
+    let index: usize = header("ppdesk-index")
+        .and_then(|s| s.parse().ok())
+        .ok_or_else(|| "文件序号无效".to_string())?;
+    let offset: u64 = header("ppdesk-offset")
+        .and_then(|s| s.parse().ok())
+        .ok_or_else(|| "偏移无效".to_string())?;
+    let tauri::ipc::InvokeBody::Raw(data) = request.body() else {
+        return Err("需要二进制请求体".into());
+    };
+    if data.len() > 4 * 1024 * 1024 {
+        return Err("一次写入的数据过大".into());
+    }
+    clip.begin_recv(&bid)?;
+    clip_put_chunk(&clip_staging_root(), &bid, index, offset, data)
+}
+
+/// 被控端发来的剪贴板一批收齐：文件改名后写进系统剪贴板（文件列表 / PNG 图片），返回写入后的剪贴板序号
+#[tauri::command]
+pub async fn remote_clip_apply(w: WebviewWindow, bid: String, kind: String, names: Vec<String>) -> Result<u64, String> {
+    require_viewer(&w)?;
+    let root = clip_staging_root();
+    match ppdesk_host::clip::ClipKind::from_wire(&kind) {
+        Some(ppdesk_host::clip::ClipKind::Image) => {
+            if !ppdesk_host::clip::valid_bid(&bid) {
+                return Err("批次号无效".into());
+            }
+            let path = root.join(&bid).join("0.part");
+            let bytes = std::fs::read(&path).map_err(|e| format!("读取暂存的图片失败：{e}"))?;
+            crate::clipboard::write_png(&bytes, 96)?;
+        }
+        Some(ppdesk_host::clip::ClipKind::Files) => {
+            let paths = clip_materialize_files(&root, &bid, &names)?;
+            crate::clipboard::write_files(&paths)?;
+        }
+        _ => return Err("类型无效".into()),
+    }
+    Ok(crate::clipboard::sequence() as u64)
+}
+
+#[tauri::command]
+pub async fn remote_clip_read(w: WebviewWindow) -> Result<String, String> {
+    require_viewer(&w)?;
+    Ok(crate::clipboard::read_text())
 }
 
 #[tauri::command]
@@ -805,6 +1217,142 @@ pub fn remote_clip_write(w: WebviewWindow, text: String) -> Result<(), String> {
         return Err("剪贴板内容过大".into());
     }
     crate::clipboard::write_text(&text)
+}
+
+#[tauri::command]
+pub async fn remote_viewer_recv_start(
+    w: WebviewWindow,
+    recv: tauri::State<'_, ViewerRecv>,
+    id: String,
+    name: String,
+    size: u64,
+) -> Result<(), String> {
+    require_viewer(&w)?;
+    let label = w.label().to_string();
+    recv.start(&label, &id, &name, size)
+}
+
+/// 被控端发来的文件分片：原始字节请求体，文件 id 在请求头 `ppdesk-id`
+#[tauri::command]
+pub async fn remote_viewer_recv_write(
+    w: WebviewWindow,
+    recv: tauri::State<'_, ViewerRecv>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<u64, String> {
+    require_viewer(&w)?;
+    let id = request
+        .headers()
+        .get("ppdesk-id")
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string)
+        .ok_or_else(|| "缺少文件编号".to_string())?;
+    let tauri::ipc::InvokeBody::Raw(data) = request.body() else {
+        return Err("需要二进制请求体".into());
+    };
+    if data.len() > 4 * 1024 * 1024 {
+        return Err("一次写入的数据过大".into());
+    }
+    let label = w.label().to_string();
+    recv.write(&label, &id, data)
+}
+
+#[tauri::command]
+pub async fn remote_viewer_recv_finish(
+    w: WebviewWindow,
+    recv: tauri::State<'_, ViewerRecv>,
+    id: String,
+) -> Result<String, String> {
+    require_viewer(&w)?;
+    let label = w.label().to_string();
+    recv.finish(&label, &id)
+}
+
+#[tauri::command]
+pub async fn remote_viewer_recv_cancel(
+    w: WebviewWindow,
+    recv: tauri::State<'_, ViewerRecv>,
+    id: String,
+) -> Result<(), String> {
+    require_viewer(&w)?;
+    let label = w.label().to_string();
+    recv.cancel(&label, &id);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn remote_viewer_recv_reveal(
+    w: WebviewWindow,
+    recv: tauri::State<'_, ViewerRecv>,
+    id: String,
+) -> Result<(), String> {
+    require_viewer(&w)?;
+    let label = w.label().to_string();
+    recv.reveal(&label, &id)
+}
+
+/// 被控端（本机）选文件发给控制端：选择框在应用进程里弹（提权宿主里 WebView2 自带的文件框不弹），
+/// 路径只登记进会话，不交给页面
+#[tauri::command]
+pub async fn remote_host_pick_files(
+    w: WebviewWindow,
+    manager: tauri::State<'_, HostManager>,
+    conn_id: String,
+) -> Result<Vec<RemotePickedFile>, String> {
+    require_main(&w)?;
+    if !manager.has_session(&conn_id) {
+        return Err("远程会话已结束".into());
+    }
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    w.app_handle()
+        .dialog()
+        .file()
+        .set_title(ppdesk_core::i18n::pick("选择要发送给控制端的文件", "Choose files to send to the controller"))
+        .set_parent(&w)
+        .pick_files(move |paths| {
+            let _ = tx.send(paths);
+        });
+    let picked = rx
+        .await
+        .map_err(|e| format!("选择文件失败：{e}"))?
+        .unwrap_or_default();
+    let mut out = Vec::new();
+    let mut jobs = Vec::new();
+    for path in picked {
+        let path = match path.into_path() {
+            Ok(p) => p,
+            Err(_) => continue,
+        };
+        let meta = match std::fs::metadata(&path) {
+            Ok(m) if m.is_file() => m,
+            _ => continue,
+        };
+        let id = ppdesk_host::clip::new_bid();
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "file".into());
+        out.push(RemotePickedFile { id: id.clone(), name: name.clone(), size: meta.len() });
+        jobs.push(ppdesk_host::HostSendFile { id, name, path, size: meta.len() });
+    }
+    if jobs.is_empty() {
+        return Ok(out);
+    }
+    manager.send_files(&conn_id, jobs)?;
+    Ok(out)
+}
+
+#[tauri::command]
+pub async fn remote_host_cancel_file(
+    w: WebviewWindow,
+    manager: tauri::State<'_, HostManager>,
+    conn_id: String,
+    id: String,
+) -> Result<(), String> {
+    require_main(&w)?;
+    if id.is_empty() || id.chars().count() > 64 {
+        return Ok(());
+    }
+    manager.cancel_file(&conn_id, &id)
 }
 
 /// 控制端 viewer 页面的 console 日志落到本机 `data/remote/logs/ppdesk.log`（PAGE 行），
@@ -852,5 +1400,104 @@ mod tests {
         assert!(files.read("viewer-a", &f.id, 0, 5).is_err());
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_dir(&dir);
+    }
+
+    #[test]
+    fn viewer_clip_batch_is_label_and_bid_scoped() {
+        let dir = std::env::temp_dir().join(format!("wb-remote-clip-prepare-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("a.bin");
+        std::fs::write(&path, [10u8, 11, 12, 13, 14]).unwrap();
+
+        let batch = ppdesk_host::clip::OutBatch {
+            bid: "bid-1".into(),
+            kind: ppdesk_host::clip::ClipKind::Files,
+            items: vec![ppdesk_host::clip::OutItem {
+                name: "a.bin".into(),
+                size: 5,
+                src: ppdesk_host::clip::ItemSrc::Path(path.clone()),
+            }],
+        };
+        let clip = ViewerClip::default();
+        clip.set_batch("viewer-a", batch);
+
+        let item = clip.take_item("viewer-a", "bid-1", 0).unwrap();
+        assert_eq!(item.name, "a.bin");
+        assert_eq!(ppdesk_host::clip::read_range(&item, 1, 3).unwrap(), vec![11, 12, 13]);
+        assert!(clip.take_item("viewer-b", "bid-1", 0).is_err(), "别的窗口取不到");
+        assert!(clip.take_item("viewer-a", "bid-other", 0).is_err(), "bid 不对取不到");
+        assert!(clip.take_item("viewer-a", "bid-1", 1).is_err(), "序号越界");
+
+        clip.clear_label("viewer-a");
+        assert!(clip.take_item("viewer-a", "bid-1", 0).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn clip_receive_writes_parts_and_materializes_names() {
+        let root = std::env::temp_dir().join(format!("wb-remote-clip-recv-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let bid = "abc-123";
+        clip_put_chunk(&root, bid, 0, 0, b"hello ").unwrap();
+        clip_put_chunk(&root, bid, 0, 6, b"world").unwrap();
+        clip_put_chunk(&root, bid, 1, 0, b"second").unwrap();
+        clip_put_chunk(&root, bid, 2, 0, b"third").unwrap();
+        assert!(clip_put_chunk(&root, "../escape", 0, 0, b"x").is_err(), "非法批次号被拒");
+        assert!(clip_put_chunk(&root, bid, ppdesk_host::clip::FILES_COUNT_MAX, 0, b"x").is_err());
+        assert!(clip_put_chunk(&root, bid, 0, ppdesk_host::clip::FILES_MAX, b"x").is_err());
+
+        let names = vec!["目录\\b.txt".to_string(), "目录/b.txt".to_string(), "c?.txt".to_string()];
+        let paths = clip_materialize_files(&root, bid, &names).unwrap();
+        assert_eq!(paths[0], root.join(bid).join("b.txt"));
+        assert_eq!(paths[1], root.join(bid).join("b (1).txt"), "同名文件加序号");
+        assert_eq!(paths[2], root.join(bid).join("c_.txt"), "非法字符被替换");
+        assert_eq!(std::fs::read(&paths[0]).unwrap(), b"hello world", "分片按偏移拼起来");
+        assert_eq!(std::fs::read(&paths[1]).unwrap(), b"second");
+        assert_eq!(std::fs::read(&paths[2]).unwrap(), b"third");
+        assert!(!root.join(bid).join("0.part").exists(), ".part 已改名");
+        assert!(clip_materialize_files(&root, bid, &names).is_err(), "part 已不存在");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn viewer_recv_streams_to_dir_and_cleans_partial() {
+        let dir = std::env::temp_dir().join(format!("wb-remote-recv-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let recv = ViewerRecv::default();
+
+        recv.start_in(&dir, "viewer-a", "f1", "../a.txt", 5).unwrap();
+        assert!(recv.write("viewer-b", "f1", b"x").is_err(), "别的窗口写不到");
+        assert_eq!(recv.write("viewer-a", "f1", b"he").unwrap(), 2);
+        assert!(recv.write("viewer-a", "f1", b"12345678").is_err(), "超过声明大小");
+        assert_eq!(recv.write("viewer-a", "f1", b"llo").unwrap(), 5);
+        let path = recv.finish("viewer-a", "f1").unwrap();
+        assert!(path.ends_with("a.txt"), "路径去掉父目录：{path}");
+        assert_eq!(std::fs::read(&path).unwrap(), b"hello");
+
+        recv.start_in(&dir, "viewer-a", "f2", "a.txt", 3).unwrap();
+        recv.write("viewer-a", "f2", b"abc").unwrap();
+        let p2 = recv.finish("viewer-a", "f2").unwrap();
+        assert!(p2.ends_with("a (1).txt"), "同名文件加序号：{p2}");
+        assert_eq!(std::fs::read(&p2).unwrap(), b"abc");
+
+        recv.start_in(&dir, "viewer-a", "f3", "part.bin", 10).unwrap();
+        recv.write("viewer-a", "f3", b"xy").unwrap();
+        assert_eq!(recv.finish("viewer-a", "f3"), Err("文件不完整".into()));
+        assert!(!dir.join("part.bin").exists(), "不完整的半截文件删掉");
+
+        recv.start_in(&dir, "viewer-a", "f4", "cancel.bin", 10).unwrap();
+        recv.write("viewer-a", "f4", b"ab").unwrap();
+        recv.cancel("viewer-a", "f4");
+        assert!(!dir.join("cancel.bin").exists(), "取消时删掉半截文件");
+
+        recv.start_in(&dir, "viewer-a", "f5", "open.bin", 10).unwrap();
+        recv.write("viewer-a", "f5", b"ab").unwrap();
+        recv.clear_label("viewer-a");
+        assert!(!dir.join("open.bin").exists(), "窗口关闭删掉没收完的");
+        assert!(std::path::Path::new(&path).is_file(), "已完成的本机文件保留");
+        assert!(std::path::Path::new(&p2).is_file());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

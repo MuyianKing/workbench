@@ -1,10 +1,29 @@
 # 远程协助（remote-desk）
 
 控制端（viewer）与被控端（host）之间的原生 WebRTC 会话：抓屏编码、键鼠注入、剪贴板 / 文件、光标同步与线路恢复。
-实现分布在 `src/remote*.rs`（Tauri 外壳）与 `crates/ppdesk-*`（会话 / 媒体 / RTC / 输入 / 信令）。
+实现分布在 `apps/desktop/src-tauri/src/remote*.rs`（Tauri 外壳：Core 装配、Ui 副作用、`remote_*` 命令、viewer 窗口）、
+`remote_host.rs` / `remote_service.rs`（被控端宿主与 WorkbenchRemote 服务）、`native.rs`（原生控制端外壳）、
+`crates/ppdesk-*` 与 `vendor/`（移植自 PPDesk 的八个 crate 与 webrtc-rs 补丁，许可与出处见根 `NOTICE`）、
+`apps/desktop/src/renderer/src/components/RemoteView.vue`（主界面页）、
+`apps/desktop/src/renderer/src/remote-viewer/`（控制端窗口：`main.ts` 桥 + 上游 `viewer.js` / `rtc-common.js` / `i18n.js` /
+`viewer.css` + `native-shim.js`）、`workbench/remote.ts` 与 `types/api/remote.ts`。
 
 ## 约束
 
+- **协议与安全逻辑原样复用**：SPAKE2、`fmac` 对 DTLS 指纹签名、SDP 严格检查与远端证书核对都在 `ppdesk-auth` /
+  `ppdesk-core` / `ppdesk-host` 里；不要跳过核对或改协议字段，否则无法与 PPDesk 互通、也会破坏中间人防护。
+- **会话与信令住 Rust**：`ppdesk_core::Core` 常驻（`remote::init` 创建），数据目录 `data/remote/`、日志
+  `data/remote/logs/ppdesk.log`；渲染层拿不到会话密钥 K，viewer 只经 `remote_viewer_*` / `remote_session_*` 命令与事件参与。
+- **窗口与角色隔离**：本机页命令只接受 `main` 窗口，控制端命令只接受 `viewer-*` 窗口；viewer 窗口独立 capability
+  `capabilities/remote-viewer.json`，只装适配层、不装 store、不 initState。
+- **局域网直连**：常驻 UDP 43789 广播发现同网段设备；开启「允许他人远程协助」后被控端回报设备信息与随机本机 TCP 信令端口，
+  `connect` / `signal` / `bye` 改走局域网 TCP，不下发 STUN/TURN，未发现或失败静默回退公网信令。
+- **开机服务**：`WorkbenchRemote`（LocalSystem）开机即起，经 `--remote-service` 在交互会话拉起 `--remote-host` 无界面被控端，
+  与主界面用 `host.pid` / `host.stop` 交接；托盘界面的登录任务仍只管 GUI 自启（见 [float-ball.md](float-ball.md)）。
+- **媒体管线不可妥协**：DXGI / WGC 抓屏 + GPU 转 NV12 + 硬件编码 MFT，H.265 优先、H.264 兜底；D3D11 纹理必须先
+  `download` 回系统内存 NV12 再喂编码器（直喂会雪崩）；默认画质 `hd` + 原画 `clarity=orig`；不靠降分辨率 / 帧率 / 码率换流畅。
+- **锁屏输入**：安全桌面走 SYSTEM 辅助进程（`--ppdesk-input-helper`，`CreateProcessWithTokenW` 拉起，跟随输入桌面并注入；
+  `Ctrl+Alt+Del` 经 `SendSAS`）；采集走 WGC（安全桌面）+ 会话合成光标。仅发布版（requireAdministrator）可用。
 - **ctrl 通道是有序可靠的 SCTP，只放低频、必须可靠的消息**（认证后的控制指令、ping/pong、键盘 / 点击、剪贴板控制等）。
   高频且丢了下一帧就会覆盖的光标更新不能走 ctrl：被控端单独建 `cursor` 通道（`ordered: false, max_retransmits: 0`），
   必须等控制端在 `net-caps` 里报 `cursorDc: true` 后才切过去；没报 / 通道未开 / 发送失败时回退 ctrl（兼容旧控制端）。
@@ -34,8 +53,38 @@
 - **弱网码率回升要重新等待稳定期**：`AbrState::recover` 每次 `Up` 后重置 `good_since`，下一次回升还要再隔 `RECOVER_AFTER_MS`（10s），
   避免一次 16% 丢包降档后几秒内又冲回 12 Mbps。
 - 控制端连续移动鼠标时 input 通道按 `MOVE_SEND_MIN_MS = 30ms` 节流（约 33 条/秒），减少 SCTP 小包数量。
+- **控制端改分辨率**（`viewer.js` 的「分辨率」菜单）：改的是对方系统分辨率（`res-set` / `res-reset`，断开后自动恢复原值）。
+  「匹配本地窗口」是**可勾选的自动模式**：勾选后窗口 resize（防抖 `RES_AUTO_DEBOUNCE_MS = 350ms`）按当前窗口尺寸重选对方支持的
+  最接近一档（`rtc-common.js` 的 `pickMatch`：不超过窗口、宽高比最接近，放不下退本地屏幕尺寸，再退最小档）；
+  选了具体分辨率、「恢复原分辨率」或切换显示器即取消勾选、保持固定，之后窗口 resize 不再改对方分辨率；修改失败时自动取消勾选。
+- **控制端发送文件不走 WebView2 文件框**（提权宿主里系统选择框静默不弹）：由 Rust `remote_viewer_pick_files` 弹框 +
+  不透明 id 登记路径；窗口非客户区拖入走 `viewer_drop.rs` 的 `WM_DROPFILES` 兜底。
+- **剪贴板同步只同步文本和图片**：沿用 PPDesk 协议走 ctrl 的 `clip` / `clip-caps` / `clip-sync` 与 file 通道带
+  `clip:{bid,kind,index,count}` 的 `file-start`；图片 ≤ 10MB（暂存目录只留最新一批，粘贴前不删）。系统剪贴板读写统一走
+  `clipboard.rs`（文本 `CF_UNICODETEXT`、图片优先注册格式 `PNG` 再退 `CF_DIBV5` / `CF_DIB`；`CF_HDROP` 读写保留用于兼容
+  PPDesk 客户端发来的剪贴板文件）。**剪贴板文件（`CF_HDROP`）不再自动同步**：文件可能很大，改走显式文件传输（见下）。
+  被控端 `HostEnv` 与控制端 `remote_clip_probe/prepare/read_range/put/apply` + `main.ts` 桥必须保持这组协议一致，
+  `clipPut` 走原始二进制请求体（headers 带 bid/index/offset，单次 ≤ 4MB），整批收齐后 `clipApply` 改名并写进系统剪贴板。
+- **文件传输双向都走 `file` 通道、共用传输面板并标明方向**：
+  - 控制端 → 被控端（控制端视角「传出」，被控端视角「传入」）：沿用 `file-start`（可带 `drop`）→ 16KB 分片 → `file-end`，
+    被控端 `FileRx` 落盘后回 `file-done`；
+  - 被控端 → 控制端（被控端视角「传出」，控制端视角「传入」）：被控端由主界面「远程协助」页活动会话条的「发送文件」
+    弹系统选择框（`remote_host_pick_files`，路径不交给页面），经 `outgoing.rs` 发 `hfile-start {id,name,size}` → 16KB 分片 →
+    `hfile-end`；控制端 `viewer.js` 按 `hfile-*` 收，经 `remote_viewer_recv_start/write/finish/cancel` 流式落盘到本机「下载」目录
+    （单次 IPC ≤ 4MB，攒约 1MB 一批），收齐后回 `file-done {id, path}` 或失败带 `error`；取消走 `file-cancel {id}`；
+    背压沿用 `file-pause` / `file-resume`（接收端未写盘超过 8MB 暂停、降到 2MB 恢复）；
+  - 两端传输记录共用一套状态（`queued / sending / waiting / done / failed / cancelled`，方向 `in / out`）：viewer 的「文件传输」
+    面板与主界面被控端的「文件传输」弹窗都显示「传入 / 传出」标签、进度条、取消 / 移除与打开所在目录；
+    被控端发完等控制端 `file-done` 确认（超时 `HOST_ACK_TIMEOUT = 30s` 失败）；被控端本机界面进度经 `HostEnv::file_update`
+    事件 `remote:host-files` 推给主窗口（`RemoteView.vue`）。
 
 ## 实现
+
+### 装配与副作用
+
+- `main.rs` 在 `setup` 里 `remote::init`，退出时 `remote::shutdown`；`ViewerSignal` 经 `remote:signal`
+  推给 `viewer-*` 窗口，`OpenViewer` 建 `remote-viewer.html` 窗口，`NativeOffer/NativeSignal/NativeStop` 路由到
+  `NativeManager`（`ppdesk-viewer` 收流硬解 + D3D11 交换链挂透明 WebView2 下面，画面位置由 `native_layout` 上报）。
 
 ### 数据通道
 
@@ -80,18 +129,28 @@
 - 控制端分辨率菜单经 ctrl 发 `res-get` / `res-set` / `res-reset`；被控端由 `ppdesk-host/src/resolution.rs` 改系统分辨率，
   返回 `res-list`（支持的档位、当前 / 原分辨率）与 `res-result`，会话结束自动恢复原分辨率（记录落在
   `<userData>/resolution-restore.json`，连接中断后下次启动兜底恢复）。
+- 状态在 `viewer.js` 的 `st.res`（`status` / `data` / `busy` / `match` / `matchAgain`）；`applyResMatch()` 在已勾选且当前模式与
+  目标不同时发 `res-set`，请求中再 resize 记 `matchAgain`，等 `res-list` 回来按最新窗口补一次；`clearResMatch()` 清勾选与待办定时器；
+  `window resize` 调 `scheduleResMatch()`（350ms 防抖）。
 - 「匹配本地窗口」：`rtc-common.js` 的 `pickMatch` 从对方支持的档位里选不超过本地窗口宽高、宽高比最接近的一档
-  （本地窗口放不下时退回本地屏幕尺寸，再不行取最小档）；菜单项是手动立即匹配一次的动作。
-- 控制端窗口 `resize` 时等同自动点一次「匹配本地窗口」：防抖 200ms（等最后一次大小变化）后按新窗口尺寸发 `res-set`，
-  只在画面已出（`streaming`）、分辨率列表已读成功、不在修改中且目标与当前分辨率不同时发送。
-  窗口变化时先记 `pendingMatch`：忙 / 还没出画面 / 列表未就绪时保留标记，等出画面、`res-list` 或修改结果返回后再检查。
-- 手动点具体分辨率、点「恢复原分辨率」或「匹配本地窗口」会取消尚未执行的 `pendingMatch`，避免定时器回来再覆盖手动选择。
+  （本地窗口放不下时退回本地屏幕尺寸，再不行取最小档）。菜单项是可勾选的自动模式：勾选后立即匹配一次，窗口 resize 时自动重选；
+  再点一次、选择具体分辨率、「恢复原分辨率」或切换显示器即取消勾选并保持固定；修改失败时自动取消勾选。
 - 控制端工具栏打开分辨率菜单时重新计算一次匹配目标，保证显示的是当前窗口尺寸下的档位。
 
-### 文件发送（控制端 → 被控端，`file` 通道）
+### 文件传输（双向，`file` 通道）
 
 - 控制端页面的 `R.sendFile` 每次从磁盘读 1MB，经 `remote_viewer_read_file`（二进制 IPC，不透明 id 只由 Rust 持有路径）
   按偏移取字节，再按 16KB 分片 `dc.send`；每发完一块回报一次进度（`rtc-common.js` 的 100ms 节流会让同步发完整块时只报过第一片）。
+- 被控端 → 控制端（`hfile-*`）：`ppdesk-host/src/outgoing.rs` 读 `HostSendFile` 分 1MB 块、切 16KB 发；`session.rs` 的
+  `host_out_queue` / `host_out_active` 与剪贴板图片发送共用 `clip.out_busy` 串行占用 `file` 通道（显式文件优先），
+  发完 `hfile-end` 后等控制端 `file-done` 确认（超时 30s 失败）；控制端 `ViewerRecv` 按 (窗口 label, 文件 id) 维护打开的
+  文件句柄，`remote_viewer_recv_start` 在系统「下载」目录用 `create_unique` 建文件（名称去非法字符、重名加序号），
+  `recv_write` 校验不超过声明大小，`recv_finish` 校验收齐 + `sync_all`；窗口销毁只清没完成的半截文件、保留已完成的；
+  `recv_cancel` / 失败均删半截文件。控制端的 `hostRecv` 把 16KB 分片攒成约 1MB 再交 Rust，未写盘超过 8MB 发 `file-pause`。
+- 被控端本机界面进度：会话在 `HostEnv::file_update` 回 `HostFileUpdate`（方向 `in/out`、状态、已传字节、本机保存路径 / 错误），
+  `remote_host.rs` 的 `Env` 把它作为 `remote:host-files` 事件推给 `main` 窗口；被控端接收控制端文件时按 `file-start`
+  建记录、按收到的分片累计进度、在 `file-done` 时置 `done / failed`；`RemoteView.vue` 用同一个列表显示「传入 / 传出」两向
+  进度，支持取消自己发出去的文件与打开收到的本机目录。
 - `remote_viewer_read_file` 标了 `#[tauri::command(async)]`（跑在线程池，不占主线程）；文件在传输途中被截断 / 改写时
   `ViewerFiles::read` 直接报错（读到不足请求字节），前端 `sendFile` 对空块也会抛错——两者都会让传输以「失败」结束，
   不能在 `while (sent < size)` 里原地空转（那样进度会永远停在 0%）。
@@ -103,20 +162,38 @@
   被控端发来 `file-pause` / `file-resume` 也各记一行（带当时的缓冲字节数）。
 - 传输面板默认停在右下角 `right: 16px; bottom: 64px`（避开底部任务栏）；标题栏可按住拖动到视口任意位置（拖动后按视口边界限制），
   右上角按钮把面板往右收起到窗口右边缘，只在右边缘露出一条「文件传输」标签，点标签展开；
-  收起与拖动位置只在当前窗口内保留。
-- 传输卡片上排队中 / 发送中的文件带「取消」图标：取消后记录直接从列表移除；发送中的置 `tf.cancelled`
+  收起与拖动位置只在当前窗口内保留。每条记录带「传入 / 传出」标签（相对控制端本机），进度按方向显示接收 / 发送文案，
+  传入完成显示「已保存到本机」并调 `remote_viewer_recv_reveal` 在本机资源管理器选中文件。
+- 传输卡片上排队中 / 发送中（含传入接收中）的文件带「取消」图标：取消后记录直接从列表移除；发送中的置 `tf.cancelled`
   并解除 `file-pause`，`sendFile` 在分片循环、读写等待与发 `file-end` 前检查取消，退出时经 `file` 通道发
   `{t:'file-cancel', id}`（旧版被控端会忽略，半截文件由下一次 `file-start` / 通道关闭时清理），新版被控端收到后
-  与 `abort()` 一样删掉没写完的文件且不回 `file-done`；控制端忽略已取消文件的 `file-done`。
+  与 `abort()` 一样删掉没写完的文件且不回 `file-done`；传入取消发 `file-cancel` 并删本机半截文件，被控端据此停发。
 - 已完成 / 失败的传输记录鼠标悬停时才显示删除图标，可单条移除；「清除已完成」批量清理已完成、失败记录。
   列表清空后传输面板自动隐藏。
 
+### 剪贴板同步实现
+
+- 被控端 `remote_host.rs` 的 `Env` 实现 `clip_probe`（`GetClipboardSequenceNumber` + 格式探测：`CF_DIB` / `CF_DIBV5` / `PNG` →
+  图片；`CF_HDROP` 不参与同步）/ `read_clip_media` / `write_clip_media` / `read_clipboard`，`ppdesk-host` 会话每秒轮询
+  （文本优先，内容指纹去重）；控制端 `ViewerClip` 暂存 `clipPrepare` 拍下的 `OutBatch`（按 viewer 窗口 label 隔离）与
+  `clipPut` 写入的 `.part` 分片（`begin_recv` 换 bid 时清理旧批），`clipApply` 写图片剪贴板（`CF_DIB` / `CF_DIBV5` 解回来验过往返）。
+
+### 测试
+
+- 各 crate 自带 `#[cfg(test)]` 用例（认证、会话状态机、ABR、H.265 解包 / SPS 等），`pnpm run verify:rust` 会编译但不执行
+  依赖 crate 内测试；单独跑用 `cargo test --manifest-path apps/desktop/src-tauri/crates/<crate>/Cargo.toml`。
+
 ### 涉及文件
 
+- `apps/desktop/src-tauri/src/clipboard.rs`
+- `apps/desktop/src-tauri/src/remote.rs`（`ViewerFiles` / `ViewerClip` / `ViewerRecv` / `remote_viewer_*` / `remote_clip_*` / `remote_host_*`）
+- `apps/desktop/src-tauri/src/remote_host.rs`、`remote_service.rs`
 - `apps/desktop/src-tauri/crates/ppdesk-host/src/session.rs`
+- `apps/desktop/src-tauri/crates/ppdesk-host/src/outgoing.rs`（被控端 → 控制端文件发送）
 - `apps/desktop/src-tauri/crates/ppdesk-host/src/lib.rs`
 - `apps/desktop/src-tauri/crates/ppdesk-viewer/src/session.rs`
-- `apps/desktop/src-tauri/src/remote.rs`（`ViewerFiles` / `remote_viewer_read_file`）
+- `apps/desktop/src/renderer/src/components/RemoteView.vue`（被控端「发送文件」与传输弹窗）
 - `apps/desktop/src/renderer/src/remote-viewer/viewer.js`
+- `apps/desktop/src/renderer/src/remote-viewer/main.ts`
 - `apps/desktop/src/renderer/src/remote-viewer/native-shim.js`
 - `apps/desktop/src/renderer/src/remote-viewer/rtc-common.js`

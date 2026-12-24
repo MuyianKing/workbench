@@ -13,6 +13,7 @@ pub mod cursor;
 pub mod drop_dir;
 pub mod files;
 pub mod log_tail;
+pub mod outgoing;
 pub mod resolution;
 pub mod rtc_conn;
 pub mod session;
@@ -55,6 +56,32 @@ pub trait HostEnv: Send + Sync + 'static {
     /// 控制端请求在发送端打开已保存文件所在目录（传输卡片上的文件夹图标）：在被控端用资源管理器选中该文件。
     /// 默认什么都不做（单测 / 不支持的平台）
     fn reveal_file(&self, _conn_id: &str, _path: &str) {}
+    /// 文件传输状态更新（发给本机界面显示进度）：发送（out）与接收（in）都报
+    fn file_update(&self, _conn_id: &str, _ev: &HostFileUpdate) {}
+}
+
+/// 被控端（本机）要发给控制端的文件
+#[derive(Clone, Debug)]
+pub struct HostSendFile {
+    pub id: String,
+    pub name: String,
+    pub path: PathBuf,
+    pub size: u64,
+}
+
+/// 文件传输状态更新（被控端会话 → 本机界面）
+#[derive(Clone, Debug)]
+pub struct HostFileUpdate {
+    pub id: String,
+    pub name: String,
+    pub size: u64,
+    pub sent: u64,
+    /// "out" = 本机发给控制端；"in" = 控制端发给本机
+    pub direction: &'static str,
+    /// queued / sending / waiting / done / failed / cancelled
+    pub state: &'static str,
+    pub path: String,
+    pub error: String,
 }
 
 #[derive(Clone, Debug)]
@@ -121,6 +148,8 @@ pub fn panic_message(p: &(dyn std::any::Any + Send)) -> String {
 enum Cmd {
     Signal(Value),
     Stop,
+    SendFiles(Vec<HostSendFile>),
+    CancelFile(String),
 }
 
 /// 一个被控端会话的句柄（会话本身在 tokio 任务里跑）
@@ -155,6 +184,16 @@ impl HostSession {
     /// 会话已在 SessionManager 里结束：清理（不再回调 close）
     pub fn stop(&self) {
         let _ = self.tx.send(Cmd::Stop);
+    }
+
+    /// 本机（被控端）选择文件发给控制端
+    pub fn send_files(&self, files: Vec<HostSendFile>) {
+        let _ = self.tx.send(Cmd::SendFiles(files));
+    }
+
+    /// 取消本机正在发（或排队）的一个文件
+    pub fn cancel_file(&self, id: String) {
+        let _ = self.tx.send(Cmd::CancelFile(id));
     }
 }
 

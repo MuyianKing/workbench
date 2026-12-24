@@ -39,7 +39,7 @@
   // ctrl 通道打开后这么久还没收到 res-list：对方是不支持分辨率功能的旧版本
   var RES_OLD_MS = 4000;
   var RES_BUSY_MS = 20000;       // 修改分辨率迟迟没有结果时解除「修改中」
-  var RES_AUTO_DEBOUNCE_MS = 200; // 窗口大小变化后等这么久再自动匹配对方分辨率（避免拖动窗口时连续改）
+  var RES_AUTO_DEBOUNCE_MS = 350; // 窗口大小变化后等这么久再自动匹配对方分辨率（避免拖动窗口时连续改）
   var CLARITY_KEY = 'ppdesk.viewer.clarity.';  // + 对方 ID：记住每台设备选的传输清晰度
 
   var ICONS = {
@@ -113,8 +113,8 @@
     pointerOnPicture: true,  // 本机鼠标是否在画面内容上（object-fit 留出的黑边、原始大小时窗口外的部分不算）
     vlog: null,
     // 对方屏幕分辨率：status unknown（还没收到）| loading | ok | unsupported | old（对方旧版本）
-    // pendingMatch = 窗口尺寸变了、待检查是否要自动匹配对方分辨率
-    res: { status: 'unknown', data: null, busy: false, pendingMatch: false },
+    // match：勾选「匹配本地窗口」后，窗口 resize 时自动改成最接近的一档；选了具体分辨率就取消
+    res: { status: 'unknown', data: null, busy: false, match: false, matchAgain: false },
     clarity: 'orig'         // 传输清晰度（rtc-common CLARITY）：默认原画
   };
 
@@ -795,7 +795,7 @@
     applyScale();
     focusStage();
     tbOnStreaming();
-    if (st.res.pendingMatch) scheduleAutoMatch();
+    if (st.res.match) scheduleResMatch();
   }
 
   var video = $('video');
@@ -926,9 +926,13 @@
     var prev = st.currentDisplay;
     st.displays = msg.list;
     st.currentDisplay = msg.current;
+    if (prev != null && String(prev) !== String(msg.current)) {
+      // 换显示器后原来的自动匹配不再适用（新显示器档位不同），取消勾选
+      clearResMatch();
+      toast(t('已切换到 {name}', { name: displayName(msg.current) }));
+    }
     renderDisplays();
     renderResMenu();
-    if (prev != null && String(prev) !== String(msg.current)) toast(t('已切换到 {name}', { name: displayName(msg.current) }));
   }
 
   // ================================================================ 分辨率
@@ -978,7 +982,12 @@
       st.res.status = msg.supported ? 'ok' : 'unsupported';
     }
     renderResMenu();
-    if (st.res.pendingMatch && st.res.status === 'ok') scheduleAutoMatch();
+    if (!msg.loading && st.res.status !== 'ok') clearResMatch();
+    // 修改分辨率期间窗口又 resize 过：等这次改完、新的档位列表回来后按最新窗口再匹配一次
+    if (!msg.loading && st.res.match && st.res.matchAgain && st.res.status === 'ok') {
+      st.res.matchAgain = false;
+      applyResMatch();
+    }
   }
 
   function onResResult(msg) {
@@ -987,12 +996,13 @@
     if (msg.ok) {
       toast(msg.reset ? t('已恢复对方原来的分辨率') : t('已把对方分辨率改为 {size}，断开连接后会自动恢复', { size: msg.w + '×' + msg.h }), 4000);
     } else {
+      // 自动匹配失败（对方不支持 / 系统拒绝）就取消勾选，避免窗口一 resize 又反复失败
+      st.res.matchAgain = false;
+      st.res.match = false;
       var why = resReasonText(msg.reason, peerText(msg.code, msg.args, msg.msg));
       toast(msg.reset ? t('恢复对方分辨率失败：{msg}', { msg: why }) : t('修改对方分辨率失败：{msg}', { msg: why }), 5000);
     }
     renderResMenu();
-    // 请求期间窗口又变了：等被控端随后发来的 res-list 刷新当前分辨率后再匹配一次
-    if (st.res.pendingMatch && !msg.ok) scheduleAutoMatch();
   }
 
   /** 「匹配本地窗口」的目标：不超过本窗口（放不下时用本地屏幕）尺寸、宽高比最接近的一档 */
@@ -1011,27 +1021,27 @@
     return !!(d.modes && d.modes.some(function (m) { return m.cur && m.w === w && m.h === h; }));
   }
 
-  /** 窗口大小变化：防抖后按新窗口尺寸自动匹配对方分辨率 */
-  function queueAutoMatch() {
-    st.res.pendingMatch = true;
-    scheduleAutoMatch();
-  }
-
-  /** 稍后检查待匹配的窗口尺寸；忙 / 还没出画面时保留 pendingMatch，等出画面 / res-list / 修改结果后再检查 */
-  function scheduleAutoMatch(delay) {
-    if (!st.res.pendingMatch) return;
-    setTimer('resAuto', runAutoMatch, delay == null ? RES_AUTO_DEBOUNCE_MS : delay);
-  }
-
-  function runAutoMatch() {
-    if (!st.res.pendingMatch) return;
-    if (st.phase !== 'streaming' || st.res.status !== 'ok' || st.res.busy) return;
-    var d = st.res.data;
+  /** 勾选了「匹配本地窗口」时，把对方分辨率改成当前窗口最匹配的一档（已经是就不动） */
+  function applyResMatch() {
+    if (!st.res.match || st.res.status !== 'ok') return;
+    if (st.res.busy) { st.res.matchAgain = true; return; }
     var m = resMatchTarget();
-    st.res.pendingMatch = false;
-    if (!d || !m || isResCurrent(d, m.w, m.h)) return;
+    if (!m) return;
+    if (isResCurrent(st.res.data, m.w, m.h)) return;
     console.log('[分辨率] 自动匹配窗口 → ' + m.w + '×' + m.h); // i18n-ignore
     requestResolution(m.w, m.h, { auto: true });
+  }
+
+  function scheduleResMatch() {
+    clearTimer('resMatch');
+    if (!st.res.match) return;
+    setTimer('resMatch', function () { applyResMatch(); }, RES_AUTO_DEBOUNCE_MS);
+  }
+
+  function clearResMatch() {
+    st.res.match = false;
+    st.res.matchAgain = false;
+    clearTimer('resMatch');
   }
 
   function menuEl(tag, cls, text) {
@@ -1087,8 +1097,9 @@
     } else {
       var match = resMatchTarget();
       list.appendChild(menuItem({ res: 'match' }, t('匹配本地窗口'), match ? sizeText(match) : t('无合适的档位'), {
-        disabled: r.busy || !match,
-        title: t('选一个不超过本窗口大小、宽高比最接近的分辨率，画面不用缩放；窗口大小变化时也会自动重新匹配')
+        selected: !!r.match,
+        disabled: r.busy || (!match && !r.match),
+        title: t('勾选后窗口大小变化时自动调整对方分辨率；选择其他分辨率后保持固定')
       }));
       if (d.original) {
         list.appendChild(menuItem({ res: 'reset' }, t('恢复原分辨率'), sizeText(d.original), { disabled: r.busy }));
@@ -1103,7 +1114,7 @@
         if (m.cur) tags.push(t('当前'));
         if (m.rec) tags.push(t('推荐'));
         list.appendChild(menuItem({ res: m.w + 'x' + m.h }, m.w + ' × ' + m.h, tags.join(' · '), {
-          selected: !!m.cur,
+          selected: !r.match && !!m.cur,
           disabled: r.busy,
           smallClass: m.cur ? 'tag-cur' : m.rec ? 'tag-rec' : ''
         }));
@@ -1154,22 +1165,28 @@
       toast(t('正在重新读取对方支持的分辨率…'), 2000);
       renderResMenu();
     } else if (key === 'match') {
-      clearTimer('resAuto');
-      st.res.pendingMatch = false;
-      var m = resMatchTarget();
-      if (m) requestResolution(m.w, m.h);
+      if (st.res.busy) return;
+      if (st.res.match) {
+        clearResMatch();
+        renderResMenu();
+      } else {
+        var m = resMatchTarget();
+        if (!m) return;
+        st.res.match = true;
+        st.res.matchAgain = false;
+        renderResMenu();
+        applyResMatch();
+      }
     } else if (key === 'reset') {
       if (st.res.busy || !sendCtrl({ t: 'res-reset' })) return;
-      clearTimer('resAuto');
-      st.res.pendingMatch = false;
+      clearResMatch();
       st.res.busy = true;
       setTimer('resBusy', function () { st.res.busy = false; renderResMenu(); }, RES_BUSY_MS);
       renderResMenu();
     } else {
       var p = /^(\d+)x(\d+)$/.exec(key);
       if (p) {
-        clearTimer('resAuto');
-        st.res.pendingMatch = false;
+        clearResMatch();
         requestResolution(Number(p[1]), Number(p[2]));
       }
     }
@@ -1884,9 +1901,9 @@
   }
   window.addEventListener('resize', function () {
     renderRemoteCursor();
-    queueAutoMatch();
     clearTimer('fsSync');
     st.timers.fsSync = setTimeout(syncFullScreen, 200);
+    scheduleResMatch();
   });
 
   // 快捷键菜单：按被控端系统给出常用组合（函数里求值，显示时才 t()，切换语言后取到的是当前语言）
@@ -2177,15 +2194,29 @@
 
   var transfers = [];
   var sendingFiles = false;
+  /** 单次 fileRecvWrite 批量（16KB 一条 IPC 太碎，攒到约 1MB 再写盘） */
+  var HOST_RECV_BATCH = 1024 * 1024;
+  /** 接收端背压：未写盘的字节超过这个值发 file-pause，降到低位再 file-resume */
+  var HOST_RECV_HIGH = 8 * 1024 * 1024;
+  var HOST_RECV_LOW = 2 * 1024 * 1024;
+  /** 正在接收的被控端文件（hfile-start → 二进制分片 → hfile-end） */
+  var hostRecv = null;
 
   function bindFile(ch) {
     st.file = ch;
     ch.binaryType = 'arraybuffer';
     ch.onopen = function () { pumpFiles(); };
     ch.onmessage = function (e) {
-      if (typeof e.data !== 'string') { clipRecvBytes(e.data); return; }
+      if (typeof e.data !== 'string') {
+        if (hostRecv) hostRecvBytes(e.data); else clipRecvBytes(e.data);
+        return;
+      }
       var msg = R.parseJson(e.data);
       if (!msg) return;
+      // 被控端发来的普通文件（显式传输：hfile-start → 二进制分片 → hfile-end）
+      if (msg.t === 'hfile-start') { hostRecvStart(msg); return; }
+      if (msg.t === 'hfile-end') { hostRecvEnd(msg); return; }
+      if (msg.t === 'file-cancel') { hostRecvHostCancel(msg); return; }
       // 被控端发来的剪贴板图片 / 文件（带 clip 字段的 file-start / file-end）
       if (msg.t === 'file-start' && msg.clip) { clipRecvStart(msg); return; }
       if (msg.t === 'file-end' && clipIn && msg.id === clipIn.id) { clipRecvEnd(); return; }
@@ -2211,6 +2242,146 @@
     ch.onclose = function () { failPendingTransfers(t('连接已断开')); };
   }
 
+  function sendFileMsg(obj) {
+    if (!st.file || st.file.readyState !== 'open') return false;
+    try { st.file.send(JSON.stringify(obj)); return true; } catch (e) { return false; }
+  }
+
+  function progressTransfer(tf, sent) {
+    tf.sent = sent;
+    var now = Date.now();
+    if (!tf._renderAt || now - tf._renderAt >= 100 || sent >= tf.size) {
+      tf._renderAt = now;
+      renderTransfer(tf);
+    }
+  }
+
+  /** 等排队的写入都结束后再取消 / 删半截文件，避免 Windows 上写句柄占着删不掉 */
+  function hostRecvCancelLocal(rec) {
+    if (!rec || !ED.fileRecvCancel) return;
+    rec.chain = Promise.resolve(rec.chain).catch(function () {}).then(function () {
+      return ED.fileRecvCancel(rec.id).catch(function () { /* ignore */ });
+    });
+  }
+
+  function hostRecvFail(rec, e) {
+    if (!rec || rec.failed) return;
+    rec.failed = true;
+    var msg = (e && e.message) || (e ? String(e) : t('接收失败'));
+    if (rec.tf.status === 'sending' || rec.tf.status === 'finishing') {
+      rec.tf.status = 'failed';
+      rec.tf.error = msg;
+      renderTransfer(rec.tf);
+    }
+    hostRecvCancelLocal(rec);
+    sendFileMsg({ t: 'file-done', id: rec.id, path: '', error: msg });
+    if (hostRecv === rec) hostRecv = null;
+  }
+
+  function hostRecvFlush(rec) {
+    if (!rec.bufBytes) return;
+    var bytes = rec.bufBytes;
+    var all = new Uint8Array(bytes);
+    var off = 0;
+    rec.buf.forEach(function (b) { var u = new Uint8Array(b); all.set(u, off); off += u.byteLength; });
+    rec.buf = [];
+    rec.bufBytes = 0;
+    rec.chain = rec.chain.then(function () {
+      if (rec.failed) return null;
+      return ED.fileRecvWrite(rec.id, all).then(function () {
+        rec.pending = Math.max(0, rec.pending - bytes);
+        if (rec.paused && rec.pending < HOST_RECV_LOW) {
+          rec.paused = false;
+          sendFileMsg({ t: 'file-resume' });
+        }
+      }, function (e) { hostRecvFail(rec, e); });
+    });
+  }
+
+  function hostRecvStart(msg) {
+    var id = String(msg.id || '');
+    var name = String(msg.name || '');
+    var size = Number(msg.size);
+    if (!id || id.length > 64 || !name || !isFinite(size) || size < 0) {
+      if (id) sendFileMsg({ t: 'file-done', id: id, path: '', error: t('收到的文件信息无效') });
+      return;
+    }
+    size = Math.floor(size);
+    if (hostRecv) {
+      var old = hostRecv;
+      hostRecv = null;
+      old.failed = true;
+      hostRecvCancelLocal(old);
+      if (old.tf.status === 'sending') {
+        old.tf.status = 'failed';
+        old.tf.error = t('已被新传输中断');
+        renderTransfer(old.tf);
+      }
+    }
+    var tf = { id: id, direction: 'in', name: name, size: size, sent: 0, status: 'sending', path: '', error: '', el: null, cancelled: false };
+    transfers.push(tf);
+    $('transfers').classList.add('show');
+    renderTransfer(tf);
+    var rec = { id: id, tf: tf, size: size, pending: 0, paused: false, buf: [], bufBytes: 0, ending: false, failed: false, chain: Promise.resolve() };
+    hostRecv = rec;
+    var ready = Promise.resolve().then(function () { return ED.fileRecvStart(id, name, size); });
+    rec.chain = ready.then(function () {}, function (e) { hostRecvFail(rec, e); });
+  }
+
+  function hostRecvBytes(buf) {
+    var rec = hostRecv;
+    if (!rec || rec.failed) return;
+    var len = buf && buf.byteLength ? buf.byteLength : 0;
+    if (!len) return;
+    if (rec.tf.sent + len > rec.size) { hostRecvFail(rec, new Error(t('收到的数据超过声明大小'))); return; }
+    rec.buf.push(buf);
+    rec.bufBytes += len;
+    rec.pending += len;
+    progressTransfer(rec.tf, rec.tf.sent + len);
+    if (rec.pending >= HOST_RECV_HIGH && !rec.paused) {
+      rec.paused = true;
+      sendFileMsg({ t: 'file-pause' });
+    }
+    if (rec.bufBytes >= HOST_RECV_BATCH) hostRecvFlush(rec);
+  }
+
+  function hostRecvEnd(msg) {
+    var rec = hostRecv;
+    if (!rec || rec.failed || String(msg.id) !== rec.id || rec.ending) return;
+    rec.ending = true;
+    rec.tf.status = 'finishing';
+    renderTransfer(rec.tf);
+    hostRecvFlush(rec);
+    rec.chain = rec.chain.then(function () {
+      if (rec.failed) return null;
+      if (rec.tf.sent !== rec.size) { hostRecvFail(rec, new Error(t('文件不完整'))); return null; }
+      return ED.fileRecvFinish(rec.id).then(function (path) {
+        if (rec.failed) return;
+        rec.tf.status = 'done';
+        rec.tf.path = String(path || '');
+        rec.tf.sent = rec.size;
+        renderTransfer(rec.tf);
+        sendFileMsg({ t: 'file-done', id: rec.id, path: rec.tf.path });
+        toast(t('已收到「{name}」并保存到本机下载目录', { name: rec.tf.name }), 3000);
+        if (hostRecv === rec) hostRecv = null;
+      }, function (e) { hostRecvFail(rec, e); });
+    });
+  }
+
+  /** 被控端取消 / 中止了它发来的文件 */
+  function hostRecvHostCancel(msg) {
+    var rec = hostRecv;
+    if (!rec || String(msg.id) !== rec.id) return;
+    hostRecv = null;
+    rec.failed = true;
+    hostRecvCancelLocal(rec);
+    if (rec.tf.status === 'sending' || rec.tf.status === 'finishing') {
+      rec.tf.status = 'failed';
+      rec.tf.error = t('对方已取消发送');
+      renderTransfer(rec.tf);
+    }
+  }
+
   /** 把 Rust 端登记的文件伪装成 File（R.sendFile 只用 name / size / slice(a,b).arrayBuffer()），字节按需经 Rust 读 */
   function pickedFileLike(f) {
     return {
@@ -2229,7 +2400,7 @@
     if (st.phase !== 'streaming') return;
     if (!files.length) return;
     files.forEach(function (f) {
-      var tf = { id: R.uuid(), file: f, name: f.name, size: f.size, sent: 0, status: 'queued', path: '', error: '', el: null, drop: drop || null, cancelled: false };
+      var tf = { id: R.uuid(), direction: 'out', file: f, name: f.name, size: f.size, sent: 0, status: 'queued', path: '', error: '', el: null, drop: drop || null, cancelled: false };
       transfers.push(tf);
       renderTransfer(tf);
     });
@@ -2460,8 +2631,19 @@
 
   function failPendingTransfers(why) {
     clipJobs.length = 0;
+    if (hostRecv) {
+      var rec = hostRecv;
+      hostRecv = null;
+      rec.failed = true;
+      hostRecvCancelLocal(rec);
+      if (rec.tf.status === 'sending' || rec.tf.status === 'finishing') {
+        rec.tf.status = 'failed';
+        rec.tf.error = why;
+        renderTransfer(rec.tf);
+      }
+    }
     transfers.forEach(function (tf) {
-      if (tf.status === 'queued' || tf.status === 'sending' || tf.status === 'waiting') {
+      if (tf.status === 'queued' || tf.status === 'sending' || tf.status === 'waiting' || tf.status === 'finishing') {
         tf.status = 'failed';
         tf.error = why;
         tf.file = null;
@@ -2483,9 +2665,25 @@
     }
   }
 
-  /** 取消排队中 / 发送中的文件：记录直接从列表移除；发送中的由 sendFile 检测 tf.cancelled 退出并通知被控端删掉半截文件 */
+  /** 取消排队中 / 发送中 / 接收中的文件：记录直接从列表移除；发送中的由 sendFile 检测 tf.cancelled 退出并通知对端 */
   function cancelTransfer(tf) {
-    if (!tf || (tf.status !== 'queued' && tf.status !== 'sending')) return;
+    if (!tf) return;
+    if (tf.direction === 'in') {
+      if (tf.status !== 'sending' && tf.status !== 'finishing') return;
+      tf.cancelled = true;
+      if (hostRecv && hostRecv.tf === tf) {
+        var rec = hostRecv;
+        hostRecv = null;
+        rec.failed = true;
+        hostRecvCancelLocal(rec);
+        sendFileMsg({ t: 'file-cancel', id: rec.id });
+      }
+      tf.status = 'cancelled';
+      vlog('file-cancel', tf.name); // i18n-ignore
+      removeTransfer(tf);
+      return;
+    }
+    if (tf.status !== 'queued' && tf.status !== 'sending') return;
     tf.cancelled = true;
     // 被控端正在 file-pause 等写盘时先解除暂停，sendFile 才能尽快醒来看到取消
     if (tf.status === 'sending' && st.file) R.setFilePaused(st.file, false);
@@ -2500,7 +2698,7 @@
     if (!tf.el) {
       tf.el = document.createElement('div');
       tf.el.className = 'tf';
-      tf.el.innerHTML = '<div class="tf-row"><span class="tf-name"></span><span class="tf-size"></span>' +
+      tf.el.innerHTML = '<div class="tf-row"><span class="tf-dir"></span><span class="tf-name"></span><span class="tf-size"></span>' +
         '<button class="tf-cancel" type="button" title="取消传输" aria-label="取消传输" hidden>' +
         '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>' +
         '<button class="tf-open" type="button" title="打开文件所在目录" aria-label="打开文件所在目录" hidden>' +
@@ -2516,19 +2714,26 @@
       tf.el.querySelector('.tf-remove').addEventListener('click', function () { removeTransfer(tf); });
       $('transfers-list').appendChild(tf.el);
     }
+    var incoming = tf.direction === 'in';
+    var dirEl = tf.el.querySelector('.tf-dir');
+    dirEl.textContent = incoming ? t('传入') : t('传出');
+    dirEl.className = 'tf-dir ' + (incoming ? 'in' : 'out');
     var pct = tf.size ? Math.floor((tf.sent / tf.size) * 100) : (tf.status === 'queued' ? 0 : 100);
-    if (tf.status === 'done') pct = 100;
-    tf.el.className = 'tf ' + tf.status;
+    if (tf.status === 'done' || tf.status === 'finishing') pct = 100;
+    tf.el.className = 'tf ' + tf.status + (incoming ? ' in' : ' out');
     tf.el.querySelector('.tf-bar span').style.width = pct + '%';
     tf.el.querySelector('.tf-cancel').hidden = !(tf.status === 'queued' || tf.status === 'sending');
     tf.el.querySelector('.tf-open').hidden = !(tf.status === 'done' && tf.path);
     tf.el.querySelector('.tf-remove').hidden = !(tf.status === 'done' || tf.status === 'failed');
     var text;
     switch (tf.status) {
-      case 'queued': text = t('等待发送…'); break;
-      case 'sending': text = t('发送中 {pct}%（{sent} / {size}）', { pct: pct, sent: R.formatBytes(tf.sent), size: R.formatBytes(tf.size) }); break;
+      case 'queued': text = incoming ? t('等待接收…') : t('等待发送…'); break;
+      case 'sending': text = incoming
+        ? t('接收中 {pct}%（{sent} / {size}）', { pct: pct, sent: R.formatBytes(tf.sent), size: R.formatBytes(tf.size) })
+        : t('发送中 {pct}%（{sent} / {size}）', { pct: pct, sent: R.formatBytes(tf.sent), size: R.formatBytes(tf.size) }); break;
+      case 'finishing': text = t('保存中…'); break;
       case 'waiting': text = t('等待对方保存…'); break;
-      case 'done': text = t('已保存到对方：{path}', { path: tf.path }); break;
+      case 'done': text = incoming ? t('已保存到本机：{path}', { path: tf.path }) : t('已保存到对方：{path}', { path: tf.path }); break;
       case 'failed': text = t('失败：{error}', { error: tf.error }); break;
       case 'cancelled': text = t('已取消'); break;
       default: text = '';
@@ -2538,9 +2743,16 @@
     s.title = text;
   }
 
-  /** 在对方电脑上打开已保存文件所在目录（传输卡片上的文件夹图标，经 ctrl 通道让被控端调资源管理器选中它） */
+  /** 打开已保存文件所在目录：传入的文件在本机资源管理器选中，传出的让对方资源管理器选中 */
   function openSavedFolder(tf) {
     if (!tf || !tf.path || tf.status !== 'done') return;
+    if (tf.direction === 'in') {
+      if (!ED.revealReceived) return;
+      Promise.resolve(ED.revealReceived(tf.id)).catch(function (e) {
+        toast(t('打开文件失败：{msg}', { msg: (e && e.message) || e }), 3000);
+      });
+      return;
+    }
     if (!sendCtrl({ t: 'reveal-file', path: tf.path })) toast(t('连接已断开，未能打开对方文件夹'));
   }
 

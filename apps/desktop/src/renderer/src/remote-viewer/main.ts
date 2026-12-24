@@ -5,14 +5,20 @@
  *
  * 这个窗口只装适配层，不装主界面那套 store（它是独立的 JS 上下文）。
  */
-import type { RemoteDropResult, RemotePickedFile, RemoteViewerSession } from '@/types'
+import type { RemoteClipPrepare, RemoteClipProbe, RemoteDropResult, RemotePickedFile, RemoteViewerSession } from '@/types'
 /** 原生控制端垫片：收到 {kind:'offer', native:true} 时替换 window.RTCPeerConnection（上游脚本，eslint 排除） */
 // @ts-expect-error 上游普通脚本，无类型声明
 import { createNativeShim } from './native-shim.js'
 import './viewer.css'
 
 interface TauriGlobal {
-  core?: { invoke: (command: string, args?: Record<string, unknown>) => Promise<unknown> }
+  core?: {
+    invoke: (
+      command: string,
+      args?: Record<string, unknown> | Uint8Array,
+      options?: { headers?: Record<string, string> },
+    ) => Promise<unknown>
+  }
   event?: { listen: (event: string, handler: (event: { payload: unknown }) => void) => Promise<() => void> }
   webviewWindow?: {
     getCurrentWebviewWindow?: () => {
@@ -38,6 +44,20 @@ function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   if (!T?.core?.invoke)
     return Promise.reject(new Error('Tauri 运行时不可用'))
   return T.core.invoke(cmd, args ?? {}) as Promise<T>
+}
+
+/** 只发这一段字节：subarray 可能共享底层大缓冲，交给 Tauri 前先裁出来 */
+function exactBytes(bytes: Uint8Array): Uint8Array {
+  return bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
+    ? bytes
+    : bytes.slice()
+}
+
+/** 原始字节请求体（Tauri 的二进制 IPC：第二个参数是 Uint8Array，附带 headers） */
+function callRaw<T>(cmd: string, body: Uint8Array, headers: Record<string, string>): Promise<T> {
+  if (!T?.core?.invoke)
+    return Promise.reject(new Error('Tauri 运行时不可用'))
+  return T.core.invoke(cmd, exactBytes(body), { headers }) as Promise<T>
 }
 
 function fire(cmd: string, args?: Record<string, unknown>): void {
@@ -147,6 +167,44 @@ function setupBridge(): void {
     readClipboard: () => call<string>('remote_clip_read'),
     writeClipboard: (text: string) => call<void>('remote_clip_write', {
       text: String(text),
+    }),
+    // 剪贴板图片 / 文件同步：探测当前剪贴板、按 bid 拍一批、按范围读字节（发方向）；
+    // 收方向把收到的分片写进暂存（二进制请求体 + headers），整批齐了再放进系统剪贴板
+    clipProbe: () => call<RemoteClipProbe>('remote_clip_probe'),
+    clipPrepare: () => call<RemoteClipPrepare>('remote_clip_prepare'),
+    clipReadRange: (bid: string, index: number, offset: number, len: number) => call<ArrayBuffer>('remote_clip_read_range', {
+      bid: String(bid),
+      index: Math.max(0, Math.floor(Number(index) || 0)),
+      offset: Math.max(0, Math.floor(Number(offset) || 0)),
+      len: Math.max(0, Math.floor(Number(len) || 0)),
+    }),
+    clipPut: (bid: string, index: number, offset: number, bytes: Uint8Array) => callRaw<void>('remote_clip_put', bytes, {
+      'ppdesk-bid': String(bid),
+      'ppdesk-index': String(Math.max(0, Math.floor(Number(index) || 0))),
+      'ppdesk-offset': String(Math.max(0, Math.floor(Number(offset) || 0))),
+    }),
+    // 被控端发来的普通文件（hfile-*）：流式落盘到本机下载目录，按文件 id 维护句柄
+    fileRecvStart: (id: string, name: string, size: number) => call<void>('remote_viewer_recv_start', {
+      id: String(id),
+      name: String(name),
+      size: Math.max(0, Math.floor(Number(size) || 0)),
+    }),
+    fileRecvWrite: (id: string, bytes: Uint8Array) => callRaw<number>('remote_viewer_recv_write', bytes, {
+      'ppdesk-id': String(id),
+    }),
+    fileRecvFinish: (id: string) => call<string>('remote_viewer_recv_finish', {
+      id: String(id),
+    }),
+    fileRecvCancel: (id: string) => call<void>('remote_viewer_recv_cancel', {
+      id: String(id),
+    }),
+    revealReceived: (id: string) => call<void>('remote_viewer_recv_reveal', {
+      id: String(id),
+    }),
+    clipApply: (bid: string, kind: string, names: string[]) => call<number>('remote_clip_apply', {
+      bid: String(bid),
+      kind: String(kind),
+      names: (names || []).map(String),
     }),
     setFullScreen: (v: boolean) => {
       fire('remote_viewer_set_full_screen', { v: !!v })

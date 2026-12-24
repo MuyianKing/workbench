@@ -1,5 +1,5 @@
 import type { Result } from '@workbench/core'
-import type { RemoteDevice, RemoteState } from '@/types'
+import type { RemoteDevice, RemoteHostFileEvent, RemotePickedFile, RemoteState } from '@/types'
 import { guard, invoke, listen } from './bridge'
 
 /**
@@ -51,10 +51,23 @@ export function onToast(fn: (payload: { text: string }) => void): () => void {
   return listen<{ text: string }>('remote:toast', fn)
 }
 
+export function onHostFiles(fn: (ev: RemoteHostFileEvent) => void): () => void {
+  return listen<RemoteHostFileEvent>('remote:host-files', fn)
+}
+
+export function pickFilesForHost(connId: string): Promise<Result<RemotePickedFile[]>> {
+  return guard(invoke<RemotePickedFile[]>('remote_host_pick_files', { connId }), '选择文件失败')
+}
+
+export function cancelHostFile(connId: string, id: string): Promise<Result<null>> {
+  return guard(invoke<void>('remote_host_cancel_file', { connId, id }).then(() => null), '取消传输失败')
+}
+
 export const remoteApi = {
   getRemoteState: () => getState(),
   onRemoteState: (fn: (state: RemoteState) => void) => onState(fn),
   onRemoteToast: (fn: (payload: { text: string }) => void) => onToast(fn),
+  onRemoteHostFiles: (fn: (ev: RemoteHostFileEvent) => void) => onHostFiles(fn),
   setRemoteAllow: (allow: boolean) => setAllow(allow),
   setRemoteVerifyMode: (mode: string) => setVerifyMode(mode),
   refreshRemoteTempCode: () => refreshTempCode(),
@@ -63,4 +76,6 @@ export const remoteApi = {
   connectRemote: (targetId: string) => connect(targetId),
   getRemoteDevices: () => getDevices(),
   copyRemoteText: (text: string) => copyText(text),
+  pickFilesForRemoteHost: (connId: string) => pickFilesForHost(connId),
+  cancelRemoteHostFile: (connId: string, id: string) => cancelHostFile(connId, id),
 }

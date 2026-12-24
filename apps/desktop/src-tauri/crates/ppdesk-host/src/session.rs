@@ -10,7 +10,7 @@ use crate::files::{FileRx, WriteResult};
 use crate::log_tail::LogTail;
 use crate::rtc_conn::{self, PcEvent};
 use crate::video::{send_loop, RtpPacketizer, SendState, VideoPipeline};
-use crate::{Cmd, FakePanic, HostConfig, HostEnv};
+use crate::{Cmd, FakePanic, HostConfig, HostEnv, HostFileUpdate, HostSendFile};
 use ppdesk_input::{InputConfig, InputEvent, InputSession, Target};
 use ppdesk_media::cursor::CursorSample;
 use ppdesk_media::{CaptureParams, DisplayInfo, EncodedFrame};
@@ -20,6 +20,7 @@ use rtc::rtp_transceiver::rtp_sender::{RTCRtpCodingParameters, RTCRtpEncodingPar
 use rtc::rtp_transceiver::{RTCRtpTransceiverDirection, RTCRtpTransceiverInit};
 use rtc::statistics::report::RTCStatsReportEntry;
 use serde_json::{json, Value};
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -55,6 +56,8 @@ const RELAY_START_BITRATE: u32 = 1_500_000;
 const RELAY_WARMUP: Duration = Duration::from_secs(4);
 pub const PING_INTERVAL: Duration = Duration::from_secs(2);
 const MAX_ICE_QUEUE: usize = 100;
+/// 被控端发完一个文件后等控制端 `file-done` 确认的最长时间
+const HOST_ACK_TIMEOUT: Duration = Duration::from_secs(30);
 
 pub(crate) enum DcEvent {
     Ctrl(DataChannelEvent),
@@ -83,6 +86,16 @@ pub(crate) enum DcEvent {
     ClipSent(Option<String>),
     /// 写入剪贴板的结果（成功时是写入后的剪贴板序号）
     ClipWritten(Result<(u64, u64), String>),
+    /// 被控端发给控制端的文件进度（已发字节数）
+    HostFileProgress {
+        id: String,
+        sent: u64,
+    },
+    /// 被控端发给控制端的文件发送任务结束
+    HostFileSent {
+        id: String,
+        outcome: crate::outgoing::SendOutcome,
+    },
     /// 读到的分辨率列表（res-list 的字段，display = 读的是哪台显示器）
     ResList {
         display: String,
@@ -179,6 +192,27 @@ fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
+/// 被控端发给控制端的当前文件（发送中 / 等对方确认）
+struct HostOutActive {
+    file: HostSendFile,
+    cancel: Arc<AtomicBool>,
+    sent: u64,
+    /// sending / waiting
+    state: &'static str,
+    last_emit: Instant,
+    last_emit_sent: u64,
+}
+
+/// 控制端发给被控端的文件（本机接收进度）
+struct HostInFile {
+    name: String,
+    size: u64,
+    sent: u64,
+    ended: bool,
+    last_emit: Instant,
+    last_emit_sent: u64,
+}
+
 struct Session {
     cfg: HostConfig,
     env: Arc<dyn HostEnv>,
@@ -220,6 +254,17 @@ struct Session {
     files: FileRx,
     /// file 通道里排队、还没处理的二进制字节（与 FileRx 共享）
     file_queued: Arc<AtomicUsize>,
+    /// file 通道已打开
+    file_open: bool,
+    /// 本机（被控端）发给控制端的文件：等待队列 / 当前正在发或等确认的文件
+    host_out_queue: VecDeque<HostSendFile>,
+    host_out_active: Option<HostOutActive>,
+    /// 发完 hfile-end 后等控制端 file-done 确认的截止时间
+    host_ack_deadline: Option<Instant>,
+    /// 控制端发给本机的普通文件（给本机界面显示接收进度）：id -> 进度
+    host_in: HashMap<String, HostInFile>,
+    /// 当前正在接收的普通文件 id（非剪贴板同步）
+    host_in_cur: Option<String>,
     clip: ClipState,
     teardown: Teardown,
     dc_tx: mpsc::UnboundedSender<DcEvent>,
@@ -310,6 +355,8 @@ pub(crate) async fn run(cfg: HostConfig, env: Arc<dyn HostEnv>, mut rx: mpsc::Un
         tokio::select! {
             cmd = rx.recv() => match cmd {
                 Some(Cmd::Signal(v)) => s.on_signal(v).await,
+                Some(Cmd::SendFiles(files)) => s.on_host_send_files(files).await,
+                Some(Cmd::CancelFile(id)) => s.on_host_cancel_file(&id).await,
                 Some(Cmd::Stop) | None => s.closing = true,
             },
             Some(ev) = pc_rx.recv() => s.on_pc_event(ev).await,
@@ -501,6 +548,12 @@ impl Session {
             cursor_tx: CursorSender::default(),
             files,
             file_queued,
+            file_open: false,
+            host_out_queue: VecDeque::new(),
+            host_out_active: None,
+            host_ack_deadline: None,
+            host_in: HashMap::new(),
+            host_in_cur: None,
             clip: ClipState::default(),
             file,
             teardown,
@@ -544,6 +597,8 @@ impl Session {
 
     async fn cleanup(&mut self) {
         // 光标线程先停（它往 dc_tx 发）；没收完的文件删掉（写盘线程在 FileRx 释放后也会清理）
+        self.fail_host_out("连接已断开");
+        self.fail_host_in("连接已断开");
         self.cursor = None;
         self.files.abort();
         let st = self.video.stats();
@@ -960,6 +1015,16 @@ impl Session {
 
     async fn on_tick(&mut self) {
         let now = Instant::now();
+        if self.host_ack_deadline.is_some_and(|d| now >= d) {
+            if let Some(a) = self.host_out_active.take() {
+                let _ = self.file.send_text(&json!({"t": "file-cancel", "id": a.file.id}).to_string()).await;
+                log::warn!("[host] 文件发送等待确认超时 {}（{}）", a.file.name, a.file.id);
+                self.emit_host_file(&a.file.id, &a.file.name, a.file.size, a.file.size, "out", "failed", "", "等待对方保存超时");
+            }
+            self.host_ack_deadline = None;
+            self.clip.out_busy = false;
+            self.pump_file_out().await;
+        }
         if let Some(e) = self.video.error() {
             // 抓屏 / 编码线程出错：只结束本会话（程序和其他会话不受影响）
             log::error!("[host] 视频管线失败 {e}");
@@ -1362,16 +1427,15 @@ impl Session {
                 _ => {}
             },
             DcEvent::File(e) => match e {
-                DataChannelEvent::OnOpen => log::info!("[host] file 通道已打开 {}", self.cfg.conn_id),
+                DataChannelEvent::OnOpen => {
+                    log::info!("[host] file 通道已打开 {}", self.cfg.conn_id);
+                    self.file_open = true;
+                    self.pump_file_out().await;
+                }
                 DataChannelEvent::OnMessage(m) => {
                     if m.is_string {
                         if let Ok(v) = serde_json::from_slice::<Value>(&m.data) {
-                            // 控制端收不过来时暂停我们发的图片 / 文件（不影响下面的文件接收）
-                            match v.get("t").and_then(|t| t.as_str()) {
-                                Some("file-pause") => self.clip.paused.store(true, Ordering::SeqCst),
-                                Some("file-resume") => self.clip.paused.store(false, Ordering::SeqCst),
-                                _ => {}
-                            }
+                            self.on_file_text(&v).await;
                             let drop_dir = self.drop_dir(&v).await;
                             self.files.on_text_in(&v, drop_dir);
                         }
@@ -1379,18 +1443,41 @@ impl Session {
                         let n = m.data.len();
                         // 收包任务先加后发事件，这里减不会下溢
                         self.file_queued.fetch_sub(n, Ordering::SeqCst);
+                        let mut report: Option<(String, String, u64, u64)> = None;
+                        if let Some(cur) = self.host_in_cur.as_deref() {
+                            if let Some(info) = self.host_in.get_mut(cur) {
+                                info.sent = info.sent.saturating_add(n as u64);
+                                let now = Instant::now();
+                                if info.sent - info.last_emit_sent >= 512 * 1024
+                                    || now.duration_since(info.last_emit) >= Duration::from_millis(150)
+                                {
+                                    info.last_emit_sent = info.sent;
+                                    info.last_emit = now;
+                                    report = Some((cur.to_string(), info.name.clone(), info.size, info.sent));
+                                }
+                            }
+                        }
+                        if let Some((id, name, size, sent)) = report {
+                            self.emit_host_file(&id, &name, size, sent, "in", "sending", "", "");
+                        }
                         self.files.on_binary(&m.data);
                     }
                     self.flush_file_out().await;
                     self.drain_clip_files().await;
                 }
                 DataChannelEvent::OnClose => {
+                    log::info!("[host] file 通道关闭 {}", self.cfg.conn_id);
+                    self.file_open = false;
+                    self.fail_host_out("连接已断开");
                     self.files.abort();
+                    self.fail_host_in("连接已断开");
                     self.flush_file_out().await;
                     self.drain_clip_files().await;
                 }
                 _ => {}
             },
+            DcEvent::HostFileProgress { id, sent } => self.on_host_file_progress(&id, sent),
+            DcEvent::HostFileSent { id, outcome } => self.on_host_file_sent(id, outcome).await,
             DcEvent::FileWritten(r) => {
                 self.files.on_written(r);
                 self.flush_file_out().await;
@@ -1681,10 +1768,14 @@ impl Session {
         if !self.ctrl_open || self.clip.peer_off || !self.clip.peer_caps {
             return;
         }
-        if self.clip.out_busy {
+        if self.clip.out_busy || !self.host_out_queue.is_empty() || self.host_out_active.is_some() {
             self.clip.out_next = Some(batch);
             return;
         }
+        self.start_clip_batch(batch);
+    }
+
+    fn start_clip_batch(&mut self, batch: OutBatch) {
         self.clip.out_busy = true;
         let dc = self.file.clone();
         let paused = self.clip.paused.clone();
@@ -1706,9 +1797,7 @@ impl Session {
             log::warn!("[host] 剪贴板图片 / 文件发送失败 {e}");
             self.toast_coded(&format!("剪贴板内容发送失败：{e}"), "clip-send-failed", json!({"detail": e})).await;
         }
-        if let Some(b) = self.clip.out_next.take() {
-            self.start_media_send(b).await;
-        }
+        self.pump_file_out().await;
     }
 
     /// 收到的图片 / 文件放进剪贴板：写之前先 gen+1、busy，写完由 ClipWritten 清掉（写的过程中不读剪贴板，避免把自己写的又发回去）。
@@ -1787,8 +1876,305 @@ impl Session {
         }
     }
 
+    // ------------------------------------------------------------ 文件传输（双向进度上报本机界面）
+
+    #[allow(clippy::too_many_arguments)]
+    fn emit_host_file(
+        &self,
+        id: &str,
+        name: &str,
+        size: u64,
+        sent: u64,
+        direction: &'static str,
+        state: &'static str,
+        path: &str,
+        error: &str,
+    ) {
+        self.env.file_update(
+            &self.cfg.conn_id,
+            &HostFileUpdate {
+                id: id.to_string(),
+                name: name.to_string(),
+                size,
+                sent,
+                direction,
+                state,
+                path: path.to_string(),
+                error: error.to_string(),
+            },
+        );
+    }
+
+    async fn on_host_send_files(&mut self, files: Vec<HostSendFile>) {
+        for file in files {
+            self.emit_host_file(&file.id, &file.name, file.size, 0, "out", "queued", "", "");
+            log::info!("[host] 待发送文件 {} {} 字节（{}）", file.name, file.size, file.id);
+            self.host_out_queue.push_back(file);
+        }
+        self.pump_file_out().await;
+    }
+
+    async fn on_host_cancel_file(&mut self, id: &str) {
+        if let Some(pos) = self.host_out_queue.iter().position(|f| f.id == id) {
+            if let Some(file) = self.host_out_queue.remove(pos) {
+                log::info!("[host] 取消排队中的文件 {}（{}）", file.name, file.id);
+                self.emit_host_file(&file.id, &file.name, file.size, 0, "out", "cancelled", "", "");
+            }
+            return;
+        }
+        let Some(active) = self.host_out_active.as_ref() else { return };
+        if active.file.id != id {
+            return;
+        }
+        if active.state == "waiting" {
+            let active = self.host_out_active.take();
+            if let Some(a) = active {
+                let _ = self.file.send_text(&json!({"t": "file-cancel", "id": id}).to_string()).await;
+                self.emit_host_file(&a.file.id, &a.file.name, a.file.size, a.file.size, "out", "cancelled", "", "");
+            }
+            self.host_ack_deadline = None;
+            self.clip.out_busy = false;
+            self.pump_file_out().await;
+        } else if let Some(a) = self.host_out_active.as_mut() {
+            a.cancel.store(true, Ordering::SeqCst);
+        }
+    }
+
+    fn on_host_file_progress(&mut self, id: &str, sent: u64) {
+        let mut report = None;
+        if let Some(a) = self.host_out_active.as_mut().filter(|a| a.file.id == id) {
+            let due = sent - a.last_emit_sent >= 512 * 1024
+                || a.last_emit.elapsed() >= Duration::from_millis(150)
+                || sent >= a.file.size;
+            if due {
+                a.sent = sent;
+                a.last_emit_sent = sent;
+                a.last_emit = Instant::now();
+                report = Some((a.file.id.clone(), a.file.name.clone(), a.file.size, a.state));
+            }
+        }
+        if let Some((id, name, size, state)) = report {
+            self.emit_host_file(&id, &name, size, sent, "out", state, "", "");
+        }
+    }
+
+    async fn on_host_file_sent(&mut self, id: String, outcome: crate::outgoing::SendOutcome) {
+        let Some(file) = self
+            .host_out_active
+            .as_ref()
+            .filter(|a| a.file.id == id)
+            .map(|a| a.file.clone())
+        else {
+            return;
+        };
+        match outcome {
+            crate::outgoing::SendOutcome::Ok => {
+                if let Some(a) = self.host_out_active.as_mut() {
+                    a.state = "waiting";
+                    a.sent = file.size;
+                    a.last_emit_sent = file.size;
+                    a.last_emit = Instant::now();
+                }
+                self.host_ack_deadline = Some(Instant::now() + HOST_ACK_TIMEOUT);
+                self.emit_host_file(&file.id, &file.name, file.size, file.size, "out", "waiting", "", "");
+            }
+            crate::outgoing::SendOutcome::Cancelled => {
+                let sent = self.host_out_active.as_ref().map(|a| a.sent).unwrap_or(0);
+                log::info!("[host] 文件发送已取消 {}（{}）", file.name, file.id);
+                self.host_out_active = None;
+                self.host_ack_deadline = None;
+                self.clip.out_busy = false;
+                self.emit_host_file(&file.id, &file.name, file.size, sent, "out", "cancelled", "", "");
+                self.pump_file_out().await;
+            }
+            crate::outgoing::SendOutcome::Failed(e) => {
+                let sent = self.host_out_active.as_ref().map(|a| a.sent).unwrap_or(0);
+                log::warn!("[host] 文件发送失败 {}：{e}", file.name);
+                self.host_out_active = None;
+                self.host_ack_deadline = None;
+                self.clip.out_busy = false;
+                self.emit_host_file(&file.id, &file.name, file.size, sent, "out", "failed", "", &e);
+                self.pump_file_out().await;
+            }
+        }
+    }
+
+    async fn on_host_file_done(&mut self, v: &Value) {
+        let Some(id) = v.get("id").and_then(|x| x.as_str()) else { return };
+        let Some(file) = self
+            .host_out_active
+            .as_ref()
+            .filter(|a| a.file.id == id)
+            .map(|a| a.file.clone())
+        else {
+            return;
+        };
+        self.host_out_active = None;
+        self.host_ack_deadline = None;
+        self.clip.out_busy = false;
+        let path = v.get("path").and_then(|x| x.as_str()).unwrap_or("");
+        if !path.is_empty() {
+            log::info!("[host] 文件已由控制端保存 {} -> {path}", file.name);
+            self.emit_host_file(&file.id, &file.name, file.size, file.size, "out", "done", path, "");
+        } else {
+            let err = v.get("error").and_then(|x| x.as_str()).unwrap_or("对方保存失败");
+            log::warn!("[host] 控制端保存文件失败 {}：{err}", file.name);
+            self.emit_host_file(&file.id, &file.name, file.size, file.size, "out", "failed", "", err);
+        }
+        self.pump_file_out().await;
+    }
+
+    async fn on_file_text(&mut self, v: &Value) {
+        match v.get("t").and_then(|x| x.as_str()) {
+            Some("file-pause") => self.clip.paused.store(true, Ordering::SeqCst),
+            Some("file-resume") => self.clip.paused.store(false, Ordering::SeqCst),
+            Some("file-done") => self.on_host_file_done(v).await,
+            Some("file-cancel") => {
+                if let Some(id) = v.get("id").and_then(|x| x.as_str()) {
+                    self.on_host_cancel_file(id).await;
+                    if self.host_in_cur.as_deref() == Some(id) {
+                        if let Some(info) = self.host_in.remove(id) {
+                            self.host_in_cur = None;
+                            self.emit_host_file(id, &info.name, info.size, info.sent, "in", "cancelled", "", "");
+                        }
+                    }
+                }
+            }
+            Some("file-end") => {
+                if let Some(id) = v.get("id").and_then(|x| x.as_str()) {
+                    if let Some(info) = self.host_in.get_mut(id) {
+                        info.ended = true;
+                    }
+                }
+            }
+            Some("file-start") if v.get("clip").is_none() => {
+                let (id, name, size) = (
+                    v.get("id").and_then(|x| x.as_str()),
+                    v.get("name").and_then(|x| x.as_str()),
+                    v.get("size").and_then(|x| x.as_f64()),
+                );
+                if let (Some(id), Some(name), Some(size)) = (id, name, size) {
+                    if size.is_finite()
+                        && size >= 0.0
+                        && !id.is_empty()
+                        && id.chars().count() <= 64
+                        && name.chars().count() <= 1024
+                    {
+                        if let Some(old) = self.host_in_cur.replace(id.to_string()) {
+                            // 上一个还没等到 file-end 就来了新文件：FileRx 会中断它，本机界面按失败收掉
+                            if old != id && self.host_in.get(&old).is_some_and(|i| !i.ended) {
+                                if let Some(info) = self.host_in.remove(&old) {
+                                    self.emit_host_file(&old, &info.name, info.size, info.sent, "in", "failed", "", "已被新传输中断");
+                                }
+                            }
+                        }
+                        let size = size.floor() as u64;
+                        let now = Instant::now();
+                        self.host_in.insert(
+                            id.to_string(),
+                            HostInFile { name: name.to_string(), size, sent: 0, ended: false, last_emit: now, last_emit_sent: 0 },
+                        );
+                        self.emit_host_file(id, name, size, 0, "in", "sending", "", "");
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn fail_host_out(&mut self, why: &str) {
+        let queued: Vec<HostSendFile> = self.host_out_queue.drain(..).collect();
+        for f in queued {
+            self.emit_host_file(&f.id, &f.name, f.size, 0, "out", "failed", "", why);
+        }
+        if let Some(a) = self.host_out_active.take() {
+            a.cancel.store(true, Ordering::SeqCst);
+            self.emit_host_file(&a.file.id, &a.file.name, a.file.size, a.sent, "out", "failed", "", why);
+        }
+        self.host_ack_deadline = None;
+        self.clip.out_busy = false;
+    }
+
+    fn fail_host_in(&mut self, why: &str) {
+        self.host_in_cur = None;
+        let files: Vec<(String, HostInFile)> = self.host_in.drain().collect();
+        for (id, info) in files {
+            self.emit_host_file(&id, &info.name, info.size, info.sent, "in", "failed", "", why);
+        }
+    }
+
+    async fn pump_file_out(&mut self) {
+        if self.clip.out_busy || !self.file_open {
+            return;
+        }
+        while let Some(file) = self.host_out_queue.pop_front() {
+            let cancel = Arc::new(AtomicBool::new(false));
+            self.clip.out_busy = true;
+            let now = Instant::now();
+            self.host_out_active = Some(HostOutActive {
+                file: file.clone(),
+                cancel: cancel.clone(),
+                sent: 0,
+                state: "sending",
+                last_emit: now,
+                last_emit_sent: 0,
+            });
+            self.emit_host_file(&file.id, &file.name, file.size, 0, "out", "sending", "", "");
+            log::info!("[host] 开始发送文件 {} {} 字节（{}）", file.name, file.size, file.id);
+            let dc = self.file.clone();
+            let paused = self.clip.paused.clone();
+            let tx = self.dc_tx.clone();
+            let tx2 = self.dc_tx.clone();
+            let id = file.id.clone();
+            let id_progress = file.id.clone();
+            let id_result = file.id.clone();
+            let name = file.name.clone();
+            let path = file.path.clone();
+            let size = file.size;
+            let h = tokio::spawn(async move {
+                let outcome = crate::outgoing::send_file(
+                    dc,
+                    &id,
+                    &name,
+                    &path,
+                    size,
+                    paused,
+                    cancel,
+                    move |sent| {
+                        let _ = tx2.send(DcEvent::HostFileProgress { id: id_progress.clone(), sent });
+                    },
+                )
+                .await;
+                let _ = tx.send(DcEvent::HostFileSent { id: id_result, outcome });
+            });
+            self.teardown.tasks.push(h);
+            return;
+        }
+        if let Some(batch) = self.clip.out_next.take() {
+            if self.ctrl_open && !self.clip.peer_off && self.clip.peer_caps {
+                self.start_clip_batch(batch);
+            }
+        }
+    }
+
     async fn flush_file_out(&mut self) {
         for m in std::mem::take(&mut self.files.out) {
+            if m.get("t").and_then(|t| t.as_str()) == Some("file-done") {
+                if let Some(id) = m.get("id").and_then(|v| v.as_str()) {
+                    if let Some(info) = self.host_in.remove(id) {
+                        if self.host_in_cur.as_deref() == Some(id) {
+                            self.host_in_cur = None;
+                        }
+                        let path = m.get("path").and_then(|v| v.as_str()).unwrap_or("");
+                        if !path.is_empty() {
+                            self.emit_host_file(id, &info.name, info.size, info.size, "in", "done", path, "");
+                        } else {
+                            let err = m.get("error").and_then(|v| v.as_str()).unwrap_or("接收失败");
+                            self.emit_host_file(id, &info.name, info.size, info.sent, "in", "failed", "", err);
+                        }
+                    }
+                }
+            }
             if let Err(e) = self.file.send_text(&m.to_string()).await {
                 log::debug!("[host] file 通道发送失败 {e}");
             }

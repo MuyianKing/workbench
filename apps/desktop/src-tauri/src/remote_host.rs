@@ -6,13 +6,14 @@
 
 use ppdesk_core::session::Effect;
 use ppdesk_core::{AppInfo, Core, CoreConfig, Ui};
-use ppdesk_host::{HostConfig, HostEnv, HostSession};
+use ppdesk_host::{HostConfig, HostEnv, HostFileUpdate, HostSendFile, HostSession};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tauri::{AppHandle, Emitter};
 
 /// 无界面宿主写下的 PID（GUI 启动时据此等它退出；服务据此判断宿主是否在跑）
 pub const HOST_PID_FILE: &str = "host.pid";
@@ -25,15 +26,17 @@ pub struct Env {
     core: Core,
     /// 无界面宿主用：由数据目录推出启用者用户自己的「下载」文件夹（不做固定 SYSTEM 的 profile）
     downloads: Option<PathBuf>,
+    /// GUI 主界面窗口句柄：文件传输状态经它推给主界面（无界面宿主没有）
+    app: Option<AppHandle>,
 }
 
 impl Env {
-    pub fn new(core: Core) -> Self {
-        Env { core, downloads: None }
+    pub fn new(core: Core, app: Option<AppHandle>) -> Self {
+        Env { core, downloads: None, app }
     }
 
     pub fn headless(core: Core, downloads: PathBuf) -> Self {
-        Env { core, downloads: Some(downloads) }
+        Env { core, downloads: Some(downloads), app: None }
     }
 }
 
@@ -51,8 +54,39 @@ impl HostEnv for Env {
     }
 
     fn read_clipboard(&self) -> String {
-        // MVP 不同步剪贴板：被控端不上报本机剪贴板（控制端推到本机的文本仍走 write_clipboard 写入）
-        String::new()
+        crate::clipboard::read_text()
+    }
+
+    fn clip_probe(&self) -> (u64, ppdesk_host::clip::ClipKind) {
+        let kind = match crate::clipboard::media_kind() {
+            crate::clipboard::MediaKind::None => ppdesk_host::clip::ClipKind::None,
+            crate::clipboard::MediaKind::Image => ppdesk_host::clip::ClipKind::Image,
+        };
+        (crate::clipboard::sequence() as u64, kind)
+    }
+
+    fn read_clip_media(&self, kind: ppdesk_host::clip::ClipKind) -> Result<ppdesk_host::clip::ClipMedia, String> {
+        use ppdesk_host::clip::{ClipKind, ClipMedia};
+        match kind {
+            ClipKind::Image => {
+                let (width, height, rgba) = crate::clipboard::read_image()?;
+                Ok(ClipMedia::Image { width, height, rgba })
+            }
+            ClipKind::Files => Ok(ClipMedia::Files(crate::clipboard::read_files()?)),
+            ClipKind::None => Err("剪贴板里没有内容".into()),
+        }
+    }
+
+    fn write_clip_media(&self, m: ppdesk_host::clip::ClipMedia) -> Result<u64, String> {
+        use ppdesk_host::clip::ClipMedia;
+        match m {
+            ClipMedia::Image { width, height, rgba } => {
+                let png = ppdesk_host::clip::encode_png(width, height, &rgba)?;
+                crate::clipboard::write_png(&png, 96)?;
+            }
+            ClipMedia::Files(paths) => crate::clipboard::write_files(&paths)?,
+        }
+        Ok(crate::clipboard::sequence() as u64)
     }
 
     fn write_clipboard(&self, text: &str) {
@@ -80,6 +114,25 @@ impl HostEnv for Env {
         if std::path::Path::new(path).is_file() {
             crate::system::reveal(path);
         }
+    }
+
+    fn file_update(&self, conn_id: &str, ev: &HostFileUpdate) {
+        let Some(app) = &self.app else { return };
+        let _ = app.emit_to(
+            "main",
+            "remote:host-files",
+            serde_json::json!({
+                "connId": conn_id,
+                "id": ev.id,
+                "name": ev.name,
+                "size": ev.size,
+                "sent": ev.sent,
+                "direction": ev.direction,
+                "state": ev.state,
+                "path": ev.path,
+                "error": ev.error,
+            }),
+        );
     }
 }
 
@@ -153,12 +206,19 @@ pub struct HostManager {
     privileged: bool,
     /// 无界面宿主的外部下载目录（GUI 为 None，走系统「下载」库）
     downloads: Option<PathBuf>,
+    /// GUI 主界面窗口句柄（文件传输状态推给它；无界面宿主为 None）
+    app: Option<AppHandle>,
 }
 
 impl HostManager {
+    /// GUI 用：带主界面窗口句柄（文件传输状态走事件推给主界面）
+    pub fn with_app(app: AppHandle) -> Self {
+        HostManager { app: Some(app), ..HostManager::default() }
+    }
+
     /// 开机服务拉起的无界面宿主用：SYSTEM 身份直注（普通桌面直注 + 安全桌面跟随输入桌面）
     pub fn privileged(downloads: PathBuf) -> Self {
-        HostManager { sessions: Mutex::new(HashMap::new()), privileged: true, downloads: Some(downloads) }
+        HostManager { sessions: Mutex::new(HashMap::new()), privileged: true, downloads: Some(downloads), app: None }
     }
 
     pub fn start(
@@ -189,7 +249,7 @@ impl HostManager {
         ppdesk_host::set_fake_probe(fake_screen_mode() == "probe");
         let env = Arc::new(match &self.downloads {
             Some(d) => Env::headless(core.clone(), d.clone()),
-            None => Env::new(core.clone()),
+            None => Env::new(core.clone(), self.app.clone()),
         });
         let _guard = core.runtime().enter();
         let s = HostSession::start(cfg, env);
@@ -212,6 +272,27 @@ impl HostManager {
         {
             s.signal(data);
         }
+    }
+
+    pub fn has_session(&self, conn_id: &str) -> bool {
+        self.sessions
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .contains_key(conn_id)
+    }
+
+    pub fn send_files(&self, conn_id: &str, files: Vec<HostSendFile>) -> Result<(), String> {
+        let guard = self.sessions.lock().unwrap_or_else(|p| p.into_inner());
+        let s = guard.get(conn_id).ok_or_else(|| "远程会话已结束".to_string())?;
+        s.send_files(files);
+        Ok(())
+    }
+
+    pub fn cancel_file(&self, conn_id: &str, id: &str) -> Result<(), String> {
+        let guard = self.sessions.lock().unwrap_or_else(|p| p.into_inner());
+        let s = guard.get(conn_id).ok_or_else(|| "远程会话已结束".to_string())?;
+        s.cancel_file(id.to_string());
+        Ok(())
     }
 
     pub fn stop(&self, conn_id: &str) {

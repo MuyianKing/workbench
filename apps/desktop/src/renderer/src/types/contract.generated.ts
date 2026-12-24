@@ -139,6 +139,23 @@ export interface ProjectGitPull {
   received: boolean
 }
 
+export interface RemoteClipItem {
+  name: string
+  size: number
+}
+
+export interface RemoteClipPrepare {
+  bid: string
+  kind: string
+  items: RemoteClipItem[]
+  skipped?: number | null
+}
+
+export interface RemoteClipProbe {
+  seq: number
+  kind: string
+}
+
 export interface RemoteDevice {
   id: string
   name: string
