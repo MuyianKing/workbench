@@ -180,7 +180,8 @@ pub fn taskbar_is_light() -> bool {
 /// 字号按位数自适应：1 位一格 5px、2 位 4px（28×20）；100% 因为 '1' 只占一列，
 /// 三位也能用 3px 一格（27×15），都在画布内。
 /// `light_taskbar` 决定墨色：浅色任务栏用深字、深色任务栏用浅字，否则白字贴在浅灰任务栏上看不见。
-/// 低电（≤20%）红、满电绿，两档也各按明暗配一份；读不到电量时画灰色问号。
+/// 低电（≤20%）红、满电绿，两档也各按明暗配一份；读不到电量时画空白图（不画问号，
+/// 托盘侧直接隐藏图标，见 main.rs 的 create_battery_tray）。
 /// 返回 (RGBA 字节, 宽, 高) 交给 tauri::image::Image::new_owned。
 pub fn icon_rgba(percent: Option<u8>, light_taskbar: bool) -> (Vec<u8>, u32, u32) {
     use image::{Rgba, RgbaImage};
@@ -188,7 +189,7 @@ pub fn icon_rgba(percent: Option<u8>, light_taskbar: bool) -> (Vec<u8>, u32, u32
     const SIZE: u32 = 32;
     const PAD: u32 = 2;
     /// 3×5 点阵：每行 3 位，bit2 是最左一列。
-    const GLYPHS: [[u8; 5]; 11] = [
+    const GLYPHS: [[u8; 5]; 10] = [
         [0b111, 0b101, 0b101, 0b101, 0b111], // 0
         [0b010, 0b010, 0b010, 0b010, 0b010], // 1（只占中间一列，见 WIDTHS）
         [0b111, 0b001, 0b111, 0b100, 0b111], // 2
@@ -199,24 +200,22 @@ pub fn icon_rgba(percent: Option<u8>, light_taskbar: bool) -> (Vec<u8>, u32, u32
         [0b111, 0b001, 0b001, 0b001, 0b001], // 7
         [0b111, 0b101, 0b111, 0b101, 0b111], // 8
         [0b111, 0b101, 0b111, 0b001, 0b111], // 9
-        [0b111, 0b001, 0b011, 0b000, 0b010], // ?
     ];
     /// 每个字形的列宽：'1' 收成一列，含 1 的数字（尤其 100）才能把字放大。
-    const WIDTHS: [u32; 11] = [3, 1, 3, 3, 3, 3, 3, 3, 3, 3, 3];
+    const WIDTHS: [u32; 10] = [3, 1, 3, 3, 3, 3, 3, 3, 3, 3];
 
     let mut img = RgbaImage::new(SIZE, SIZE);
 
-    let percent = percent.filter(|p| *p <= 100);
-    let digits: Vec<usize> = match percent {
-        Some(p) => p.to_string().bytes().map(|b| (b - b'0') as usize).collect(),
-        None => vec![10], // ?
+    // 没有读数（或设备把 0x2A19 报成 255）时不画任何像素。
+    let Some(percent) = percent.filter(|p| *p <= 100) else {
+        return (img.into_raw(), SIZE, SIZE);
     };
+    let digits: Vec<usize> = percent.to_string().bytes().map(|b| (b - b'0') as usize).collect();
     let rgba = |on_light: [u8; 4], on_dark: [u8; 4]| Rgba(if light_taskbar { on_light } else { on_dark });
     let color = match percent {
-        Some(p) if p <= 20 => rgba([199, 43, 35, 255], [255, 96, 88, 255]), // 低电红
-        Some(p) if p >= 100 => rgba([24, 110, 54, 255], [92, 208, 124, 255]), // 满电绿
-        Some(_) => rgba([32, 32, 32, 255], [238, 238, 238, 255]),           // 普通墨色
-        None => rgba([110, 110, 110, 255], [170, 170, 170, 255]),
+        p if p <= 20 => rgba([199, 43, 35, 255], [255, 96, 88, 255]), // 低电红
+        p if p >= 100 => rgba([24, 110, 54, 255], [92, 208, 124, 255]), // 满电绿
+        _ => rgba([32, 32, 32, 255], [238, 238, 238, 255]),           // 普通墨色
     };
 
     let cols = digits.iter().map(|&d| WIDTHS[d]).sum::<u32>() + digits.len() as u32 - 1;
@@ -309,7 +308,7 @@ mod tests {
 
     #[test]
     fn icon_draws_one_two_and_three_digits_without_overflow() {
-        for p in [None, Some(7), Some(55), Some(100), Some(255)] {
+        for p in [Some(7), Some(55), Some(100)] {
             let (rgba, w, h) = icon_rgba(p, false);
             assert_eq!(rgba.len(), (w * h * 4) as usize);
             assert!(rgba.as_chunks::<4>().0.iter().any(|px| px[3] == 255), "{p:?} 没画出像素");
@@ -325,7 +324,11 @@ mod tests {
     }
 
     #[test]
-    fn unknown_reading_is_drawn_as_question_mark() {
-        assert_eq!(icon_rgba(Some(255), false).0, icon_rgba(None, false).0);
+    fn unknown_reading_is_blank() {
+        for p in [None, Some(255)] {
+            let (rgba, w, h) = icon_rgba(p, false);
+            assert_eq!(rgba.len(), (w * h * 4) as usize);
+            assert!(rgba.as_chunks::<4>().0.iter().all(|px| px[3] == 0), "{p:?} 不该画出像素");
+        }
     }
 }

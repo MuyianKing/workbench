@@ -363,12 +363,16 @@ fn create_battery_tray(app: &AppHandle) -> tauri::Result<()> {
     use tauri::image::Image;
     use tauri::tray::TrayIconBuilder;
 
-    /// 按快照与任务栏明暗重画图标和 tooltip。
+    /// 按快照与任务栏明暗重画图标和 tooltip；没有电量读数时直接隐藏图标，不显示问号。
     fn draw(tray: &tauri::tray::TrayIcon<tauri::Wry>, snapshot: &ble_battery::BatterySnapshot, light: bool) {
-        let percent = ble_battery::weakest(snapshot).map(|d| d.percent);
-        let (rgba, w, h) = ble_battery::icon_rgba(percent, light);
+        let Some(percent) = ble_battery::weakest(snapshot).map(|d| d.percent) else {
+            let _ = tray.set_visible(false);
+            return;
+        };
+        let (rgba, w, h) = ble_battery::icon_rgba(Some(percent), light);
         let _ = tray.set_icon(Some(Image::new_owned(rgba, w, h)));
         let _ = tray.set_tooltip(Some(&ble_battery::tooltip_text(snapshot)));
+        let _ = tray.set_visible(true);
     }
 
     /// 读一次电量并按当前任务栏明暗重画；失败只写 error.log，图标保留上一帧。
@@ -385,6 +389,7 @@ fn create_battery_tray(app: &AppHandle) -> tauri::Result<()> {
         Some((snapshot, light))
     }
 
+    // 首刷读到电量之前图标不显示（没有问号占位）；首刷在下面的线程里执行。
     let (rgba, w, h) = ble_battery::icon_rgba(None, ble_battery::taskbar_is_light());
     // 左键单击电量图标 = 立刻重读：走同一条刷新线程（channel 通知），避免和定时刷新并发碰蓝牙。
     let (click_tx, click_rx) = channel::<()>();
@@ -402,6 +407,7 @@ fn create_battery_tray(app: &AppHandle) -> tauri::Result<()> {
             }
         })
         .build(app)?;
+    let _ = tray.set_visible(false);
 
     std::thread::Builder::new()
         .name("battery-tray-refresh".into())
