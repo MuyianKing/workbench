@@ -11,6 +11,9 @@
 ;   `sc stop` returns while the service is still STOP_PENDING and the exe stays locked.
 ;   Uninstall stops it the same way, then deletes it so the uninstaller can remove the exe.
 ; - Legacy Run registry values (elevated apps can no longer start from Run).
+; - Explorer file context menu "发送到远程": static verb under HKLM\Software\Classes\*\shell,
+;   Player multi-select so one invocation gets every selected file (the running app's single-instance
+;   callback handles --send-remote; a fresh launch with that flag only shows a message and exits).
 ; nsExec keeps it silent; the installer / uninstaller already run elevated (perMachine).
 !macro NSIS_HOOK_PREINSTALL
   nsExec::Exec `"$SYSDIR\net.exe" stop "WorkbenchRemote" /Y`
@@ -24,6 +27,17 @@
   ; Restore the service stopped by PREINSTALL (no-op if autostart never installed it).
   nsExec::Exec `"$SYSDIR\sc.exe" start "WorkbenchRemote"`
   Pop $0
+  ; File context menu "发送到远程" (32-bit NSIS writes to WOW6432Node unless SetRegView 64).
+  ${If} ${RunningX64}
+    SetRegView 64
+  ${EndIf}
+  WriteRegStr HKLM "Software\Classes\*\shell\WorkbenchSendRemote" "" "发送到远程"
+  WriteRegStr HKLM "Software\Classes\*\shell\WorkbenchSendRemote" "Icon" '"$INSTDIR\workbench.exe",0'
+  WriteRegStr HKLM "Software\Classes\*\shell\WorkbenchSendRemote" "MultiSelectModel" "Player"
+  WriteRegStr HKLM "Software\Classes\*\shell\WorkbenchSendRemote\command" "" '"$INSTDIR\workbench.exe" --send-remote "%1"'
+  ${If} ${RunningX64}
+    SetRegView 32
+  ${EndIf}
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
@@ -34,6 +48,13 @@
   Pop $0
   nsExec::Exec `"$SYSDIR\schtasks.exe" /Delete /TN "Workbench" /F`
   Pop $0
+  ${If} ${RunningX64}
+    SetRegView 64
+  ${EndIf}
+  DeleteRegKey HKLM "Software\Classes\*\shell\WorkbenchSendRemote"
+  ${If} ${RunningX64}
+    SetRegView 32
+  ${EndIf}
   DeleteRegValue HKLM "Software\Microsoft\Windows\CurrentVersion\Run" "Workbench"
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Workbench"
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "com.muyian.workbench"

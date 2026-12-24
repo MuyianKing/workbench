@@ -169,7 +169,8 @@ onMounted(() => {
           <component :is="currentView" />
         </KeepAlive>
 
-        <!-- 终端按项目组织，从哪一页启动都能看日志，所以不随页面切换 -->
+        <!-- 终端按项目组织，从哪一页启动都能看日志，所以不随页面切换；
+             它悬浮在内容之上、不占布局，页面不会被挤上去 -->
         <TerminalPanel />
       </div>
     </div>
@@ -230,17 +231,18 @@ onMounted(() => {
 }
 
 /**
- * 内容列：当前页面（吃掉剩余高度）+ 终端面板。
+ * 内容列：当前页面（吃掉整列高度）；终端面板悬浮在它之上（绝对定位），不进网格流、不占行。
  * 多出来的子元素会凭空多出一行，所以弹窗一律留在 .app 上（它们是 fixed 定位，不进网格流）。
  *
  * 列定义必须显式带 `minmax(0, 1fr)`（同 `.app` / `.topbar`）：隐式的 `auto` 列会按子元素的
  * 最小宽度撑开，终端日志里只要有一段估宽的东西（曾经是分块的 intrinsic 宽度），
- * 整列就被顶得比窗口还宽、右侧被裁掉。
+ * 整列就被顶得比窗口还宽、右侧被裁掉。position: relative 是终端绝对定位的包含块。
  */
 .content {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr);
   min-width: 0;
   min-height: 0;
 }

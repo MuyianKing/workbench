@@ -30,7 +30,6 @@ import type { VideoChannel } from './video'
 import type { WorkLogChannel } from './work-log'
 import type { ZentaoChannel } from './zentao'
 
-export type { RemoteHostFileEvent } from './remote'
 export type { AsrIndicatorSnapshot } from './system'
 
 export interface WorkbenchApi

@@ -13,7 +13,8 @@ import { useProjectsStore } from '@/stores/projects'
 import { useTerminalStore } from '@/stores/terminal'
 
 /**
- * 终端面板：贴底的一条可调高度的条（Tab / 工具栏 / 日志）。
+ * 终端面板：悬浮在内容区底部的一条可调高度的浮层（Tab / 工具栏 / 日志）。
+ * 它不占布局，展开时盖在页面上，不会把页面内容挤上去。
  *
  * 两块彼此独立的内容住在同目录的组件里：收起后的悬浮按钮（`TerminalDockButton.vue`）
  * 与日志正文（`TerminalLogView.vue`）。这一层只管面板自己的高度、收起状态与标签。
@@ -319,17 +320,21 @@ function clearLogs(): void {
 
 /* ---------- 面板 ---------- */
 .term {
-  position: relative;
+  /* 悬浮在内容列底部：绝对定位不占位，页面内容不会被挤上去 */
+  position: absolute;
+  right: var(--sp-2);
+  bottom: var(--sp-2);
+  left: var(--sp-2);
+  z-index: 15;
   display: flex;
   flex-direction: column;
   /* 展开高度由拖动决定（--term-h），没拖动过时退回设计令牌里的默认值 */
   height: var(--term-h, var(--h-terminal));
   background: var(--term-bg);
-  border-top: 1px solid var(--term-border);
+  border: 1px solid var(--term-border);
+  box-shadow: var(--shadow-pop);
   transition: height 0.18s var(--ease-out);
   border-radius: var(--r-md);
-  margin: var(--sp-2);
-  margin-top: 0;
 }
 
 /* 拖动过程中关掉过渡，否则高度会慢半拍地追着指针跑 */

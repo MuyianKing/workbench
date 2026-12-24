@@ -934,10 +934,16 @@ impl SessionManager {
 
     pub fn viewer_get_session(&self, label: &str) -> Option<Value> {
         let c = self.controller_by_label(label)?;
+        let remark = self
+            .store
+            .find_device(&c.peer_id)
+            .map(|d| d.remark.clone())
+            .unwrap_or_default();
         Some(json!({
             "connId": c.conn_id,
             "peerId": c.peer_id,
             "peerName": c.peer_name,
+            "peerRemark": remark,
             "peerPlatform": c.peer_platform,
             "iceServers": self.ice_for(c.relay_full, c.lan),
             "relayFull": c.relay_full,

@@ -10,7 +10,7 @@
 //! 上游的会话状态机、SPAKE2 认证、fmac 与 DTLS 指纹核对、抓屏编码管线原样复用；控制端画面一律由
 //! 原生控制端（`ppdesk-viewer` + D3D11 画面层）播放，没有 WebView 回退。
 
-use ppdesk_core::session::{fmt_id, Effect};
+use ppdesk_core::session::Effect;
 use ppdesk_core::{AppInfo, Core, CoreConfig, Ui};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -82,6 +82,8 @@ pub struct RemoteViewerSession {
     pub conn_id: String,
     pub peer_id: String,
     pub peer_name: String,
+    /// 用户在最近连接里给这台设备起的备注名（空串 = 没改过）
+    pub peer_remark: String,
     pub peer_platform: String,
     pub ice_servers: Vec<Value>,
     pub relay_full: bool,
@@ -712,7 +714,7 @@ pub fn init(app: &AppHandle) {
         })
     });
     app.manage(core.clone());
-    app.manage(HostManager::with_app(app.clone()));
+    app.manage(HostManager::default());
     app.manage(crate::native::NativeManager::default());
     app.manage(ViewerFiles::default());
     app.manage(ViewerClip::default());
@@ -850,6 +852,27 @@ pub async fn remote_get_devices(
 }
 
 #[tauri::command]
+pub fn remote_set_device_remark(
+    w: WebviewWindow,
+    core: tauri::State<'_, Core>,
+    id: String,
+    remark: String,
+) -> Result<(), String> {
+    require_main(&w)?;
+    core.with(|a| a.set_device_remark(&json!(id), &json!(remark)))
+}
+
+#[tauri::command]
+pub fn remote_remove_device(
+    w: WebviewWindow,
+    core: tauri::State<'_, Core>,
+    id: String,
+) -> Result<(), String> {
+    require_main(&w)?;
+    core.with(|a| a.remove_device(&json!(id)))
+}
+
+#[tauri::command]
 pub fn remote_copy_text(w: WebviewWindow, text: String) -> Result<(), String> {
     require_main(&w)?;
     crate::clipboard::write_text(&text)
@@ -925,11 +948,10 @@ pub fn remote_viewer_close(
     let r = reason_arg(reason);
     let who = core.with(|a| {
         a.sm.controller_by_label(&label).map(|c| {
-            if c.peer_name.is_empty() {
-                format!("设备 {}", fmt_id(&c.peer_id))
-            } else {
-                format!("设备 {}（{}）", fmt_id(&c.peer_id), c.peer_name)
-            }
+            // 提示里只显示设备名：优先取用户在最近连接里改过的备注，没有才退回对方报上来的主机名
+            let remark = a.sm.store.find_device(&c.peer_id).map(|d| d.remark.as_str()).filter(|s| !s.is_empty());
+            let name = remark.unwrap_or(c.peer_name.as_str());
+            if name.is_empty() { "对方".to_string() } else { name.to_string() }
         })
     });
     core.with(|a| a.sm.viewer_close(&label, &r));
@@ -1290,69 +1312,99 @@ pub async fn remote_viewer_recv_reveal(
     recv.reveal(&label, &id)
 }
 
-/// 被控端（本机）选文件发给控制端：选择框在应用进程里弹（提权宿主里 WebView2 自带的文件框不弹），
-/// 路径只登记进会话，不交给页面
-#[tauri::command]
-pub async fn remote_host_pick_files(
-    w: WebviewWindow,
-    manager: tauri::State<'_, HostManager>,
-    conn_id: String,
-) -> Result<Vec<RemotePickedFile>, String> {
-    require_main(&w)?;
-    if !manager.has_session(&conn_id) {
-        return Err("远程会话已结束".into());
-    }
-    let (tx, rx) = tokio::sync::oneshot::channel();
-    w.app_handle()
-        .dialog()
-        .file()
-        .set_title(ppdesk_core::i18n::pick("选择要发送给控制端的文件", "Choose files to send to the controller"))
-        .set_parent(&w)
-        .pick_files(move |paths| {
-            let _ = tx.send(paths);
-        });
-    let picked = rx
-        .await
-        .map_err(|e| format!("选择文件失败：{e}"))?
-        .unwrap_or_default();
-    let mut out = Vec::new();
-    let mut jobs = Vec::new();
-    for path in picked {
-        let path = match path.into_path() {
-            Ok(p) => p,
-            Err(_) => continue,
-        };
-        let meta = match std::fs::metadata(&path) {
-            Ok(m) if m.is_file() => m,
-            _ => continue,
-        };
-        let id = ppdesk_host::clip::new_bid();
-        let name = path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "file".into());
-        out.push(RemotePickedFile { id: id.clone(), name: name.clone(), size: meta.len() });
-        jobs.push(ppdesk_host::HostSendFile { id, name, path, size: meta.len() });
-    }
-    if jobs.is_empty() {
-        return Ok(out);
-    }
-    manager.send_files(&conn_id, jobs)?;
-    Ok(out)
+// ---------------------------------------------------------------- 资源管理器右键「发送到远程」
+
+/// 解析资源管理器右键菜单传进来的命令行：`--send-remote "<file>" ["<file>" ...]`。
+/// 返回值存在即表示这次启动是右键菜单触发的（没有文件时为空 Vec），不应再按 Markdown 打开方式处理。
+pub fn parse_send_remote_args(args: &[String]) -> Option<Vec<PathBuf>> {
+    let pos = args.iter().position(|a| a == "--send-remote")?;
+    Some(args[pos + 1..].iter().filter(|a| !a.is_empty()).map(PathBuf::from).collect())
 }
 
-#[tauri::command]
-pub async fn remote_host_cancel_file(
-    w: WebviewWindow,
-    manager: tauri::State<'_, HostManager>,
-    conn_id: String,
-    id: String,
-) -> Result<(), String> {
-    require_main(&w)?;
-    if id.is_empty() || id.chars().count() > 64 {
-        return Ok(());
+fn message_box(title: &str, text: &str) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONINFORMATION, MB_OK};
+    let wide = |s: &str| -> Vec<u16> {
+        let mut v: Vec<u16> = s.encode_utf16().collect();
+        v.push(0);
+        v
+    };
+    let text = wide(text);
+    let title = wide(title);
+    unsafe {
+        MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), MB_OK | MB_ICONINFORMATION);
     }
-    manager.cancel_file(&conn_id, &id)
+}
+
+/// 当前最新的活动被控会话（同一个设备被多个控制端连着时取最近开始的）
+#[cfg_attr(dev, allow(dead_code))]
+fn active_host_session(core: &Core) -> Option<String> {
+    let state = core.build_state();
+    let list = state.get("activeSessions")?.as_array()?;
+    list.iter()
+        .filter(|s| s.get("role").and_then(|v| v.as_str()) == Some("host"))
+        .max_by_key(|s| s.get("startedAt").and_then(|v| v.as_u64()).unwrap_or(0))
+        .and_then(|s| s.get("connId").and_then(|v| v.as_str()).map(str::to_string))
+}
+
+/// 右键菜单触发（已有主界面实例时由单实例回调调用）：直接把文件交给当前活动被控会话发送给控制端
+#[cfg_attr(dev, allow(dead_code))]
+pub fn queue_context_send(app: &AppHandle, paths: &[PathBuf]) {
+    let Some(core) = app.try_state::<Core>() else {
+        message_box("发送到远程", "远程协助尚未就绪，无法发送文件。");
+        return;
+    };
+    let Some(conn_id) = active_host_session(core.inner()) else {
+        message_box("发送到远程", "当前没有正在控制本机的设备，无法发送文件。");
+        return;
+    };
+    let mut files = Vec::new();
+    let mut skipped_dirs = 0usize;
+    for path in paths {
+        match std::fs::metadata(path) {
+            Ok(m) if m.is_file() => {
+                let id = ppdesk_host::clip::new_bid();
+                let name = path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| "file".into());
+                files.push(ppdesk_host::HostSendFile { id, name, path: path.clone(), size: m.len() });
+            }
+            Ok(m) if m.is_dir() => skipped_dirs += 1,
+            _ => {}
+        }
+    }
+    if files.is_empty() {
+        message_box(
+            "发送到远程",
+            if skipped_dirs > 0 { "暂不支持发送文件夹。" } else { "没有可发送的文件。" },
+        );
+        return;
+    }
+    if skipped_dirs > 0 {
+        log::warn!("[remote] 右键发送跳过 {skipped_dirs} 个文件夹");
+    }
+    if let Some(manager) = app.try_state::<HostManager>() {
+        if let Err(e) = manager.send_files(&conn_id, files) {
+            message_box("发送到远程", &e);
+        }
+    }
+}
+
+/// 没有主界面实例时（右键启动的新进程）：没有可用的被控会话，提示后退出；
+/// 后台服务无界面宿主在跑时尤其不能启动主界面（会顶掉它、结束正在进行的远程会话）
+pub fn context_send_unavailable() {
+    let headless = crate::paths::data_dir()
+        .join("remote")
+        .join(crate::remote_host::HOST_PID_FILE)
+        .exists();
+    message_box(
+        "发送到远程",
+        if headless {
+            "当前远程协助由后台服务运行，无法从右键菜单发送文件。"
+        } else {
+            "当前没有正在进行的远程会话，无法发送文件。"
+        },
+    );
 }
 
 /// 控制端 viewer 页面的 console 日志落到本机 `data/remote/logs/ppdesk.log`（PAGE 行），
@@ -1499,5 +1551,17 @@ mod tests {
         assert!(std::path::Path::new(&path).is_file(), "已完成的本机文件保留");
         assert!(std::path::Path::new(&p2).is_file());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn send_remote_args_parse() {
+        let args = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            parse_send_remote_args(&args(&["workbench.exe", "--send-remote", "C:\\a.txt", "D:\\b c.txt"])),
+            Some(vec![PathBuf::from("C:\\a.txt"), PathBuf::from("D:\\b c.txt")])
+        );
+        assert_eq!(parse_send_remote_args(&args(&["workbench.exe", "--send-remote"])), Some(vec![]));
+        assert_eq!(parse_send_remote_args(&args(&["workbench.exe", "C:\\a.md"])), None);
+        assert_eq!(parse_send_remote_args(&args(&["workbench.exe", "--hidden"])), None);
     }
 }

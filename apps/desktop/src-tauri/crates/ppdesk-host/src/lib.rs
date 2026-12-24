@@ -56,8 +56,6 @@ pub trait HostEnv: Send + Sync + 'static {
     /// 控制端请求在发送端打开已保存文件所在目录（传输卡片上的文件夹图标）：在被控端用资源管理器选中该文件。
     /// 默认什么都不做（单测 / 不支持的平台）
     fn reveal_file(&self, _conn_id: &str, _path: &str) {}
-    /// 文件传输状态更新（发给本机界面显示进度）：发送（out）与接收（in）都报
-    fn file_update(&self, _conn_id: &str, _ev: &HostFileUpdate) {}
 }
 
 /// 被控端（本机）要发给控制端的文件
@@ -67,21 +65,6 @@ pub struct HostSendFile {
     pub name: String,
     pub path: PathBuf,
     pub size: u64,
-}
-
-/// 文件传输状态更新（被控端会话 → 本机界面）
-#[derive(Clone, Debug)]
-pub struct HostFileUpdate {
-    pub id: String,
-    pub name: String,
-    pub size: u64,
-    pub sent: u64,
-    /// "out" = 本机发给控制端；"in" = 控制端发给本机
-    pub direction: &'static str,
-    /// queued / sending / waiting / done / failed / cancelled
-    pub state: &'static str,
-    pub path: String,
-    pub error: String,
 }
 
 #[derive(Clone, Debug)]

@@ -286,6 +286,23 @@
   }
 
   /**
+   * 视频编码格式：原生控制端把被控端选的编解码器写在 inbound-rtp.ppdeskNative.codec（H265 / H264）；
+   * 浏览器回退时读 codec 统计的 mimeType（video/H264 等）。取不到返回空串。
+   */
+  function videoCodec(rtp, report) {
+    if (!rtp) return '';
+    var native = rtp.ppdeskNative;
+    if (native && native.codec) return String(native.codec).toUpperCase();
+    var mime = rtp.mimeType ? String(rtp.mimeType) : '';
+    if (!mime && rtp.codecId && report && report.forEach) {
+      report.forEach(function (s) {
+        if (!mime && s.type === 'codec' && s.id === rtp.codecId && s.mimeType) mime = String(s.mimeType);
+      });
+    }
+    return mime ? mime.replace(/^video\//i, '').toUpperCase() : '';
+  }
+
+  /**
    * 统计采样：每秒 getStats，计算码率/帧率/分辨率/RTT。
    * direction: 'inbound'（控制端）或 'outbound'（被控端）
    */
@@ -321,6 +338,7 @@
         relay: false,
         path: null,
         ice: ice,
+        codec: videoCodec(rtp, report),
         frames: frames,
         packetsLost: rtp ? rtp.packetsLost || 0 : 0
       };

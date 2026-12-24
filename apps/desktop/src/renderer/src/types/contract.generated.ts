@@ -210,6 +210,7 @@ export interface RemoteViewerSession {
   connId: string
   peerId: string
   peerName: string
+  peerRemark: string
   peerPlatform: string
   iceServers: unknown[]
   relayFull: boolean

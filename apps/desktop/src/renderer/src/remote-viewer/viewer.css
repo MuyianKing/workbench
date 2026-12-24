@@ -20,19 +20,12 @@ svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width:
   background: #000;
   overflow: hidden;
 }
-#stage.original { overflow: auto; }
 #canvas-wrap {
   display: flex;
   align-items: center;
   justify-content: center;
   width: 100%;
   height: 100%;
-}
-#stage.original #canvas-wrap {
-  width: max-content;
-  height: max-content;
-  min-width: 100%;
-  min-height: 100%;
 }
 #video {
   display: block;
@@ -43,7 +36,6 @@ svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width:
   outline: none;
   cursor: default;
 }
-#stage.original #video { flex: none; }
 body:not(.state-streaming) #video { visibility: hidden; }
 /* 对方的光标（左上角即热点）；对方自己移动鼠标时才显示，本地鼠标在操作时隐藏 */
 #remote-cursor {

@@ -6,14 +6,13 @@
 
 use ppdesk_core::session::Effect;
 use ppdesk_core::{AppInfo, Core, CoreConfig, Ui};
-use ppdesk_host::{HostConfig, HostEnv, HostFileUpdate, HostSendFile, HostSession};
+use ppdesk_host::{HostConfig, HostEnv, HostSendFile, HostSession};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tauri::{AppHandle, Emitter};
 
 /// 无界面宿主写下的 PID（GUI 启动时据此等它退出；服务据此判断宿主是否在跑）
 pub const HOST_PID_FILE: &str = "host.pid";
@@ -26,17 +25,15 @@ pub struct Env {
     core: Core,
     /// 无界面宿主用：由数据目录推出启用者用户自己的「下载」文件夹（不做固定 SYSTEM 的 profile）
     downloads: Option<PathBuf>,
-    /// GUI 主界面窗口句柄：文件传输状态经它推给主界面（无界面宿主没有）
-    app: Option<AppHandle>,
 }
 
 impl Env {
-    pub fn new(core: Core, app: Option<AppHandle>) -> Self {
-        Env { core, downloads: None, app }
+    pub fn new(core: Core) -> Self {
+        Env { core, downloads: None }
     }
 
     pub fn headless(core: Core, downloads: PathBuf) -> Self {
-        Env { core, downloads: Some(downloads), app: None }
+        Env { core, downloads: Some(downloads) }
     }
 }
 
@@ -116,24 +113,6 @@ impl HostEnv for Env {
         }
     }
 
-    fn file_update(&self, conn_id: &str, ev: &HostFileUpdate) {
-        let Some(app) = &self.app else { return };
-        let _ = app.emit_to(
-            "main",
-            "remote:host-files",
-            serde_json::json!({
-                "connId": conn_id,
-                "id": ev.id,
-                "name": ev.name,
-                "size": ev.size,
-                "sent": ev.sent,
-                "direction": ev.direction,
-                "state": ev.state,
-                "path": ev.path,
-                "error": ev.error,
-            }),
-        );
-    }
 }
 
 /// Windows 用户的「下载」库（`FOLDERID_Downloads`，支持目录被重定向 / 改位置）
@@ -206,19 +185,12 @@ pub struct HostManager {
     privileged: bool,
     /// 无界面宿主的外部下载目录（GUI 为 None，走系统「下载」库）
     downloads: Option<PathBuf>,
-    /// GUI 主界面窗口句柄（文件传输状态推给它；无界面宿主为 None）
-    app: Option<AppHandle>,
 }
 
 impl HostManager {
-    /// GUI 用：带主界面窗口句柄（文件传输状态走事件推给主界面）
-    pub fn with_app(app: AppHandle) -> Self {
-        HostManager { app: Some(app), ..HostManager::default() }
-    }
-
     /// 开机服务拉起的无界面宿主用：SYSTEM 身份直注（普通桌面直注 + 安全桌面跟随输入桌面）
     pub fn privileged(downloads: PathBuf) -> Self {
-        HostManager { sessions: Mutex::new(HashMap::new()), privileged: true, downloads: Some(downloads), app: None }
+        HostManager { sessions: Mutex::new(HashMap::new()), privileged: true, downloads: Some(downloads) }
     }
 
     pub fn start(
@@ -249,7 +221,7 @@ impl HostManager {
         ppdesk_host::set_fake_probe(fake_screen_mode() == "probe");
         let env = Arc::new(match &self.downloads {
             Some(d) => Env::headless(core.clone(), d.clone()),
-            None => Env::new(core.clone(), self.app.clone()),
+            None => Env::new(core.clone()),
         });
         let _guard = core.runtime().enter();
         let s = HostSession::start(cfg, env);
@@ -274,24 +246,10 @@ impl HostManager {
         }
     }
 
-    pub fn has_session(&self, conn_id: &str) -> bool {
-        self.sessions
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .contains_key(conn_id)
-    }
-
     pub fn send_files(&self, conn_id: &str, files: Vec<HostSendFile>) -> Result<(), String> {
         let guard = self.sessions.lock().unwrap_or_else(|p| p.into_inner());
         let s = guard.get(conn_id).ok_or_else(|| "远程会话已结束".to_string())?;
         s.send_files(files);
-        Ok(())
-    }
-
-    pub fn cancel_file(&self, conn_id: &str, id: &str) -> Result<(), String> {
-        let guard = self.sessions.lock().unwrap_or_else(|p| p.into_inner());
-        let s = guard.get(conn_id).ok_or_else(|| "远程会话已结束".to_string())?;
-        s.cancel_file(id.to_string());
         Ok(())
     }
 

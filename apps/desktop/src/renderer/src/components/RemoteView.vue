@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import type { InputInstance } from 'element-plus'
-import type { RemoteDevice, RemoteHostFileEvent, RemoteState } from '@/types'
-import { Connection, CopyDocument, Hide, Key, Monitor, Refresh, View } from '@element-plus/icons-vue'
+import type { RemoteDevice, RemoteState } from '@/types'
+import { Connection, CopyDocument, Delete, EditPen, Hide, Key, Monitor, Refresh, View } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
-import { computed, onActivated, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onActivated, onMounted, onUnmounted, ref } from 'vue'
 import AppDialog from '@/components/AppDialog.vue'
+import { confirmAction } from '@/notify'
 
 /**
  * 远程协助页：本机设备 ID / 验证码 / 允许被控开关 + 连接别人的设备。
@@ -12,18 +13,6 @@ import AppDialog from '@/components/AppDialog.vue'
  * 会话与信令都在 Rust 侧（`remote.rs` + `crates/ppdesk-*`），这里只读写通道；
  * 控制端画面走独立的 viewer 窗口（`remote-viewer.html`），由后台打开。
  */
-
-interface HostTransfer {
-  connId: string
-  id: string
-  name: string
-  size: number
-  sent: number
-  direction: 'in' | 'out'
-  state: RemoteHostFileEvent['state']
-  path: string
-  error: string
-}
 
 const VERIFY_OPTIONS = [
   { label: '临时验证码', value: 'temp' },
@@ -39,10 +28,6 @@ const connectInput = ref('')
 const connectError = ref('')
 let unlistenState: (() => void) | null = null
 let unlistenToast: (() => void) | null = null
-let unlistenHostFiles: (() => void) | null = null
-const hostTransfers = ref<HostTransfer[]>([])
-const hostDialogOpen = ref(false)
-const hostPicking = ref('')
 
 const formattedId = computed(() => formatId(state.value?.deviceId ?? ''))
 const idParts = computed(() => (state.value?.deviceId
@@ -78,9 +63,6 @@ const pwHint = computed(() =>
 const connectDigits = computed(() => connectInput.value.replace(/\D/g, ''))
 const canConnect = computed(() => connectDigits.value.length === 9)
 const activeSessions = computed(() => state.value?.activeSessions ?? [])
-const hostSessions = computed(() => activeSessions.value.filter(s => s.role === 'host'))
-const hostActiveCount = computed(() =>
-  hostTransfers.value.filter(t => t.state === 'queued' || t.state === 'sending' || t.state === 'waiting').length)
 const locked = computed(() => (state.value?.hostLockedUntil ?? 0) > Date.now())
 
 const serverUrl = computed(() => state.value?.serverUrl || '—')
@@ -200,10 +182,77 @@ async function connectTo(target?: string): Promise<void> {
     ElMessage.error(result.error ?? '发起连接失败')
 }
 
+function deviceLabel(device: RemoteDevice): string {
+  return device.remark || device.name || '未命名设备'
+}
+
 function onDeviceClick(device: RemoteDevice): void {
   connectInput.value = formatId(device.id)
   connectError.value = ''
   void connectTo(device.id)
+}
+
+// ---------- 最近连接：改名 / 删除 ----------
+
+const editingId = ref('')
+const editDraft = ref('')
+const editInputRef = ref<InputInstance | null>(null)
+
+function setEditInput(el: unknown): void {
+  editInputRef.value = el as InputInstance | null
+}
+
+function startEdit(device: RemoteDevice): void {
+  editingId.value = device.id
+  editDraft.value = deviceLabel(device)
+  void nextTick(() => {
+    editInputRef.value?.focus()
+    editInputRef.value?.select()
+  })
+}
+
+function cancelEdit(): void {
+  editingId.value = ''
+  editDraft.value = ''
+  editInputRef.value = null
+}
+
+async function saveRemark(device: RemoteDevice): Promise<void> {
+  if (editingId.value !== device.id)
+    return
+  const next = editDraft.value.trim()
+  const shown = deviceLabel(device).trim()
+  cancelEdit()
+  if (next === shown)
+    return
+  const result = await window.workbench.setRemoteDeviceRemark(device.id, next)
+  if (!result.ok) {
+    ElMessage.error(result.error ?? '保存设备名称失败')
+    return
+  }
+  devices.value = devices.value.map((d) => {
+    if (d.id !== device.id)
+      return d
+    return { ...d, remark: next }
+  })
+}
+
+async function removeDevice(device: RemoteDevice): Promise<void> {
+  const agreed = await confirmAction(
+    `从最近连接中删除「${deviceLabel(device)}」？`,
+    '删除设备',
+    { confirmButtonText: '删除' },
+  )
+  if (!agreed)
+    return
+  const result = await window.workbench.removeRemoteDevice(device.id)
+  if (!result.ok) {
+    ElMessage.error(result.error ?? '删除设备失败')
+    return
+  }
+  if (editingId.value === device.id)
+    cancelEdit()
+  devices.value = devices.value.filter(d => d.id !== device.id)
 }
 
 function openServerDialog(): void {
@@ -237,112 +286,6 @@ async function saveServer(): Promise<void> {
   }
 }
 
-function formatBytes(n: number): string {
-  if (!Number.isFinite(n) || n <= 0)
-    return '0 B'
-  if (n < 1024)
-    return `${n} B`
-  if (n < 1024 * 1024)
-    return `${(n / 1024).toFixed(1)} KB`
-  if (n < 1024 * 1024 * 1024)
-    return `${(n / 1024 / 1024).toFixed(1)} MB`
-  return `${(n / 1024 / 1024 / 1024).toFixed(2)} GB`
-}
-
-function hostPercent(tf: HostTransfer): number {
-  if (tf.state === 'done' || tf.state === 'waiting')
-    return 100
-  return tf.size > 0
-    ? Math.min(100, Math.floor((tf.sent / tf.size) * 100))
-    : 0
-}
-
-function hostStatus(tf: HostTransfer): string {
-  switch (tf.state) {
-    case 'queued':
-      return tf.direction === 'in'
-        ? '等待接收…'
-        : '等待发送…'
-    case 'sending':
-      return `${tf.direction === 'in'
-        ? '接收中'
-        : '发送中'} ${hostPercent(tf)}%（${formatBytes(tf.sent)} / ${formatBytes(tf.size)}）`
-    case 'waiting':
-      return '等待对方保存…'
-    case 'done':
-      return tf.direction === 'in'
-        ? `已保存到本机：${tf.path}`
-        : '已发送到对方'
-    case 'failed':
-      return `失败：${tf.error || '未知错误'}`
-    case 'cancelled':
-      return '已取消'
-    default:
-      return ''
-  }
-}
-
-function applyHostFile(ev: RemoteHostFileEvent): void {
-  const idx = hostTransfers.value.findIndex(item => item.id === ev.id)
-  if (idx >= 0) {
-    hostTransfers.value[idx] = { ...ev }
-    return
-  }
-  hostTransfers.value.push({ ...ev })
-  if (ev.direction === 'in' || ev.state === 'queued')
-    hostDialogOpen.value = true
-}
-
-async function pickHostFiles(connId: string): Promise<void> {
-  if (hostPicking.value)
-    return
-  hostPicking.value = connId
-  try {
-    const result = await window.workbench.pickFilesForRemoteHost(connId)
-    if (!result.ok) {
-      ElMessage.error(result.error ?? '选择文件失败')
-      return
-    }
-    const picked = result.data ?? []
-    if (!picked.length)
-      return
-    for (const f of picked) {
-      if (hostTransfers.value.some(item => item.id === f.id))
-        continue
-      hostTransfers.value.push({
-        connId,
-        id: f.id,
-        name: f.name,
-        size: f.size,
-        sent: 0,
-        direction: 'out',
-        state: 'queued',
-        path: '',
-        error: '',
-      })
-    }
-    hostDialogOpen.value = true
-  }
-  finally {
-    hostPicking.value = ''
-  }
-}
-
-async function cancelHostFile(tf: HostTransfer): Promise<void> {
-  const result = await window.workbench.cancelRemoteHostFile(tf.connId, tf.id)
-  if (!result.ok)
-    ElMessage.error(result.error ?? '取消传输失败')
-}
-
-function removeHostFile(tf: HostTransfer): void {
-  hostTransfers.value = hostTransfers.value.filter(item => item.id !== tf.id)
-}
-
-function revealHostFile(tf: HostTransfer): void {
-  if (tf.direction === 'in' && tf.path)
-    void window.workbench.reveal(tf.path)
-}
-
 /** mounted 与 activated 挨着各来一次，用闸只放一个（与网关 / ETF 同一模式） */
 let entering = false
 async function enter(): Promise<void> {
@@ -365,9 +308,6 @@ onMounted(() => {
   unlistenToast = window.workbench.onRemoteToast(({ text }) => {
     ElMessage.info(text)
   })
-  unlistenHostFiles = window.workbench.onRemoteHostFiles((ev) => {
-    applyHostFile(ev)
-  })
   void enter()
 })
 
@@ -378,7 +318,6 @@ onActivated(() => {
 onUnmounted(() => {
   unlistenState?.()
   unlistenToast?.()
-  unlistenHostFiles?.()
 })
 </script>
 
@@ -404,7 +343,7 @@ onUnmounted(() => {
             :class="online ? 'is-online' : 'is-offline'"
             @click="openServerDialog"
           >
-            <i class="dot" />
+            <i class="dot" :class="online ? 'is-online' : 'is-offline'" />
             {{ online ? '已连接服务器' : '连接服务器中…' }}
           </button>
         </el-tooltip>
@@ -421,25 +360,6 @@ onUnmounted(() => {
         当前有 {{ activeSessions.length }} 个远程会话进行中：{{
           activeSessions.map(s => `${s.role === 'host' ? '对方控制本机' : '正在控制'} ${formatId(s.peerId)}`).join('、')
         }}
-      </span>
-      <span v-if="hostSessions.length" class="active-banner__actions">
-        <el-button
-          v-for="s in hostSessions"
-          :key="s.connId"
-          size="small"
-          :loading="hostPicking === s.connId"
-          :title="`发送文件给正在控制本机的 ${formatId(s.peerId)}`"
-          @click="pickHostFiles(s.connId)"
-        >
-          发送文件
-        </el-button>
-        <el-button
-          v-if="hostTransfers.length"
-          size="small"
-          @click="hostDialogOpen = true"
-        >
-          文件传输{{ hostActiveCount ? `（${hostActiveCount}）` : '' }}
-        </el-button>
       </span>
       <span class="active-banner__trail">WebRTC 点对点</span>
     </p>
@@ -590,91 +510,76 @@ onUnmounted(() => {
             还没有连接记录
           </p>
           <div v-else class="device-list">
-            <button
+            <div
               v-for="device in devices"
               :key="device.id"
-              type="button"
               class="device-row"
-              @click="onDeviceClick(device)"
+              :class="{ 'is-editing': editingId === device.id }"
             >
-              <span class="device-avatar">
-                <el-icon><Monitor /></el-icon>
-              </span>
-              <span class="device-main">
-                <span class="device-line1">
-                  <span class="device-name truncate">{{ device.remark || device.name || '未命名设备' }}</span>
-                  <i
-                    class="dot"
-                    :class="device.online === true ? 'is-online' : (device.online === false ? 'is-offline' : 'is-unknown')"
-                  />
-                  <span v-if="device.savedPassword" class="tag">已保存密码</span>
+              <div
+                class="device-hit"
+                role="button"
+                :tabindex="editingId === device.id ? -1 : 0"
+                @click="onDeviceClick(device)"
+                @keydown.enter.prevent="onDeviceClick(device)"
+              >
+                <span class="device-avatar">
+                  <el-icon><Monitor /></el-icon>
                 </span>
-                <span class="device-line2">
-                  <span class="mono">{{ formatId(device.id) }}</span>
-                  · {{ device.platform || '未知系统' }} · {{ formatWhen(device.lastConnectedAt) }}
+                <span class="device-main">
+                  <span class="device-line1">
+                    <el-input
+                      v-if="editingId === device.id"
+                      :ref="setEditInput"
+                      v-model="editDraft"
+                      class="device-name-input"
+                      size="small"
+                      maxlength="64"
+                      @click.stop
+                      @keydown.enter.stop.prevent="saveRemark(device)"
+                      @keydown.esc.stop.prevent="cancelEdit"
+                      @blur="saveRemark(device)"
+                    />
+                    <template v-else>
+                      <span class="device-name truncate">{{ deviceLabel(device) }}</span>
+                      <i
+                        class="dot"
+                        :class="device.online === true ? 'is-online' : (device.online === false ? 'is-offline' : 'is-unknown')"
+                      />
+                      <span v-if="device.savedPassword" class="tag">已保存密码</span>
+                    </template>
+                  </span>
+                  <span class="device-line2">
+                    <span class="mono">{{ formatId(device.id) }}</span>
+                    · {{ device.platform || '未知系统' }} · {{ formatWhen(device.lastConnectedAt) }}
+                  </span>
                 </span>
-              </span>
-            </button>
+              </div>
+              <div class="device-actions">
+                <button
+                  class="device-action"
+                  type="button"
+                  title="编辑名称"
+                  aria-label="编辑名称"
+                  @click.stop="startEdit(device)"
+                >
+                  <el-icon><EditPen /></el-icon>
+                </button>
+                <button
+                  class="device-action device-action--danger"
+                  type="button"
+                  title="删除记录"
+                  aria-label="删除记录"
+                  @click.stop="removeDevice(device)"
+                >
+                  <el-icon><Delete /></el-icon>
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       </section>
     </div>
-
-    <AppDialog
-      v-model="hostDialogOpen"
-      title="文件传输"
-      width="540"
-    >
-      <div v-if="!hostTransfers.length" class="host-files-empty">
-        暂无文件传输
-      </div>
-      <div v-else class="host-files">
-        <div v-for="tf in hostTransfers" :key="tf.id" class="host-file" :class="tf.state">
-          <div class="host-file__row">
-            <span class="host-file__dir" :class="tf.direction">{{ tf.direction === 'in' ? '传入' : '传出' }}</span>
-            <span class="host-file__name" :title="tf.name">{{ tf.name }}</span>
-            <span class="host-file__size">{{ formatBytes(tf.size) }}</span>
-            <el-button
-              v-if="tf.direction === 'out' && (tf.state === 'queued' || tf.state === 'sending' || tf.state === 'waiting')"
-              link
-              type="danger"
-              size="small"
-              @click="cancelHostFile(tf)"
-            >
-              取消
-            </el-button>
-            <el-button
-              v-if="tf.direction === 'in' && tf.state === 'done' && tf.path"
-              link
-              type="primary"
-              size="small"
-              @click="revealHostFile(tf)"
-            >
-              打开目录
-            </el-button>
-            <el-button
-              v-if="tf.state === 'done' || tf.state === 'failed' || tf.state === 'cancelled'"
-              link
-              size="small"
-              @click="removeHostFile(tf)"
-            >
-              移除
-            </el-button>
-          </div>
-          <div class="host-file__bar">
-            <span :style="{ width: `${hostPercent(tf)}%` }" />
-          </div>
-          <div class="host-file__status" :title="hostStatus(tf)">
-            {{ hostStatus(tf) }}
-          </div>
-        </div>
-      </div>
-      <template #footer>
-        <el-button @click="hostDialogOpen = false">
-          关闭
-        </el-button>
-      </template>
-    </AppDialog>
 
     <AppDialog
       v-model="serverDialogOpen"
@@ -844,108 +749,6 @@ onUnmounted(() => {
   font-size: 12px;
   font-weight: 400;
   white-space: nowrap;
-}
-
-.active-banner__actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.host-files {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  max-height: 50vh;
-  overflow: auto;
-}
-
-.host-files-empty {
-  padding: 26px 0;
-  color: var(--ink-3);
-  font-size: 13px;
-  text-align: center;
-}
-
-.host-file {
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-md);
-  background: rgba(var(--bg-surface-rgb), 0.5);
-}
-
-.host-file__row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.host-file__dir {
-  flex: none;
-  padding: 1px 6px;
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--el-color-primary) 12%, transparent);
-  color: var(--el-color-primary);
-  font-size: 11px;
-  line-height: 1.4;
-}
-
-.host-file__dir.in {
-  background: color-mix(in srgb, var(--st-ok) 14%, transparent);
-  color: var(--st-ok);
-}
-
-.host-file__name {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-weight: 550;
-}
-
-.host-file__size {
-  flex: none;
-  color: var(--ink-3);
-  font-size: 12px;
-}
-
-.host-file__bar {
-  height: 4px;
-  margin: 8px 0 4px;
-  border-radius: 2px;
-  background: var(--border);
-  overflow: hidden;
-}
-
-.host-file__bar span {
-  display: block;
-  height: 100%;
-  background: var(--el-color-primary);
-  transition: width 0.15s;
-}
-
-.host-file.done .host-file__bar span {
-  background: var(--st-ok);
-}
-
-.host-file.failed .host-file__bar span {
-  background: var(--st-fail);
-}
-
-.host-file__status {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--ink-3);
-  font-size: 12px;
-  user-select: text;
-}
-
-.host-file.failed .host-file__status {
-  color: var(--st-fail);
 }
 
 /* ---- 小卡片栅格 ---- */
@@ -1197,9 +1000,63 @@ onUnmounted(() => {
   transition: background 0.15s ease, border-color 0.15s ease;
 }
 
-.device-row:hover {
+.device-row:hover,
+.device-row.is-editing {
   border-color: var(--glass-border-color-hover);
   background: rgba(var(--bg-surface-rgb), 0.75);
+}
+
+.device-hit {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  gap: 8px;
+  min-width: 0;
+  cursor: pointer;
+}
+
+/* 操作图标推到最右：平时不显形，鼠标停在这一条 / 键盘焦点进来 / 正在改名时才露出来 */
+.device-actions {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.device-row:hover .device-actions,
+.device-row:focus-within .device-actions,
+.device-row.is-editing .device-actions {
+  opacity: 1;
+}
+
+.device-action {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--ink-3);
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.device-action:hover {
+  background: var(--bg-inset);
+  color: var(--ink);
+}
+
+.device-action--danger:hover {
+  color: var(--st-fail);
+}
+
+.device-name-input {
+  width: 200px;
 }
 
 .device-avatar {

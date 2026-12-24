@@ -62,6 +62,7 @@
     sessionPromise: null,
     peerId: query.peerId || '',
     hostName: '',
+    peerRemark: '',
     hostPlatform: '',
     hasChallenge: false,
     verifying: false,
@@ -78,7 +79,6 @@
     connected: false,
     endedByPeer: false,
     quality: 'hd',
-    scale: 'fit',
     clipSync: true,
     lastClip: null,
     peerClip: false,         // 被控端报过 clip-caps：能收发剪贴板图片 / 文件（旧版本只同步文字）
@@ -100,7 +100,6 @@
     wheelX: 0,
     wheelY: 0,
     rafId: 0,
-    pan: { vx: 0, vy: 0 },
     remoteCur: null,         // 对方光标 {x,y}（0..1），不在当前显示器时为 null
     lastSentMove: null,      // 本地最后发出的鼠标位置 {x,y}
     lastMoveAt: 0,
@@ -110,7 +109,7 @@
     curCtrlCount: 0,         // 经 ctrl 通道收到的光标更新数（旧版被控端 / 回退）
     curInFrame: true,        // 对方画面里是否带指针（被控端 cur-caps 告知；旧版被控端不发，真实抓屏都带）
     remoteShape: null,       // 对方当前指针形状（'arrow' / 'text' / 'hand' / …，被控端支持时才有）
-    pointerOnPicture: true,  // 本机鼠标是否在画面内容上（object-fit 留出的黑边、原始大小时窗口外的部分不算）
+    pointerOnPicture: true,  // 本机鼠标是否在画面内容上（object-fit 留出的黑边不算）
     vlog: null,
     // 对方屏幕分辨率：status unknown（还没收到）| loading | ok | unsupported | old（对方旧版本）
     // match：勾选「匹配本地窗口」后，窗口 resize 时自动改成最接近的一档；选了具体分辨率就取消
@@ -174,20 +173,26 @@
     if (phase !== 'streaming') { closeMenus(); document.body.classList.remove('dragging'); }
   }
 
+  /** 展示用名称：备注名优先，其次对方主机名，都没有才退设备 ID */
+  function peerDisplayName() {
+    return st.peerRemark || st.hostName || R.formatId(st.peerId);
+  }
+
   /** 工具栏只放设备名（没有名字时放 ID），完整的名字和 ID 在悬停提示里 */
   function renderPeerName() {
-    $('tb-peer-name').textContent = st.hostName || R.formatId(st.peerId);
+    $('tb-peer-name').textContent = peerDisplayName();
     $('tb-peer').title = t('对方设备：{name}', { name: peerLabel() });
   }
 
   function peerLabel() {
     var id = R.formatId(st.peerId);
-    return st.hostName ? t('{name}（{id}）', { name: st.hostName, id: id }) : id;
+    var name = st.peerRemark || st.hostName;
+    return name ? t('{name}（{id}）', { name: name, id: id }) : id;
   }
 
   function updateTitle(prefix) {
     // 应用名由壳提供（Rust 版为「PP远程 Rust」，窗口标题与 Electron 版区分开）
-    var title = (prefix ? prefix + ' - ' : '') + peerLabel() + ' - ' + ((ED && ED.appName) || t('PP远程'));
+    var title = (prefix ? prefix + ' - ' : '') + peerDisplayName() + ' - ' + ((ED && ED.appName) || t('PP远程'));
     try { ED.setTitle(title); } catch (e) { /* ignore */ }
     document.title = title;
   }
@@ -460,7 +465,7 @@
       st.autoAuth = true;
       setPhase('waiting');
       $('waiting-title').textContent = t('正在使用保存的密码连接…');
-      $('waiting-sub').textContent = st.hostName || R.formatId(st.peerId);
+      $('waiting-sub').textContent = peerDisplayName();
       updateTitle(t('连接中'));
       setTimer('verify', function () { if (st.verifying) end('verify-timeout'); }, VERIFY_TIMEOUT);
       return;
@@ -792,7 +797,6 @@
     setPhase('streaming');
     st.streamStartAt = Date.now();
     updateTitle('');
-    applyScale();
     focusStage();
     tbOnStreaming();
     if (st.res.match) scheduleResMatch();
@@ -802,7 +806,6 @@
   video.addEventListener('loadeddata', onVideoReady);
   video.addEventListener('playing', onVideoReady);
   video.addEventListener('resize', function () {
-    if (st.scale === 'original') applyScale();
     renderRemoteCursor();
   });
   $('stage').addEventListener('scroll', renderRemoteCursor, { passive: true });
@@ -993,9 +996,7 @@
   function onResResult(msg) {
     clearTimer('resBusy');
     st.res.busy = false;
-    if (msg.ok) {
-      toast(msg.reset ? t('已恢复对方原来的分辨率') : t('已把对方分辨率改为 {size}，断开连接后会自动恢复', { size: msg.w + '×' + msg.h }), 4000);
-    } else {
+    if (!msg.ok) {
       // 自动匹配失败（对方不支持 / 系统拒绝）就取消勾选，避免窗口一 resize 又反复失败
       st.res.matchAgain = false;
       st.res.match = false;
@@ -1149,7 +1150,6 @@
     if (!sendCtrl({ t: 'res-set', w: w, h: h })) return false;
     st.res.busy = true;
     setTimer('resBusy', function () { st.res.busy = false; renderResMenu(); }, RES_BUSY_MS);
-    toast(t('正在把对方分辨率改为 {size}…', { size: w + '×' + h }), 2500);
     renderResMenu();
     return true;
   }
@@ -1380,25 +1380,33 @@
     toast('⇄ ' + (kind === 'direct' ? t('已切换到直连') + (fam ? ' · ' + fam : '') : t('已切换到中转') + ' · ' + t('更稳定')) + ms, 3000);
   }
 
+  /** 编解码器短名：H265 → H.265、H264 → H.264，其它原样 */
+  function codecText(c) {
+    if (c === 'H265' || c === 'HEVC') return 'H.265';
+    if (c === 'H264') return 'H.264';
+    return c;
+  }
+
   /** 悬停工具栏延迟处弹出的线路详情 */
   function renderNetPop(s, fam, rtt) {
     var pop = $('net-pop');
     var rows = [];
     var sel = s.ice && s.ice.selected;
     if (s.path) {
-      var how = s.path.relay ? t('服务器中转') + (s.path.protocol ? ' · ' + s.path.protocol.toUpperCase() : '') : t('点对点直连');
+      var how = s.path.relay ? t('服务器中转') + (s.path.protocol ? ' · ' + s.path.protocol.toUpperCase() : '') : t('p2p');
       rows.push([t('连接方式'), how + (fam ? ' · ' + fam : '')]);
     }
     rows.push([t('延迟'), rtt != null ? '<b class="' + rttTone(rtt) + '">' + rtt + ' ms</b>' : '--', true]);
     // 网络层 RTT（ICE 候选对的 STUN 往返，不经过两端程序排队）：和上面的延迟差得多，说明慢在程序里而不是网络
     if (s.rtt != null && s.rtt !== rtt) rows.push([t('网络往返'), s.rtt + ' ms']);
     var hs = st.hostStats;
-    if (hs && hs.latAvg != null) rows.push([t('对方编码发送'), t('平均 {a} ms · 最大 {m} ms', { a: hs.latAvg, m: hs.latMax })]);
+    if (hs && hs.latAvg != null) rows.push([t('对方编码发送'), t('avg {a} ms · max {m} ms', { a: hs.latAvg, m: hs.latMax })]);
     if (sel && sel.local) rows.push([t('本机'), sel.local.net || sel.local.type]);
     if (sel && sel.remote) rows.push([t('对方'), sel.remote.net || sel.remote.type]);
     rows.push(null);
     rows.push([t('码率'), $('st-bitrate').textContent]);
     rows.push([t('画面'), $('st-res').textContent + ' · ' + $('st-fps').textContent]);
+    if (s.codec) rows.push([t('视频编码'), codecText(s.codec)]);
     pop.innerHTML = rows.map(function (r) {
       if (!r) return '<hr>';
       return '<div><span>' + esc(r[0]) + '</span><span>' + (r[2] ? r[1] : esc(r[1])) + '</span></div>';
@@ -1411,7 +1419,7 @@
     $('st-bitrate').textContent = R.formatBitrate(s.bitrate);
     $('st-res').textContent = s.width && s.height ? s.width + '×' + s.height : '--';
     $('st-fps').textContent = (s.fps || 0) + ' fps';
-    // 工具栏只显示 连接方式 · 协议 · 延迟，其余放悬停弹出的详情
+    // 工具栏直连时只显示 协议族 · 延迟（中转时加上「中转」），其余放悬停弹出的详情
     var fam = pathFamily(s);
     var rtt = st.rttApp != null ? st.rttApp : s.rtt;
     // 重连中的统计还是旧候选对的，不显示
@@ -1468,7 +1476,7 @@
     }
   }
 
-  /** 连接类型短写法（工具栏）：直连 / 中转 / 中转 UDP；英文为 Direct / Relay / Relay UDP */
+  /** 连接类型短写法（工具栏中转时用）：中转 / 中转 UDP；英文为 Relay / Relay UDP */
   function pathLabel(path) {
     var txt = R.pathText(path);
     var m = /^中转 (\w+)$/.exec(txt);
@@ -1480,11 +1488,15 @@
     var el = $('st-path');
     if (!path) { el.textContent = ''; el.className = 'path'; el.removeAttribute('title'); return; }
     // 原因写在悬停提示里；工具栏只放 ⚠，免得文字太长把「收起」等按钮挤到第二行
-    el.textContent = pathLabel(path) + (fam ? ' · ' + fam : '') + (path.lanHint ? ' ⚠' : '');
+    var parts = [];
+    // 直连不显示「直连」二字（只留协议族与延迟），中转仍保留提醒
+    if (path.relay && pathLabel(path)) parts.push(pathLabel(path));
+    if (fam) parts.push(fam);
+    el.textContent = parts.join(' · ') + (path.lanHint ? ' ⚠' : '');
     el.className = 'path ' + (path.relay ? 'relay' : 'direct');
     var tip = path.relay ?
       t('经 TURN 服务器中转') + (path.protocol ? t('（{proto}）', { proto: path.protocol.toUpperCase() }) : path.via === 'remote' ? t('（对方经中转）') : '') :
-      t('点对点直连');
+      t('p2p');
     tip += '\n' + t('本地候选：{local}，对方候选：{remote}', { local: path.localType || '?', remote: path.remoteType || '?' });
     if (rtt != null) tip += '\nRTT：' + rtt + ' ms';
     // 平时由悬停详情（#net-pop）展示；局域网异常时才用原生提示把原因说清楚
@@ -1506,11 +1518,10 @@
 
   // ================================================================ 坐标换算与鼠标
 
-  /** 客户端坐标 → 远端显示器 0..1 坐标；考虑 object-fit:contain 黑边与原始大小滚动 */
+  /** 客户端坐标 → 远端显示器 0..1 坐标；考虑 object-fit:contain 黑边 */
   function mapPoint(clientX, clientY) {
     var p = R.mapToVideo(clientX, clientY, video.getBoundingClientRect(), video.videoWidth, video.videoHeight);
     if (!p) return null;
-    // 只认可见区域（原始大小模式下画面可能超出窗口）
     var stageRect = $('stage').getBoundingClientRect();
     var visible = clientX >= stageRect.left && clientX < stageRect.right && clientY >= stageRect.top && clientY < stageRect.bottom;
     return { x: p.x, y: p.y, inside: visible && p.inside };
@@ -1547,12 +1558,6 @@
       sendInput({ t: 'wh', dx: Math.round(st.wheelX), dy: Math.round(st.wheelY) });
       st.wheelX = 0;
       st.wheelY = 0;
-    }
-    if (st.pan.vx || st.pan.vy) {
-      var stage = $('stage');
-      stage.scrollLeft += st.pan.vx;
-      stage.scrollTop += st.pan.vy;
-      delayMove = true;
     }
     if (delayMove) st.rafId = requestAnimationFrame(flushInput);
   }
@@ -1683,30 +1688,10 @@
     el.classList.toggle('show', show);
   }
 
-  function updatePan(e) {
-    st.pan.vx = 0;
-    st.pan.vy = 0;
-    if (st.scale !== 'original') return;
-    var stage = $('stage');
-    var r = stage.getBoundingClientRect();
-    var edge = 28;
-    var speed = 14;
-    if (stage.scrollWidth > stage.clientWidth) {
-      if (e.clientX - r.left < edge) st.pan.vx = -speed;
-      else if (r.left + stage.clientWidth - e.clientX < edge) st.pan.vx = speed;
-    }
-    if (stage.scrollHeight > stage.clientHeight) {
-      if (e.clientY - r.top < edge && !isOverUi(e.target)) st.pan.vy = -speed;
-      else if (r.top + stage.clientHeight - e.clientY < edge) st.pan.vy = speed;
-    }
-    if (st.pan.vx || st.pan.vy) scheduleFlush();
-  }
-
   window.addEventListener('mousemove', function (e) {
     if (st.phase !== 'streaming') return;
     var dragging = st.pressedButtons.size > 0;
-    if (!dragging && isOverUi(e.target)) { st.pan.vx = st.pan.vy = 0; return; }
-    updatePan(e);
+    if (!dragging && isOverUi(e.target)) return;
     var p = mapPoint(e.clientX, e.clientY);
     var onPicture = !!(p && p.inside);
     if (onPicture !== st.pointerOnPicture) { st.pointerOnPicture = onPicture; applyPointer(); }
@@ -1814,7 +1799,6 @@
     var had = st.pressedKeys.size || st.pressedButtons.size;
     st.pressedKeys.clear();
     st.pressedButtons.clear();
-    st.pan.vx = st.pan.vy = 0;
     if (st.ctrl && st.ctrl.readyState === 'open') sendInput({ t: 'release-all' });
     return had;
   }
@@ -1865,25 +1849,6 @@
     renderResMenu();
   }
 
-  function applyScale() {
-    var stage = $('stage');
-    stage.classList.toggle('original', st.scale === 'original');
-    stage.classList.toggle('fit', st.scale === 'fit');
-    $('tb-scale-label').textContent = st.scale === 'fit' ? t('适应窗口') : t('原始大小');
-    $('btn-scale').classList.toggle('active', st.scale === 'original');
-    if (st.scale === 'original' && video.videoWidth) {
-      var dpr = window.devicePixelRatio || 1;
-      video.style.width = Math.round(video.videoWidth / dpr) + 'px';
-      video.style.height = Math.round(video.videoHeight / dpr) + 'px';
-    } else {
-      video.style.width = '';
-      video.style.height = '';
-      stage.scrollLeft = 0;
-      stage.scrollTop = 0;
-    }
-    renderRemoteCursor();
-  }
-
   function setFullScreen(on) {
     try { ED.setFullScreen(!!on); } catch (e) { /* ignore */ }
     st.fullscreen = !!on;
@@ -1918,8 +1883,7 @@
         { label: t('Win + R 运行'), keys: ['MetaLeft', 'KeyR'] },
         { label: t('Alt + Tab 切换窗口'), keys: ['AltLeft', 'Tab'] },
         { label: t('Alt + F4 关闭窗口'), keys: ['AltLeft', 'F4'] },
-        { label: t('Ctrl + Shift + Esc 任务管理器'), keys: ['ControlLeft', 'ShiftLeft', 'Escape'] },
-        { label: t('PrintScreen 截屏'), keys: ['PrintScreen'] }
+        { label: t('Ctrl + Shift + Esc 任务管理器'), keys: ['ControlLeft', 'ShiftLeft', 'Escape'] }
       ],
       mac: [
         { label: t('Cmd 键'), keys: ['MetaLeft'] },
@@ -2111,10 +2075,6 @@
     if (!act) return;
     closeMenus();
     switch (act.dataset.action) {
-      case 'scale':
-        st.scale = st.scale === 'fit' ? 'original' : 'fit';
-        applyScale();
-        break;
       case 'fullscreen':
         setFullScreen(!st.fullscreen);
         break;
@@ -2743,7 +2703,7 @@
     s.title = text;
   }
 
-  /** 打开已保存文件所在目录：传入的文件在本机资源管理器选中，传出的让对方资源管理器选中 */
+  /** 打开已保存文件所在目录：谁是接收方就打开谁的（传入=控制端本机，传出=被控端） */
   function openSavedFolder(tf) {
     if (!tf || !tf.path || tf.status !== 'done') return;
     if (tf.direction === 'in') {
@@ -3002,6 +2962,7 @@
       st.session = s;
       if (s.peerId) st.peerId = String(s.peerId);
       if (s.peerName && !st.hostName) st.hostName = String(s.peerName);
+      if (s.peerRemark) st.peerRemark = String(s.peerRemark);
       if (R.isQuality(s.defaultQuality)) setQuality(s.defaultQuality);
       loadClarity();
       Array.prototype.forEach.call(document.querySelectorAll('.peer-id-text'), function (el) {

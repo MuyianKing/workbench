@@ -83,12 +83,12 @@ async function openDataDir(): Promise<void> {
         程序
       </h3>
 
-      <div class="row row--stack">
+      <div class="row">
         <div class="row__text">
-          <span class="row__label">{{ settings.settings.appName }}</span>
-          <span class="row__hint">
-            版本 <span class="mono">{{ appVersion }}</span>
-          </span>
+          <div class="program__head">
+            <span class="program__name">{{ settings.settings.appName }}</span>
+            <span class="program__version">版本 <span class="mono">{{ appVersion }}</span></span>
+          </div>
           <span v-if="update.installing" class="row__hint">{{ updateProgressText }}</span>
           <span v-else-if="update.available" class="row__hint">
             发现新版本 {{ update.available.version }}；下载完成后会自动安装并重启应用。
@@ -213,9 +213,28 @@ async function openDataDir(): Promise<void> {
 }
 
 /* ---------- 更新 ---------- */
+
+/** 名称与版本号同一行，版本号跟在名称后面（弱一档的小字，底部对齐） */
+.program__head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-2);
+}
+
+.program__name {
+  font-size: var(--fs-body);
+  color: var(--ink);
+}
+
+.program__version {
+  font-size: var(--fs-micro);
+  color: var(--ink-3);
+}
+
 .update__actions {
   display: flex;
   align-items: center;
+  flex-shrink: 0;
   gap: var(--sp-2);
 }
 

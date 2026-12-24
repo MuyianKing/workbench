@@ -627,6 +627,11 @@ fn main() {
         let args = argv;
         let cwd = std::path::PathBuf::from(cwd);
         std::thread::spawn(move || {
+            // 资源管理器右键「发送到远程」：先于 Markdown 打开方式处理（选中的 .md 也按发送文件算）
+            if let Some(paths) = remote::parse_send_remote_args(&args) {
+                remote::queue_context_send(&handle, &paths);
+                return;
+            }
             let paths = md_window::markdown_paths(&args, &cwd);
             if paths.is_empty() {
                 show_main_window(&handle);
@@ -976,6 +981,8 @@ fn main() {
             remote::remote_set_settings,
             remote::remote_connect,
             remote::remote_get_devices,
+            remote::remote_set_device_remark,
+            remote::remote_remove_device,
             remote::remote_copy_text,
             remote::remote_viewer_get_session,
             remote::remote_session_subscribe,
@@ -1003,8 +1010,6 @@ fn main() {
             remote::remote_viewer_recv_finish,
             remote::remote_viewer_recv_cancel,
             remote::remote_viewer_recv_reveal,
-            remote::remote_host_pick_files,
-            remote::remote_host_cancel_file,
             remote::remote_log_page,
             native::native_attach,
             native::native_dc_send,
@@ -1017,6 +1022,17 @@ fn main() {
         ])
         .setup(|app| {
             let handle = app.handle().clone();
+            // args_os + lossy：路径里有非 Unicode 代理对时 std::env::args() 会 panic，
+            // 而这条路径只是拿来认「有没有 .md 文件」，认不出就照常显示主界面
+            let args: Vec<String> = std::env::args_os()
+                .map(|arg| arg.to_string_lossy().into_owned())
+                .collect();
+            // 资源管理器右键「发送到远程」启动的新进程（没有主界面实例在跑）：没有可发送的被控会话，
+            // 提示后退出；不建主窗口 / 不初始化远程协助，避免顶掉后台服务拉起的无界面被控宿主
+            if remote::parse_send_remote_args(&args).is_some() {
+                remote::context_send_unavailable();
+                std::process::exit(0);
+            }
             // 数据先载入：窗口的初始化脚本要用到设置与布局
             commands::load_all();
             // 本地代理随程序启动：开关、端口与密钥各自独立，哪一边失败都只记一笔，
@@ -1038,11 +1054,6 @@ fn main() {
             // 从资源管理器「打开方式」启动：先把编辑窗口开出来，主窗口照建但**不显示** ——
             // 用户要的是编辑那个文件，不是主界面；托盘与后台服务照旧，之后可从托盘叫出主界面。
             // 一个都没开起来（文件已删 / 建窗口失败）就退回正常启动，别让用户看不到任何界面。
-            // args_os + lossy：路径里有非 Unicode 代理对时 std::env::args() 会 panic，
-            // 而这条路径只是拿来认「有没有 .md 文件」，认不出就照常显示主界面
-            let args: Vec<String> = std::env::args_os()
-                .map(|arg| arg.to_string_lossy().into_owned())
-                .collect();
             let cwd = std::env::current_dir()
                 .unwrap_or_else(|_| std::path::PathBuf::from("."));
             let requested = md_window::markdown_paths(&args, &cwd);

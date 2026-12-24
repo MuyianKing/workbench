@@ -14,6 +14,12 @@
   `ppdesk-core` / `ppdesk-host` 里；不要跳过核对或改协议字段，否则无法与 PPDesk 互通、也会破坏中间人防护。
 - **会话与信令住 Rust**：`ppdesk_core::Core` 常驻（`remote::init` 创建），数据目录 `data/remote/`、日志
   `data/remote/logs/ppdesk.log`；渲染层拿不到会话密钥 K，viewer 只经 `remote_viewer_*` / `remote_session_*` 命令与事件参与。
+- **最近连接的改名 / 删除**：`remote_set_device_remark` / `remote_remove_device` 只接受 main 窗口，委托
+  `AppCore::set_device_remark` / `remove_device`（备注 trim 后截 64 字符、空串清空，显示回退 `device.name`）；
+  界面悬停或键盘焦点落在行上时行尾出编辑 / 删除图标，改名走行内输入（回车 / 失焦保存、Esc 取消），删除先 `confirmAction` 确认；
+  会话结束提示「已结束与…的远程控制」只显示设备名（优先备注、没有才用对方主机名，都没有显示「对方」），不带设备 ID；
+  控制端窗口标题与工具栏设备名同样优先用备注（`RemoteViewerSession.peerRemark`，由 `viewer_get_session` 从设备存储读出），
+  标题不再带设备 ID。
 - **窗口与角色隔离**：本机页命令只接受 `main` 窗口，控制端命令只接受 `viewer-*` 窗口；viewer 窗口独立 capability
   `capabilities/remote-viewer.json`，只装适配层、不装 store、不 initState。
 - **局域网直连**：常驻 UDP 43789 广播发现同网段设备；开启「允许他人远程协助」后被控端回报设备信息与随机本机 TCP 信令端口，
@@ -33,6 +39,8 @@
   - 工具栏「延迟」= 控制端页面 ctrl ping/pong 往返（最近 3 次中位数，含页面与 SCTP 重传）；
   - 「网络往返」= ICE 选中候选对的 RTT；
   - 「对方编码发送」= 被控端抓屏 → 最后一个 RTP 包写进轨道的延迟（不含网络）。
+- 延迟悬停面板的「视频编码」显示当前流是 H.265 还是 H.264：原生控制端取 inbound-rtp 的 `ppdeskNative.codec`
+  （`session.rs` 的 `merge_inbound` 按 `sh.codec` 写入），浏览器回退读 codec 统计的 mimeType；取不到就不显示这一行。
 - 控制端 Rust 原生会话收到被控端的 ctrl `ping` **直接在 Rust 回 pong**，不转给页面（旧版浏览器的 JS 回 pong 路径保留兼容）；
   被控端据此观测自己的控制通道往返。
 - **日志要能回传到控制端本机**：被控端新日志经既有 `host-log` 同步写进控制端 `ppdesk.log`；
@@ -57,6 +65,7 @@
   「匹配本地窗口」是**可勾选的自动模式**：勾选后窗口 resize（防抖 `RES_AUTO_DEBOUNCE_MS = 350ms`）按当前窗口尺寸重选对方支持的
   最接近一档（`rtc-common.js` 的 `pickMatch`：不超过窗口、宽高比最接近，放不下退本地屏幕尺寸，再退最小档）；
   选了具体分辨率、「恢复原分辨率」或切换显示器即取消勾选、保持固定，之后窗口 resize 不再改对方分辨率；修改失败时自动取消勾选。
+  修改成功与修改中都不弹提示（菜单内已有当前档位与「断开连接后自动恢复」说明），只有失败才弹。
 - **控制端发送文件不走 WebView2 文件框**（提权宿主里系统选择框静默不弹）：由 Rust `remote_viewer_pick_files` 弹框 +
   不透明 id 登记路径；窗口非客户区拖入走 `viewer_drop.rs` 的 `WM_DROPFILES` 兜底。
 - **剪贴板同步只同步文本和图片**：沿用 PPDesk 协议走 ctrl 的 `clip` / `clip-caps` / `clip-sync` 与 file 通道带
@@ -68,15 +77,20 @@
 - **文件传输双向都走 `file` 通道、共用传输面板并标明方向**：
   - 控制端 → 被控端（控制端视角「传出」，被控端视角「传入」）：沿用 `file-start`（可带 `drop`）→ 16KB 分片 → `file-end`，
     被控端 `FileRx` 落盘后回 `file-done`；
-  - 被控端 → 控制端（被控端视角「传出」，控制端视角「传入」）：被控端由主界面「远程协助」页活动会话条的「发送文件」
-    弹系统选择框（`remote_host_pick_files`，路径不交给页面），经 `outgoing.rs` 发 `hfile-start {id,name,size}` → 16KB 分片 →
+  - 被控端 → 控制端（被控端视角「传出」，控制端视角「传入」）：只由资源管理器右键「发送到远程」发起（见下一条），
+    经 `outgoing.rs` 发 `hfile-start {id,name,size}` → 16KB 分片 →
     `hfile-end`；控制端 `viewer.js` 按 `hfile-*` 收，经 `remote_viewer_recv_start/write/finish/cancel` 流式落盘到本机「下载」目录
     （单次 IPC ≤ 4MB，攒约 1MB 一批），收齐后回 `file-done {id, path}` 或失败带 `error`；取消走 `file-cancel {id}`；
     背压沿用 `file-pause` / `file-resume`（接收端未写盘超过 8MB 暂停、降到 2MB 恢复）；
-  - 两端传输记录共用一套状态（`queued / sending / waiting / done / failed / cancelled`，方向 `in / out`）：viewer 的「文件传输」
-    面板与主界面被控端的「文件传输」弹窗都显示「传入 / 传出」标签、进度条、取消 / 移除与打开所在目录；
-    被控端发完等控制端 `file-done` 确认（超时 `HOST_ACK_TIMEOUT = 30s` 失败）；被控端本机界面进度经 `HostEnv::file_update`
-    事件 `remote:host-files` 推给主窗口（`RemoteView.vue`）。
+  - 传输记录只在控制端 viewer 的「文件传输」面板显示（「传入 / 传出」标签、进度条、取消 / 移除与打开所在目录），
+    被控端不另建传输窗；被控端发完等控制端 `file-done` 确认（超时 `HOST_ACK_TIMEOUT = 30s` 失败）。
+- **资源管理器右键「发送到远程」**（仅安装版，NSIS 安装器写到 `HKLM\Software\Classes\*\shell\WorkbenchSendRemote`、卸载删）：
+  静态 verb 默认文案「发送到远程」，`MultiSelectModel=Player`（多选一次把全部选中文件交给命令），命令
+  `workbench.exe --send-remote "%1"`。主界面实例已在跑时：单实例回调先于 Markdown 打开方式识别 `--send-remote`，
+  直接把选中文件交给当前活动被控会话（`queue_context_send` → `HostManager::send_files`），不唤起主界面、不另弹传输窗，
+  进度在控制端的「文件传输」面板里看；没有活动被控会话弹原生提示。没有主界面实例的新进程只提示后退出
+  （不建窗口、不 `remote::init`，避免顶掉后台服务拉起的无界面被控宿主）。Windows 11 这类静态 verb 在「显示更多选项」里；
+  开发版不注册。
 
 ## 实现
 
@@ -136,6 +150,8 @@
   （本地窗口放不下时退回本地屏幕尺寸，再不行取最小档）。菜单项是可勾选的自动模式：勾选后立即匹配一次，窗口 resize 时自动重选；
   再点一次、选择具体分辨率、「恢复原分辨率」或切换显示器即取消勾选并保持固定；修改失败时自动取消勾选。
 - 控制端工具栏打开分辨率菜单时重新计算一次匹配目标，保证显示的是当前窗口尺寸下的档位。
+- 控制端本机画面始终铺满窗口（`object-fit: contain`）：原「更多 → 画面大小 / 原始大小」已删除（与本菜单的「匹配本地窗口」语义重合），
+  `#stage` 不再有 original 滚动模式，也不再做边缘平移滚屏。
 
 ### 文件传输（双向，`file` 通道）
 
@@ -147,10 +163,12 @@
   文件句柄，`remote_viewer_recv_start` 在系统「下载」目录用 `create_unique` 建文件（名称去非法字符、重名加序号），
   `recv_write` 校验不超过声明大小，`recv_finish` 校验收齐 + `sync_all`；窗口销毁只清没完成的半截文件、保留已完成的；
   `recv_cancel` / 失败均删半截文件。控制端的 `hostRecv` 把 16KB 分片攒成约 1MB 再交 Rust，未写盘超过 8MB 发 `file-pause`。
-- 被控端本机界面进度：会话在 `HostEnv::file_update` 回 `HostFileUpdate`（方向 `in/out`、状态、已传字节、本机保存路径 / 错误），
-  `remote_host.rs` 的 `Env` 把它作为 `remote:host-files` 事件推给 `main` 窗口；被控端接收控制端文件时按 `file-start`
-  建记录、按收到的分片累计进度、在 `file-done` 时置 `done / failed`；`RemoteView.vue` 用同一个列表显示「传入 / 传出」两向
-  进度，支持取消自己发出去的文件与打开收到的本机目录。
+- 资源管理器右键「发送到远程」：`nsis-hooks.nsh` 的 POSTINSTALL / PREUNINSTALL 在 64 位视图（`SetRegView 64`）下写 / 删
+  `HKLM\Software\Classes\*\shell\WorkbenchSendRemote`（32 位 NSIS 默认会写到 WOW6432Node）；`main.rs` 的单实例回调与
+  `setup` 用 `remote::parse_send_remote_args` 识别 `--send-remote` 并优先于 `.md` 打开方式处理；`queue_context_send` 校验活动
+  被控会话、过滤文件夹、生成 id 后直接调 `HostManager::send_files` 交给当前会话，不唤起主界面、不另弹窗，进度只在控制端
+  viewer 的「文件传输」面板显示。没有活动会话或全是文件夹时 `message_box` 弹原生提示；没有主界面实例的新进程
+  `context_send_unavailable` 提示后退出。
 - `remote_viewer_read_file` 标了 `#[tauri::command(async)]`（跑在线程池，不占主线程）；文件在传输途中被截断 / 改写时
   `ViewerFiles::read` 直接报错（读到不足请求字节），前端 `sendFile` 对空块也会抛错——两者都会让传输以「失败」结束，
   不能在 `while (sent < size)` 里原地空转（那样进度会永远停在 0%）。
@@ -163,7 +181,8 @@
 - 传输面板默认停在右下角 `right: 16px; bottom: 64px`（避开底部任务栏）；标题栏可按住拖动到视口任意位置（拖动后按视口边界限制），
   右上角按钮把面板往右收起到窗口右边缘，只在右边缘露出一条「文件传输」标签，点标签展开；
   收起与拖动位置只在当前窗口内保留。每条记录带「传入 / 传出」标签（相对控制端本机），进度按方向显示接收 / 发送文案，
-  传入完成显示「已保存到本机」并调 `remote_viewer_recv_reveal` 在本机资源管理器选中文件。
+  传入完成显示「已保存到本机」，「打开所在文件夹」按谁是接收方决定打开哪一侧：传入调 `remote_viewer_recv_reveal`
+  在控制端本机资源管理器选中接收保存的文件；传出经 ctrl `reveal-file {path}` 让被控端资源管理器选中接收保存的文件。
 - 传输卡片上排队中 / 发送中（含传入接收中）的文件带「取消」图标：取消后记录直接从列表移除；发送中的置 `tf.cancelled`
   并解除 `file-pause`，`sendFile` 在分片循环、读写等待与发 `file-end` 前检查取消，退出时经 `file` 通道发
   `{t:'file-cancel', id}`（旧版被控端会忽略，半截文件由下一次 `file-start` / 通道关闭时清理），新版被控端收到后
@@ -187,12 +206,14 @@
 
 - `apps/desktop/src-tauri/src/clipboard.rs`
 - `apps/desktop/src-tauri/src/remote.rs`（`ViewerFiles` / `ViewerClip` / `ViewerRecv` / `remote_viewer_*` / `remote_clip_*` / `remote_host_*`）
+- `apps/desktop/src-tauri/nsis-hooks.nsh`（资源管理器右键「发送到远程」注册与卸载清理）
+- `apps/desktop/src-tauri/src/main.rs`（单实例 `--send-remote` 回调与无主界面实例时的提示退出）
 - `apps/desktop/src-tauri/src/remote_host.rs`、`remote_service.rs`
 - `apps/desktop/src-tauri/crates/ppdesk-host/src/session.rs`
 - `apps/desktop/src-tauri/crates/ppdesk-host/src/outgoing.rs`（被控端 → 控制端文件发送）
 - `apps/desktop/src-tauri/crates/ppdesk-host/src/lib.rs`
 - `apps/desktop/src-tauri/crates/ppdesk-viewer/src/session.rs`
-- `apps/desktop/src/renderer/src/components/RemoteView.vue`（被控端「发送文件」与传输弹窗）
+- `apps/desktop/src/renderer/src/components/RemoteView.vue`（主界面页，不放传输入口）
 - `apps/desktop/src/renderer/src/remote-viewer/viewer.js`
 - `apps/desktop/src/renderer/src/remote-viewer/main.ts`
 - `apps/desktop/src/renderer/src/remote-viewer/native-shim.js`
