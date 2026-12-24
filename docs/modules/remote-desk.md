@@ -110,7 +110,8 @@
   控制端建立有 `CONNECT_TIMEOUT_MS` 超时（`Timer::NativePending`）；信令离线暂存的 bye 与 signal 同为 20s TTL /
   上限 200；`on_signaling_online` 对控制端与被控端活动会话都重发 `session-active`。
 - **局域网信令心跳**：局域网 TCP 链路上双方每 10s 发 `ping` 帧，30s 内没收到任何帧按空闲超时断开（`parse_link_frame`
-  接受 `ping`）；`probe_loop` 收包偶发错误不再永久退出；控制端在 `CState::Auth` 阶段收到 LAN 建连失败直接结束并提示。
+  接受 `ping`）；心跳与 `ping` 帧要求控制端和被控端同时更新（旧版 `parse_link_frame` 只认 `signal` / `bye`，收到
+  `ping` 会直接断链）；`probe_loop` 收包偶发错误不再永久退出；控制端在 `CState::Auth` 阶段收到 LAN 建连失败直接结束并提示。
 - **信令 / 日志**：`ppdesk-signal` 单条 WebSocket 消息发送 10s 超时（超时按断线重连），关闭连接 2s 超时；
   `FileLogger` 轮转 `rename` 失败（旧日志被占用）时继续写当前文件，体积再涨 5MB 才重试，避免每行日志重开重命名。
 - **控制端本地状态**：剪贴板接收暂存按窗口隔离（`clip-staging/<label>`，`recv_bid` 按窗口记录），`remote_clip_apply`
