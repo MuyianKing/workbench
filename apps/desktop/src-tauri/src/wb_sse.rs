@@ -177,6 +177,12 @@ impl Normalizer {
                 choices.push(cleaned);
             }
         }
+        // `include_usage` 末帧的 `"choices": []` 是规范允许的，但严格客户端
+        // （Google Antigravity 等）见到空数组就整轮报 "no choices in chunk"。
+        // 补一个空 delta 占位；刻意不带 `finish_reason`，空值也像个终态。
+        if choices.is_empty() && chunk.get("usage").filter(|value| !value.is_null()).is_some() {
+            choices.push(json!({"index": 0, "delta": {}}));
+        }
         out.insert("choices".to_string(), Value::Array(choices));
 
         // usage 有就带（上游在末帧给），没有就不写 —— 写 null 会让部分客户端报错
@@ -413,7 +419,11 @@ impl Aggregator {
             message.insert("reasoning_content".to_string(), json!(self.reasoning));
         }
 
-        let finish_reason = self.finish_reason.unwrap_or_else(|| "stop".to_string());
+        // 上游没给 finish_reason 也没给 [DONE] 属于断流，不是「正常说完」：
+        // 聚合成非流式响应时如实给 `length`（不假报 stop，也不丢已落盘的内容）。
+        let finish_reason = self
+            .finish_reason
+            .unwrap_or_else(|| if truncated { "length" } else { "stop" }.to_string());
         if !self.tool_calls.is_empty() && !truncated && finish_reason != "length" {
             self.tool_calls.sort_by_key(|call| call.index);
             let calls: Vec<Value> = self
@@ -473,6 +483,13 @@ impl Aggregator {
 pub fn frame_text(value: &Value) -> String {
     format!("data: {value}\n\n")
 }
+
+/// 上游断流（无 `finish_reason`、无 `[DONE]`）时补的结构化错误帧。
+///
+/// 不能补 `finish_reason: "length"`：那是「模型撞了输出上限」的语义，Agent 客户端
+/// 收到就当本轮正常结束、不走重试，长任务直接停摆（workbuddy2api-panel issue #418）。
+/// 补 `error` 帧才能让客户端按失败收尾；它不是上游业务码，调用方不据此罚号。
+pub const STREAM_INTERRUPTED_FRAME: &str = "data: {\"error\":{\"message\":\"Upstream SSE stream failed: connection closed before completion\",\"type\":\"upstream_error\",\"code\":\"upstream_stream_interrupted\"}}\n\n";
 
 /// 结束标记。
 pub const DONE_FRAME: &str = "data: [DONE]\n\n";
@@ -546,6 +563,38 @@ mod tests {
         let out = normalizer.normalize(&chunk).unwrap();
         assert!(out["choices"][0]["finish_reason"].is_null());
         assert_eq!(out["choices"][0]["delta"]["content"], "hi");
+    }
+
+    #[test]
+    fn 纯_usage_帧补空_choice() {
+        let mut normalizer = Normalizer::new();
+        let chunk = json!({
+            "id": "chatcmpl-1",
+            "choices": [],
+            "usage": {"prompt_tokens": 5, "completion_tokens": 2, "total_tokens": 7}
+        });
+        let out = normalizer.normalize(&chunk).unwrap();
+        assert_eq!(out["choices"], json!([{"index": 0, "delta": {}}]));
+        assert!(out["choices"][0].get("finish_reason").is_none());
+        assert_eq!(out["usage"]["total_tokens"], 7);
+    }
+
+    #[test]
+    fn 纯噪音帧不补空_choice() {
+        let mut normalizer = Normalizer::new();
+        let chunk = json!({"id": "chatcmpl-1", "choices": []});
+        assert!(normalizer.normalize(&chunk).is_none());
+    }
+
+    #[test]
+    fn 断流错误帧可被_parse_frame_认出() {
+        match parse_frame(STREAM_INTERRUPTED_FRAME.strip_prefix("data: ").unwrap().trim()) {
+            Frame::Error { code, message } => {
+                assert_eq!(code, None);
+                assert_eq!(message, "Upstream SSE stream failed: connection closed before completion");
+            }
+            other => panic!("应该是 Error，实际 {other:?}"),
+        }
     }
 
     #[test]
@@ -650,6 +699,7 @@ mod tests {
         ]}}]}));
         let out = aggregator.finish(true);
         assert!(out["choices"][0]["message"].get("tool_calls").is_none());
+        assert_eq!(out["choices"][0]["finish_reason"], "length");
     }
 
     #[test]

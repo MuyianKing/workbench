@@ -12,7 +12,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::common::{excerpt, now_secs};
+use crate::common::excerpt;
 use crate::wb_account::Account;
 
 /// 目录里的一条模型。
@@ -66,7 +66,7 @@ pub fn fetch(account: &Account) -> Result<Catalog, String> {
         match probe(account, path) {
             Ok(models) if !models.is_empty() => {
                 return Ok(Catalog {
-                    fetched_at: now_secs(),
+                    fetched_at: crate::common::now_secs(),
                     models,
                 });
             }
@@ -75,6 +75,21 @@ pub fn fetch(account: &Account) -> Result<Catalog, String> {
         }
     }
     Err(format!("拉取模型目录失败（{}）", failures.join("；")))
+}
+
+/// 按候选账号顺序拉目录，首个成功即返回；单号 401 / 失效时顺延下一个号。
+///
+/// 失败时回 `(uid, 错误)` 列表，调用方据此给 401 的号打标，不必再打一次上游。
+/// 最多试 3 个号，避免坏号很多的池里无上限打上游。
+pub fn fetch_first_ok(accounts: &[Account]) -> Result<Catalog, Vec<(String, String)>> {
+    let mut failures = Vec::new();
+    for account in accounts.iter().take(3) {
+        match fetch(account) {
+            Ok(catalog) => return Ok(catalog),
+            Err(message) => failures.push((account.uid.clone(), message)),
+        }
+    }
+    Err(failures)
 }
 
 /// 读上一次拉下来的目录。没有或读不动就是 `None` —— 调用方自己决定回落到什么。
@@ -336,5 +351,10 @@ mod tests {
         let list = parse_catalog(&value);
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].rate, "0.11x");
+    }
+
+    #[test]
+    fn 空候选列表直接失败不产生上游请求() {
+        assert!(fetch_first_ok(&[]).is_err());
     }
 }

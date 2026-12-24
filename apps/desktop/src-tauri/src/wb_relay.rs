@@ -8,16 +8,18 @@
 //! 不是额度问题的错误不换号，原样翻给调用方。续期失败也会跳到下一个号，
 //! 一个坏号不该把整池拖住。
 
+use std::collections::HashSet;
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 
 use crate::common::{key_tail, now_secs};
 use crate::wb_account::Account;
 use crate::wb_api_chat::{self, ChatCall, UpstreamEvent};
 use crate::wb_identity;
 use crate::wb_server::{Request, Response};
-use crate::wb_sse::{self, Aggregator, Decoder, Frame, Normalizer, DONE_FRAME};
+use crate::wb_sse::{self, Aggregator, Decoder, Frame, Normalizer, DONE_FRAME, STREAM_INTERRUPTED_FRAME};
 use crate::wb_usage::{self, UsageRow};
 
 /// 认不出的 429（上游 `code 14003`「模型繁忙 / too many requests」这类）最多再换几个号。
@@ -25,6 +27,18 @@ use crate::wb_usage::{self, UsageRow};
 /// 只多试一个：限流要是整站的，把整池跑一遍只会让客户端白等 ——
 /// 实测一次 429 往返要 2–7 秒，四个号全试最坏多等十几秒。
 const THROTTLE_RETRIES: u8 = 1;
+
+/// 11133（`model_param_invalid`）偶发时同号重试的等待。
+///
+/// 多数 11133 是确定性的请求级拒绝，但线上实测同一段大 prompt 拒前烧了 7.4 秒、
+/// 19 秒后重放即成功 —— 说明偶发。换号会丢掉账号级前缀缓存，所以只钉同号重试一次。
+const PARAM_INVALID_RETRY_WAIT: Duration = Duration::from_millis(500);
+
+/// 11153 已确认需要「工具结果后补空 assistant」的模型（进程级，重启即清）。
+fn after_tools_models() -> &'static Mutex<HashSet<String>> {
+    static MODELS: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+    MODELS.get_or_init(|| Mutex::new(HashSet::new()))
+}
 
 /// 流式停滞上限：两个有效 `data:` 帧之间超过这么久就主动收尾。
 ///
@@ -61,8 +75,16 @@ pub fn chat(request: &Request, accounts: &mut [Account], api_key: &str) -> Respo
         .and_then(Value::as_bool)
         .unwrap_or(false);
 
-    let prepared = normalize_body(value);
-    let body = match serde_json::to_string(&prepared) {
+    let mut prepared = normalize_body(value);
+    // 11153 命中过的模型：出站前直接补空 assistant，不必每条都先吃一次 400
+    let after_tools_known = after_tools_models()
+        .lock()
+        .map(|models| models.contains(&model))
+        .unwrap_or(false);
+    if after_tools_known {
+        reply_after_tools(&mut prepared);
+    }
+    let mut body = match serde_json::to_string(&prepared) {
         Ok(text) => text,
         Err(err) => {
             return Response::error(500, "internal_error", &format!("重新序列化请求失败：{err}"))
@@ -94,8 +116,31 @@ pub fn chat(request: &Request, accounts: &mut [Account], api_key: &str) -> Respo
     let mut saw_throttle = false;
     let mut saw_auth_failed = false;
     let mut throttle_retries = 0u8;
+    let mut param_invalid_retried = false;
+    // 同号重试：钉死这一个号的 id，保住账号级前缀缓存（11133 / 11153）
+    let mut pinned: Option<(usize, wb_identity::Ids)> = None;
+    let mut order_iter = order.into_iter();
 
-    for index in order {
+    loop {
+        let (index, ids) = match pinned.take() {
+            Some(item) => item,
+            None => {
+                let Some(index) = order_iter.next() else {
+                    break;
+                };
+                let ids = wb_identity::new_ids(
+                    accounts[index].product,
+                    &accounts[index].uid,
+                    request.header("x-conversation-id"),
+                    request
+                        .header("x-session-id")
+                        .or_else(|| prepared.get("conversation_id").and_then(Value::as_str)),
+                    None,
+                    content_seed.as_deref(),
+                );
+                (index, ids)
+            }
+        };
         let account = &mut accounts[index];
 
         if account.needs_refresh() {
@@ -107,17 +152,6 @@ pub fn chat(request: &Request, accounts: &mut [Account], api_key: &str) -> Respo
             // 续期成功后顺手落盘，下次启动不用再续一次
             let _ = account.save(&crate::paths::gateway_accounts_dir());
         }
-
-        let ids = wb_identity::new_ids(
-            account.product,
-            &account.uid,
-            request.header("x-conversation-id"),
-            request
-                .header("x-session-id")
-                .or_else(|| prepared.get("conversation_id").and_then(Value::as_str)),
-            None,
-            content_seed.as_deref(),
-        );
 
         let meta = UsageMeta {
             uid: account.uid.clone(),
@@ -131,7 +165,7 @@ pub fn chat(request: &Request, accounts: &mut [Account], api_key: &str) -> Respo
         // 请求体每个号一份：第一个号失败后还要留给下一个（clone 的是几 KB 的 JSON）
         let mut handle = wb_api_chat::spawn(ChatCall {
             account: account.clone(),
-            ids,
+            ids: ids.clone(),
             model: Some(model.clone()),
             body: body.clone(),
         });
@@ -197,6 +231,36 @@ pub fn chat(request: &Request, accounts: &mut [Account], api_key: &str) -> Respo
                     last_error = Some(crate::wb_api_billing::AUTH_FAILED_MESSAGE.to_string());
                     last_meta = Some(meta);
                     continue;
+                }
+                // 11133 / 11153 偶发或请求形态可修：同号重试一次，不换号、不罚号、
+                // 不占选号槽位，保住账号级前缀缓存。
+                if !param_invalid_retried && is_model_param_invalid(&text) {
+                    param_invalid_retried = true;
+                    std::thread::sleep(PARAM_INVALID_RETRY_WAIT);
+                    pinned = Some((index, ids));
+                    last_error = Some(text);
+                    last_meta = Some(meta);
+                    continue;
+                }
+                if after_tools_refused(&text) {
+                    let mut fixed = prepared.clone();
+                    if reply_after_tools(&mut fixed) {
+                        if let Ok(next) = serde_json::to_string(&fixed) {
+                            body = next;
+                            prepared = fixed;
+                            if let Ok(mut models) = after_tools_models().lock() {
+                                models.insert(model.clone());
+                            }
+                            pinned = Some((index, ids));
+                            last_error = Some(text);
+                            last_meta = Some(meta);
+                            continue;
+                        }
+                    }
+                    // 形态不符合（例如结尾是 assistant prefill）：这是请求级错误，
+                    // 不轮转整池，直接把上游原文透传给客户端
+                    record(&meta, &Capture::new(), false, &error_summary(status, &text));
+                    return Response::error(status, "upstream_error", &upstream_text(status, &text));
                 }
                 // 不是额度问题：不换号，原样翻给调用方
                 record(&meta, &Capture::new(), false, &error_summary(status, &text));
@@ -460,6 +524,7 @@ fn stream_response(mut handle: wb_api_chat::StreamHandle, meta: UsageMeta) -> Re
         let mut normalizer = Normalizer::new();
         let mut capture = Capture::new();
         let mut emitted = false;
+        let mut saw_done = false;
         let mut failure: Option<String> = None;
         // 最近一个有效 `data:` 帧的时刻。心跳（`:` 注释 / `data: : ping`）在
         // Decoder 里被丢掉、不产生 payload，所以不会更新它 —— 这正是停滞判据的关键。
@@ -517,6 +582,7 @@ fn stream_response(mut handle: wb_api_chat::StreamHandle, meta: UsageMeta) -> Re
                     &mut normalizer,
                     &mut capture,
                     &mut emitted,
+                    &mut saw_done,
                     &mut failure,
                 )? {
                     record(
@@ -533,11 +599,12 @@ fn stream_response(mut handle: wb_api_chat::StreamHandle, meta: UsageMeta) -> Re
             if !emit(
                 &payload,
                 writer,
-                &mut normalizer,
-                &mut capture,
-                &mut emitted,
-                &mut failure,
-            )? {
+                    &mut normalizer,
+                    &mut capture,
+                    &mut emitted,
+                    &mut saw_done,
+                    &mut failure,
+                )? {
                 record(
                     &meta,
                     &capture,
@@ -562,6 +629,19 @@ fn stream_response(mut handle: wb_api_chat::StreamHandle, meta: UsageMeta) -> Re
             return Ok(());
         }
         writer.write_text(DONE_FRAME)?;
+        // 上游断流（没给 [DONE] 也没给 finish_reason）：补结构化 error 帧，
+        // 让 Agent 客户端按失败重试，而不是当正常结束或撞输出上限。
+        // 零输出流已在上面按空流报错，这里必然有正文，补帧是安全的。
+        if !saw_done && failure.is_none() {
+            writer.write_text(STREAM_INTERRUPTED_FRAME)?;
+            record(
+                &meta,
+                &capture,
+                false,
+                "上游流式响应中断（未收到 [DONE] 或 finish_reason）",
+            );
+            return Ok(());
+        }
         record(
             &meta,
             &capture,
@@ -580,6 +660,7 @@ fn emit(
     normalizer: &mut Normalizer,
     capture: &mut Capture,
     emitted: &mut bool,
+    saw_done: &mut bool,
     failure: &mut Option<String>,
 ) -> Result<bool, String> {
     match wb_sse::parse_frame(payload) {
@@ -587,6 +668,7 @@ fn emit(
             writer.write_text(DONE_FRAME)?;
             // 上游自己给了结束标记：到此为止，外层不要再补一个
             *emitted = true;
+            *saw_done = true;
             Ok(false)
         }
         Frame::Error { code, message } => {
@@ -614,6 +696,91 @@ fn emit(
             Ok(true)
         }
     }
+}
+
+/// 11133 家族判定：与 `11103`（后端未启用）等其它 `ErrModelParamInvalid` 区分开，
+/// 只有 11133 家族实测会偶发，值得同号重试一次。
+fn is_model_param_invalid(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    for marker in [
+        "\"code\":11133",
+        "\"code\": 11133",
+        "\"code\":\"11133",
+        "\"code\": \"11133",
+        "\"code\":\" 11133",
+        "\"code\": '11133",
+    ] {
+        if let Some(pos) = lower.find(marker) {
+            let rest = &lower[pos + marker.len()..];
+            let next = rest.chars().next();
+            if next.map(|ch| !ch.is_ascii_digit()).unwrap_or(true)
+                && (marker.contains('"') || rest.starts_with('"') || rest.starts_with(' '))
+            {
+                return true;
+            }
+        }
+    }
+    lower.contains("model_param_invalid")
+        || lower.contains("invalid request parameters")
+        || lower.contains("request parameters do not meet the current model requirements")
+}
+
+/// 11153「the conversation must end with a user message」判定。
+/// 末尾数字收口，避免 `111530` 这类更长数字误命中。
+fn after_tools_refused(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    if lower.contains("must end with a user message") {
+        return true;
+    }
+    for marker in ["\"code\":11153", "\"code\": 11153", "\"code\":\"11153", "\"code\": \"11153"] {
+        if let Some(pos) = lower.find(marker) {
+            let rest = &lower[pos + marker.len()..];
+            let next = rest.chars().next();
+            if next.map(|ch| !ch.is_ascii_digit()).unwrap_or(true) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// 工具结果后直接跟尾部 user 时，在两者之间插一条空 assistant（11153 抢救）。
+/// 只认「结尾是若干 user、其前紧邻一条 tool」的形态；结尾是 assistant（prefill）
+/// 或全是 user 的不碰 —— 那是客户端自己的形态，上游照旧拒绝。
+fn reply_after_tools(value: &mut Value) -> bool {
+    let Some(messages) = value
+        .get_mut("messages")
+        .and_then(Value::as_array_mut)
+    else {
+        return false;
+    };
+    let mut i = messages.len();
+    while i > 0 {
+        let role = messages[i - 1]
+            .get("role")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_ascii_lowercase();
+        if role != "user" {
+            break;
+        }
+        i -= 1;
+    }
+    if i == 0 || i >= messages.len() {
+        return false;
+    }
+    let prev = messages[i - 1]
+        .get("role")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    if prev != "tool" {
+        return false;
+    }
+    messages.insert(i, json!({"role": "assistant", "content": ""}));
+    true
 }
 
 /// 上游把错误塞进普通 JSON 帧的两种形状：顶层 `error`，或
@@ -710,9 +877,11 @@ fn drain_text(handle: &mut wb_api_chat::StreamHandle) -> String {
 /// 1. 强制 `stream: true` —— 上游拒绝非流式（这是硬要求，不是优化）；
 /// 2. 缺 `stream_options.include_usage` 就补上，否则拿不到 token 数；
 /// 3. `developer` 角色改 `system` —— 上游只认 system；
-/// 4. `tool_choice` / `tools` / `stop` 收敛成上游认的形状（对象形式的 tool_choice、
+/// 4. `messages[].content` 的 `null` / 缺失 / `[]` 归一成 `""` —— 上游只认空串，
+///    其余形态回 400 / `code 4001`；
+/// 5. `tool_choice` / `tools` / `stop` 收敛成上游认的形状（对象形式的 tool_choice、
 ///    无效的 function.name、字符串 stop 都会 11101 / 11133）；
-/// 5. 要求显式思考档位的模型（glm-5.1）补目录默认档（缺档 / 关思考会 11150）。
+/// 6. 要求显式思考档位的模型（glm-5.1）补目录默认档（缺档 / 关思考会 11150）。
 ///
 /// 指纹清洗与 reasoning 内容归一在 [`crate::wb_sanitize`]。
 pub fn normalize_body(mut value: Value) -> Value {
@@ -749,6 +918,17 @@ pub fn normalize_body(mut value: Value) -> Value {
                 .unwrap_or(false);
             if is_developer {
                 entry.insert("role".to_string(), Value::String("system".to_string()));
+            }
+            // 上游只认 content:"" 这一种「无内容」写法；null / 缺字段 / [] 一律
+            // 400 code=4001，换号重试无效（同型缺陷 workbuddy2api-panel b5ca65c）。
+            // 带 tool_calls 的 assistant 本可省 content，但补 "" 同样 200。
+            let empty_content = match entry.get("content") {
+                None | Some(Value::Null) => true,
+                Some(Value::Array(parts)) => parts.is_empty(),
+                _ => false,
+            };
+            if empty_content {
+                entry.insert("content".to_string(), Value::String(String::new()));
             }
         }
     }
@@ -1289,6 +1469,70 @@ mod tests {
         }));
         assert!(out.get("tools").is_none());
         assert!(out.get("tool_choice").is_none());
+    }
+
+    #[test]
+    fn content_为_null_缺失与空数组时归一成空串() {
+        let out = body(serde_json::json!({
+            "model": "glm-5.2",
+            "messages": [
+                {"role": "system"},
+                {"role": "user", "content": null},
+                {"role": "assistant", "content": [], "tool_calls": []},
+                {"role": "tool", "content": "ok"},
+                {"role": "user", "content": [{"type": "text", "text": "你好"}]}
+            ]
+        }));
+        let messages = out["messages"].as_array().unwrap();
+        assert_eq!(messages[0]["content"], "");
+        assert_eq!(messages[1]["content"], "");
+        assert_eq!(messages[2]["content"], "");
+        assert_eq!(messages[3]["content"], "ok");
+        assert_eq!(messages[4]["content"][0]["text"], "你好");
+    }
+
+    #[test]
+    fn 错误码家族判定区分偶发与确定性() {
+        assert!(is_model_param_invalid(
+            r#"{"code":11133,"msg":"the request parameters were rejected by the model provider"}"#
+        ));
+        assert!(is_model_param_invalid(r#"{"code": "11133"}"#));
+        assert!(is_model_param_invalid(r#"{"extError":{"code":"model_param_invalid"}}"#));
+        assert!(!is_model_param_invalid(r#"{"code":11103,"msg":"backend not enabled"}"#));
+        assert!(!is_model_param_invalid(r#"{"code":111330,"msg":"other"}"#));
+
+        assert!(after_tools_refused(
+            r#"{"code":11153,"msg":"the conversation must end with a user message"}"#
+        ));
+        assert!(after_tools_refused(r#"{"code": "11153"}"#));
+        assert!(!after_tools_refused(r#"{"code":111530}"#));
+        assert!(!after_tools_refused(r#"{"code":11133}"#));
+    }
+
+    #[test]
+    fn 一一一五三只在工具结果与尾部_user_间插空_assistant() {
+        let mut value = serde_json::json!({
+            "messages": [
+                {"role": "user", "content": "hi"},
+                {"role": "tool", "tool_call_id": "c1", "content": "ok"},
+                {"role": "user", "content": "continue"}
+            ]
+        });
+        assert!(reply_after_tools(&mut value));
+        let messages = value["messages"].as_array().unwrap();
+        assert_eq!(messages.len(), 4);
+        assert_eq!(messages[2], serde_json::json!({"role": "assistant", "content": ""}));
+
+        // 结尾是 assistant（prefill）不碰
+        let mut prefill = serde_json::json!({
+            "messages": [{"role": "user", "content": "hi"}, {"role": "assistant", "content": "x"}]
+        });
+        assert!(!reply_after_tools(&mut prefill));
+        // 尾部 user 之前不是 tool 不碰
+        let mut plain = serde_json::json!({
+            "messages": [{"role": "user", "content": "a"}, {"role": "user", "content": "b"}]
+        });
+        assert!(!reply_after_tools(&mut plain));
     }
 
     #[test]

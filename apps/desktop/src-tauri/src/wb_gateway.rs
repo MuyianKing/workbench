@@ -682,33 +682,92 @@ pub fn wb_gateway_models() -> Vec<ModelView> {
 /// 从上游拉一次真实模型目录并落盘。**只有用户点「重新获取」会走到这里** ——
 /// 不挂定时器：一次拉取就是一次真实的上游往返，而模型一天也不变几回。
 ///
-/// 用「第一个可用账号」去拉：目录是账号维度的，两个域可能不一样，
-/// 所以谁先能用就用谁，并把来源域记进 `models.json` 便于排查。
+/// 按选号顺序最多试 3 个号：目录是账号维度的，首号 401 / 失效时顺延下一个，
+/// 谁先能用就用谁。拉取失败时沿用上次成功快照，不让界面与 `/v1/models` 整段变空。
 #[tauri::command(async)]
 pub fn wb_gateway_models_refresh(
     state: tauri::State<'_, Gateway>,
 ) -> Result<Vec<ModelView>, String> {
-    let mut account = {
+    let candidates: Vec<Account> = {
         let mut inner = state.lock()?;
         inner.ensure_loaded();
-        // 与对话同一条选号顺序：优先用池子里优先级最高、且没被额度挡住的号
-        crate::wb_pool::first(&inner.accounts, now_secs())
-            .map(|index| &inner.accounts[index])
-            .or_else(|| inner.accounts.iter().find(|item| item.enabled && !item.auth_failed))
-            .cloned()
-            .ok_or_else(|| "没有可用的账号：先登录一个再拉模型目录".to_string())?
+        // 与对话同一条选号顺序：优先用池子里优先级最高、且没被额度挡住的号，
+        // 再按顺序补两个候选（首号 401 / 失效时顺延）
+        let now = now_secs();
+        let mut indices: Vec<usize> = crate::wb_pool::first(&inner.accounts, now).into_iter().collect();
+        for index in crate::wb_pool::order(&inner.accounts, "", now) {
+            if !indices.contains(&index) {
+                indices.push(index);
+                if indices.len() >= 3 {
+                    break;
+                }
+            }
+        }
+        if indices.len() < 3 {
+            for (index, account) in inner.accounts.iter().enumerate() {
+                if !indices.contains(&index) && account.enabled && !account.auth_failed {
+                    indices.push(index);
+                    if indices.len() >= 3 {
+                        break;
+                    }
+                }
+            }
+        }
+        indices
+            .into_iter()
+            .take(3)
+            .map(|index| inner.accounts[index].clone())
+            .collect()
     };
+    if candidates.is_empty() {
+        return Err("没有可用的账号：先登录一个再拉模型目录".to_string());
+    }
 
     // 与查余额同一条规矩：网络请求不占状态锁；续期过就只把 token 字段写回
     // （整份覆盖会冲掉查询期间用户改过的优先级 / 启停）
-    let renewed = account.needs_refresh();
-    if renewed {
-        if let Err(message) = wb_api_auth::refresh(&mut account) {
-            if crate::wb_api_billing::is_unauthorized(&message) {
-                mark_auth_failed(&state, &account.uid, false, &account)?;
+    let mut renewed_accounts: Vec<Account> = Vec::new();
+    let mut prepared: Vec<Account> = Vec::new();
+    for mut account in candidates {
+        let renewed = account.needs_refresh();
+        if renewed {
+            if let Err(message) = wb_api_auth::refresh(&mut account) {
+                if crate::wb_api_billing::is_unauthorized(&message) {
+                    mark_auth_failed(&state, &account.uid, false, &account)?;
+                }
+                continue;
             }
-            return Err(message);
+            renewed_accounts.push(account.clone());
         }
+        prepared.push(account);
+    }
+
+    let catalog = match crate::wb_models::fetch_first_ok(&prepared) {
+        Ok(catalog) => catalog,
+        Err(failures) => {
+            // 401 的号打标、退出自动选号；其余失败沿用旧快照（不清空）
+            let mut messages = Vec::new();
+            for (uid, message) in &failures {
+                if crate::wb_api_billing::is_unauthorized(message) {
+                    if let Some(account) = prepared.iter().find(|item| &item.uid == uid) {
+                        let renewed = renewed_accounts.iter().any(|item| item.uid == *uid);
+                        mark_auth_failed(&state, uid, renewed, account)?;
+                    }
+                }
+                messages.push(format!("账号 {uid}：{message}"));
+            }
+            if crate::wb_models::cached().is_empty() {
+                let joined = messages.join("；");
+                let friendly = if crate::wb_api_billing::is_unauthorized(&joined) {
+                    crate::wb_api_billing::AUTH_FAILED_MESSAGE.to_string()
+                } else {
+                    format!("拉取模型目录失败（{joined}）")
+                };
+                return Err(friendly);
+            }
+            return Ok(model_views());
+        }
+    };
+    for account in renewed_accounts {
         let mut inner = state.lock()?;
         if let Some(slot) = inner.accounts.iter_mut().find(|item| item.uid == account.uid) {
             slot.access_token = account.access_token.clone();
@@ -720,17 +779,6 @@ pub fn wb_gateway_models_refresh(
             slot.save(&crate::paths::gateway_accounts_dir())?;
         }
     }
-
-    let catalog = match crate::wb_models::fetch(&account) {
-        Ok(catalog) => catalog,
-        Err(message) => {
-            if crate::wb_api_billing::is_unauthorized(&message) {
-                mark_auth_failed(&state, &account.uid, renewed, &account)?;
-                return Err(crate::wb_api_billing::AUTH_FAILED_MESSAGE.to_string());
-            }
-            return Err(message);
-        }
-    };
     crate::wb_models::save(&catalog)?;
     Ok(catalog.models.iter().map(ModelView::of).collect())
 }
