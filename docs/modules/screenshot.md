@@ -443,6 +443,15 @@ serde 拒掉（`invalid type: floating point …, expected u32`，踩过）。�
 「适应屏幕」（用户主动点的手动动作，`@workbench/capture` 的 `fitPinSize`，只夹上下限不改这个语义）。代价是
 一张 4K 选区按原尺寸钉出来会盖满甚至超出屏幕，此时用户自己滚轮缩一次或点「适应屏幕」。
 
+**钉图 1:1 显示守的是原像素，不做插值**（`PinApp.vue`）：`imageStyle` 按「记账的物理像素 ÷
+`devicePixelRatio`」给 `<img>` 精确 CSS 尺寸（不用 `width/height: 100%` 走视口取整 —— 125% 屏上
+1548 物理像素 ÷ 1.25 = 1238.4 CSS 像素，WebView2 的整数 DIP 视口截成 1238，`100%` 经 1.25 放大
+只有 1547.5 设备像素，差半像素就会整张重采样把 ClearType 的橙/蓝子像素糊成灰；跨屏 / 改系统缩放
+由 `resize` 刷新 `dpr`），1:1 时再给 `image-rendering: pixelated` 守住 ClearType 的橙/蓝子像素
+（缩放后交回 `auto` 插值），且 100% 不透明度时不挂 `opacity`（少一层 CSS 合成表面）。抓屏与剪贴板整条链本身无损（`BitBlt`/`GetDIBits` → PNG `Fast`+`Sub` →
+CF_DIBV5/CF_DIB/PNG 像素级拷贝 + `pHYs`），附件那种「边缘橙蓝直接跳到黑、无中间灰阶」的图就是
+1:1 原生输出；复制到忽略 DPI 的查看器里再被二次缩放才发虚（见上面 DPI 那条）。
+
 ### 验证
 
 **验证**：`pnpm run typecheck` → `pnpm run lint` → `pnpm run build:renderer`（**相关 HTML 入口的模板都要真编

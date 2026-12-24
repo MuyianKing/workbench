@@ -24,6 +24,10 @@ const imageUrl = ref('')
 const failure = ref('')
 const hovering = ref(false)
 const menu = ref<{ x: number, y: number } | null>(null)
+/** 当前窗口的 DPI 缩放（跨屏拖动会变，resize 时刷新） */
+const dpr = ref(window.devicePixelRatio || 1)
+/** 当前这张 PNG 的原始像素尺寸（用来判断是否 1:1 显示） */
+const natural = ref<{ width: number, height: number } | null>(null)
 /** `pin:sync` 的订阅收尾函数（窗口池复用，新图靠这条事件换画面） */
 let stopSync: (() => void) | undefined
 /** 系统拖动 / 缩放的几何订阅收尾函数 */
@@ -34,9 +38,40 @@ const ZOOM_STEP = 1.1
 /** 透明度档：一次滚轮走 5 个点 */
 const OPACITY_STEP = 5
 
-const opacity = computed(() => (record.value
-  ? record.value.opacity / 100
-  : 1))
+/** 刷新 DPI 缩放；跨屏拖动 / 改系统缩放后窗口仍按物理像素铺满 */
+function refreshDpr(): void {
+  dpr.value = window.devicePixelRatio || 1
+}
+
+/**
+ * 图片样式：按**物理像素 ÷ 当前 DPI 缩放**给精确 CSS 尺寸，不让 `width: 100%` 走视口取整。
+ *
+ * 125% 屏上 1548 物理像素 ÷ 1.25 = 1238.4 CSS 像素，而 WebView2 的整数 DIP 视口会截成
+ * 1238；`width: 100%` 经 1.25 放大只有 1547.5 设备像素，跟窗口差半像素，整张图被重采样，
+ * ClearType 的橙/蓝子像素就糊成灰。显式给 1238.4px 才是 1:1 映射到 1548 物理像素。
+ * 100% 不透明度时不挂 `opacity`（少一层 CSS 合成表面），只在调透明时挂。
+ * 只有窗口尺寸等于图片原始像素时才走最近邻（`pixelated`），缩放后交回浏览器插值。
+ */
+const exact = computed(() => {
+  const current = record.value
+  const size = natural.value
+  return Boolean(current && size && current.width === size.width && current.height === size.height)
+})
+
+const imageStyle = computed(() => {
+  const current = record.value
+  if (!current)
+    return {}
+  const scale = dpr.value
+  return {
+    width: `${current.width / scale}px`,
+    height: `${current.height / scale}px`,
+    imageRendering: exact.value ? 'pixelated' : 'auto',
+    ...(current.opacity < 100
+      ? { opacity: current.opacity / 100 }
+      : {}),
+  }
+})
 
 /** 把这一扇窗当前该显示的那张图换上去（窗口池复用：同一页先空后接图是常态） */
 function applyRecord(info: PinRecord): void {
@@ -51,6 +86,8 @@ function applyRecord(info: PinRecord): void {
   failure.value = ''
   menu.value = null
   hovering.value = false
+  refreshDpr()
+  natural.value = null
   record.value = info
   // 图片由 Rust 按文件授权给 asset 协议（见 pin.rs），这里拿到的是能直接加载的 URL
   imageUrl.value = assetUrl(info.file)
@@ -60,6 +97,7 @@ function applyRecord(info: PinRecord): void {
 function clearPin(): void {
   record.value = null
   imageUrl.value = ''
+  natural.value = null
   failure.value = ''
   menu.value = null
   hovering.value = false
@@ -75,7 +113,9 @@ function reportReady(): void {
   })
 }
 
-function onImageLoad(): void {
+function onImageLoad(event: Event): void {
+  const image = event.currentTarget as HTMLImageElement
+  natural.value = { width: image.naturalWidth, height: image.naturalHeight }
   // 图已经解码到页面上了：Rust 等到这一下才显示窗口（遮罩不会先收掉露出一段空窗）
   reportReady()
 }
@@ -105,6 +145,7 @@ onMounted(async () => {
     }
   })
   window.addEventListener('keydown', onKeyDown)
+  window.addEventListener('resize', refreshDpr)
 
   // 再补问一次：订阅生效之前分到的图由这里接住；池子空闲时回 null，安静等下一张
   const result = await window.workbench.pinContext()
@@ -118,6 +159,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeyDown)
+  window.removeEventListener('resize', refreshDpr)
   stopSync?.()
   stopGeometry?.()
 })
@@ -249,7 +291,7 @@ async function fitToScreen(): Promise<void> {
       v-if="imageUrl"
       class="pin__image"
       :src="imageUrl"
-      :style="{ opacity }"
+      :style="imageStyle"
       alt=""
       data-tauri-drag-region
       draggable="false"
@@ -287,9 +329,7 @@ async function fitToScreen(): Promise<void> {
 
 .pin__image {
   display: block;
-  width: 100%;
-  height: 100%;
-  /* 窗口尺寸就是按图片比例算出来的，fill 与 contain 等价，用 fill 免得多一次重采样 */
+  /* 精确尺寸与 image-rendering 由 imageStyle 给：1:1 时 pixelated 守住原像素，缩放后 auto 插值 */
   object-fit: fill;
   /* 拖动时不要选中 / 拖成幽灵图 */
   user-select: none;
