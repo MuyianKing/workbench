@@ -94,11 +94,45 @@
 
 ## 实现
 
+### 断线兜底与超时
+
+- **文件传输背压**：被控端 `outgoing.rs` / `clip.rs` 的 `wait_ready` 最长等 60s；控制端 `hostRecv` 失败、取消、
+  被新传输打断或断线收尾时（`viewer.js` 的 `hostRecvResume`）必须补发 `file-resume`，被控端 `on_net_lost`、`file`
+  通道 `OnClose`、`cleanup` 也会清 `clip.paused` / `clip.out_busy` / `host_out_active` 并置取消标记；断网期间排队
+  文件保留，`Connected` 恢复后再 `pump_file_out`。控制端 `waitBufferedLow` / `waitResumed` 最长等 60s 并每 100ms
+  检查 `readyState`；原生垫片 `native_dc_buffered` 连续失败 5 次按通道关闭处理；`ViewerSession::send_text/send_binary`
+  15s 超时，`on_restart_offer` / `add_ice_candidate` / `write_rtcp` / `get_stats` / `selected_pair_id` 在 actor 内联
+  等待均加 10s 超时，避免单次底层阻塞把整条事件循环拖住。
+- **被控端超时与收尾**：`FileRx` 单个文件 90s 无新数据判超时（清半截文件并回 `file-done` 失败）；`ctrl` 在握手阶段
+  关闭也直接结束会话；控制通道连续 90s 无 pong 判链路已断（`last_pong` 在收到 pong 与每次进入 `Connected` 时重置）；
+  分辨率 / 剪贴板后台 `spawn_blocking` 任务用 `catch_unwind` 兜底，保证 `DcEvent` 一定回报（`busy` 不会永久卡住）；
+  `decode_png` 限制解压缓冲上限（64MB）。控制端认证阶段有 `AUTH_TIMEOUT_MS` 超时（`Timer::ControllerAuth`），原生
+  控制端建立有 `CONNECT_TIMEOUT_MS` 超时（`Timer::NativePending`）；信令离线暂存的 bye 与 signal 同为 20s TTL /
+  上限 200；`on_signaling_online` 对控制端与被控端活动会话都重发 `session-active`。
+- **局域网信令心跳**：局域网 TCP 链路上双方每 10s 发 `ping` 帧，30s 内没收到任何帧按空闲超时断开（`parse_link_frame`
+  接受 `ping`）；`probe_loop` 收包偶发错误不再永久退出；控制端在 `CState::Auth` 阶段收到 LAN 建连失败直接结束并提示。
+- **信令 / 日志**：`ppdesk-signal` 单条 WebSocket 消息发送 10s 超时（超时按断线重连），关闭连接 2s 超时；
+  `FileLogger` 轮转 `rename` 失败（旧日志被占用）时继续写当前文件，体积再涨 5MB 才重试，避免每行日志重开重命名。
+- **控制端本地状态**：剪贴板接收暂存按窗口隔离（`clip-staging/<label>`，`recv_bid` 按窗口记录），`remote_clip_apply`
+  只接受本窗口当前接收批次；`ViewerRecv` 的 `write` / `finish` / `clear_label` 把阻塞写盘与删文件移到锁外；
+  会话结束（`remote_viewer_close` / `remote_viewer_ended`）与窗口销毁都清掉该窗口选文件登记与未完成接收文件；
+  `remote_viewer_pick_files` 5 分钟超时；`--send-remote` 在 `remote::init` 完成前先排队、初始化后补发。
+- **原生控制端收尾**：`Actor::shutdown` 主动发 `native:state: closed`，页面 `onConnectionState` 处理 `closed` 进入
+  结束并清理定时器；`bindCtrl.onclose` 的 `ctrlClosed` 定时器校验通道仍是当前 ctrl（`onopen` 清该定时器）；
+  `on_track` 支持替换 ICE 重启后出现的新轨道，轮询任务退出时通知 actor（`Ev::TrackEnded`）；`teardown` 解除
+  `file-pause`；`sendClipBatch` 支持取消；`onSignal` 整体 try/catch。
+- **无界面宿主交接**：`wait_for_headless_host` 超时后按 PID 强制结束旧宿主并清 PID 文件；服务 `stop_host` 只删除
+  自己写入内容的 `host.stop`（不删主界面写的 `gui-handoff`）；`--remote-host` 停止循环每 1s 核对 PID 文件是否
+  仍属于自己，被接管就自行退出。
+
 ### 装配与副作用
 
 - `main.rs` 在 `setup` 里 `remote::init`，退出时 `remote::shutdown`；`ViewerSignal` 经 `remote:signal`
   推给 `viewer-*` 窗口，`OpenViewer` 建 `remote-viewer.html` 窗口，`NativeOffer/NativeSignal/NativeStop` 路由到
   `NativeManager`（`ppdesk-viewer` 收流硬解 + D3D11 交换链挂透明 WebView2 下面，画面位置由 `native_layout` 上报）。
+- **原生控制端着色器缓存**：D3D11 呈现的三个入口（`vs` / `ps_nv12` / `ps_i420`）用 `D3DCompile`（优化级别 3）
+  编译一次约 1.6s；`win::render` 用 `OnceLock` 缓存编译后的字节码，`D3dPresenter::new` 每次会话复用，
+  `remote::init` 启动时后台预编译（失败只记日志，建呈现器时再报错）。
 
 ### 数据通道
 

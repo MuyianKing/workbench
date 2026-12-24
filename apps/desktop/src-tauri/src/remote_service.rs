@@ -48,7 +48,7 @@ use windows_sys::Win32::System::Services::{
 use windows_sys::Win32::System::Threading::{
     CreateProcessAsUserW, CreateProcessWithTokenW, GetCurrentProcess, OpenProcess, OpenProcessToken,
     QueryFullProcessImageNameW, TerminateProcess, WaitForSingleObject, CREATE_NO_WINDOW, CREATE_UNICODE_ENVIRONMENT,
-    PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, STARTUPINFOW,
+    PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE, STARTUPINFOW,
 };
 
 /// 服务名（NSIS 安装 / 卸载钩子 nsis-hooks.nsh 里同名）
@@ -426,7 +426,11 @@ fn stop_host(c: &mut ChildProc, data_dir: &Path, why: &str) {
             WaitForSingleObject(c.handle, 2000);
         }
     }
-    let _ = std::fs::remove_file(&stop);
+    let stop = data_dir.join(HOST_STOP_FILE);
+    // 只删自己写的那份停止文件：主界面交接写的 "gui-handoff" 不能被这里删掉
+    if std::fs::read_to_string(&stop).ok().as_deref().map(str::trim) == Some(why) {
+        let _ = std::fs::remove_file(&stop);
+    }
     unsafe {
         CloseHandle(c.handle);
     }
@@ -453,7 +457,7 @@ fn enable_privilege(name: &str) {
 
 fn open_process_any(pid: u32) -> Option<HANDLE> {
     unsafe {
-        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE, 0, pid);
         if h.is_null() { None } else { Some(h) }
     }
 }
@@ -724,7 +728,16 @@ pub fn wait_for_headless_host(data_dir: &Path, timeout: Duration) {
         }
         let _ = std::fs::write(data_dir.join(HOST_STOP_FILE), "gui-handoff");
         if start.elapsed() >= timeout {
-            log::warn!("[remote-host] 等待无界面被控端（pid {pid}）退出超时，仍继续启动主界面");
+            log::warn!("[remote-host] 等待无界面被控端（pid {pid}）退出超时，强制结束后继续启动主界面");
+            // 同一设备 ID 不能同时连信令（会互相顶号）：超时后按 PID 强制结束旧宿主
+            if let Some(h) = open_process_any(pid) {
+                unsafe {
+                    TerminateProcess(h, 1);
+                    WaitForSingleObject(h, 2000);
+                    CloseHandle(h);
+                }
+            }
+            let _ = std::fs::remove_file(data_dir.join(HOST_PID_FILE));
             return;
         }
         std::thread::sleep(Duration::from_millis(100));

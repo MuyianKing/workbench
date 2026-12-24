@@ -43,6 +43,10 @@ const VIDEO_STALL_GRACE_MS: u64 = 3_000;
 const VIDEO_STALL_BACKOFF_MS: [u64; 3] = [10_000, 20_000, 30_000];
 
 pub const BIN_CHUNK: usize = 16 * 1024;
+/// DataChannel 发送等待上限：底层 driver 卡住时释放页面 IPC，不让 _chain 永久挂起
+const DC_SEND_TIMEOUT: Duration = Duration::from_secs(15);
+/// 单个异步操作（offer/answer、ICE、统计查询）在 actor 内联执行时的上限
+const ACTOR_AWAIT_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub struct ViewerConfig {
     pub conn_id: String,
@@ -141,6 +145,7 @@ enum Ev {
     Candidate(Value),
     Dc(Arc<dyn DataChannel>),
     Track(Arc<dyn TrackRemote>),
+    TrackEnded(u64),
     DcEvent(String, DataChannelEvent),
     Pipe(PipeEvent),
     Signal(Value),
@@ -367,6 +372,7 @@ impl ViewerSession {
                 sh,
                 tx: tx.clone(),
                 track: None,
+                track_gen: 0,
                 tasks: vec![],
                 rtt: RttTrack::default(),
                 local_ips: ppdesk_rtc::ifbind::local_ips(),
@@ -412,10 +418,13 @@ impl ViewerSession {
         self.shared.dcs.lock().await.get(label).cloned().ok_or_else(|| format!("通道 {label} 不存在"))
     }
 
-    /// 发文本消息；返回发送后的缓冲字节数
+    /// 发文本消息；返回发送后的缓冲字节数。加超时：PC / driver 卡住时不能让 IPC 永久挂起、连锁堵死页面发送链
     pub async fn send_text(&self, label: &str, text: &str) -> Result<usize, String> {
         let dc = self.dc(label).await?;
-        dc.send_text(text).await.map_err(|e| format!("发送失败：{e}"))?;
+        tokio::time::timeout(DC_SEND_TIMEOUT, dc.send_text(text))
+            .await
+            .map_err(|_| "发送超时".to_string())?
+            .map_err(|e| format!("发送失败：{e}"))?;
         Ok(dc.outstanding_bytes().await.unwrap_or(0))
     }
 
@@ -423,7 +432,10 @@ impl ViewerSession {
     pub async fn send_binary(&self, label: &str, data: &[u8]) -> Result<usize, String> {
         let dc = self.dc(label).await?;
         for piece in data.chunks(BIN_CHUNK) {
-            dc.send(bytes::BytesMut::from(piece)).await.map_err(|e| format!("发送失败：{e}"))?;
+            tokio::time::timeout(DC_SEND_TIMEOUT, dc.send(bytes::BytesMut::from(piece)))
+                .await
+                .map_err(|_| "发送超时".to_string())?
+                .map_err(|e| format!("发送失败：{e}"))?;
         }
         Ok(dc.outstanding_bytes().await.unwrap_or(0))
     }
@@ -495,6 +507,8 @@ struct Actor {
     sh: Arc<Shared>,
     tx: mpsc::UnboundedSender<Ev>,
     track: Option<Arc<dyn TrackRemote>>,
+    /// 当前视频轨道的代次：ICE 重启换了 track 后旧 poll 任务退出时不能把新 track 清掉
+    track_gen: u64,
     tasks: Vec<JoinHandle<()>>,
     rtt: RttTrack,
     /// 本机可用地址（每秒查一次网卡）：变了说明换了网络（换 Wi-Fi、手机热点），旧套接字已失效，要请被控端马上重新协商
@@ -571,16 +585,17 @@ impl Actor {
         let Some(sdp) = data.get("sdp").and_then(Value::as_str) else { return };
         // 被控端判断是否要重新绑定套接字（网络中断 / 控制端换了网络），探测直连的重启不动正在用的通路
         let rebind = data.get("rebind").and_then(Value::as_bool).unwrap_or(false);
-        self.sh.pc.set_rebind_on_ice_restart(rebind).await;
-        let res = async {
+        let _ = tokio::time::timeout(ACTOR_AWAIT_TIMEOUT, self.sh.pc.set_rebind_on_ice_restart(rebind)).await;
+        let res = tokio::time::timeout(ACTOR_AWAIT_TIMEOUT, async {
             let desc = RTCSessionDescription::offer(sdp.to_string()).map_err(|e| format!("offer 无效：{e}"))?;
             ppdesk_rtc::check_fingerprints(&desc)?;
             self.sh.pc.set_remote_description(desc).await.map_err(|e| format!("setRemoteDescription 失败：{e}"))?;
             let answer = self.sh.pc.create_answer(None).await.map_err(|e| format!("createAnswer 失败：{e}"))?;
             self.sh.pc.set_local_description(answer).await.map_err(|e| format!("setLocalDescription 失败：{e}"))?;
             self.sh.pc.local_description().await.map(|d| d.sdp).ok_or_else(|| "没有本地描述".to_string())
-        }
-        .await;
+        })
+        .await
+        .unwrap_or_else(|_| Err("处理超时".to_string()));
         match res {
             Ok(sdp) => {
                 self.sh.env.send_signal(json!({"kind": "answer", "sdp": sdp}));
@@ -610,8 +625,10 @@ impl Actor {
             Ev::Signal(data) => match data.get("kind").and_then(Value::as_str) {
                 Some("ice") => {
                     if let Some(init) = data.get("candidate").and_then(ppdesk_rtc::candidate_init) {
-                        if let Err(e) = self.sh.pc.add_ice_candidate(init).await {
-                            log::debug!("[viewer] addIceCandidate 失败 {e}");
+                        match tokio::time::timeout(ACTOR_AWAIT_TIMEOUT, self.sh.pc.add_ice_candidate(init)).await {
+                            Ok(Ok(())) => {}
+                            Ok(Err(e)) => log::debug!("[viewer] addIceCandidate 失败 {e}"),
+                            Err(_) => log::warn!("[viewer] addIceCandidate 超时 {}", self.sh.conn_id),
                         }
                     }
                 }
@@ -662,6 +679,12 @@ impl Actor {
                 _ => {}
             },
             Ev::Track(t) => self.on_track(t),
+            Ev::TrackEnded(gen) => {
+                if gen == self.track_gen {
+                    log::warn!("[viewer] 视频轨道已结束 {}", self.sh.conn_id);
+                    self.track = None;
+                }
+            }
             Ev::Pipe(p) => self.on_pipe(p).await,
             Ev::Close => {}
         }
@@ -701,14 +724,22 @@ impl Actor {
 
     fn on_track(&mut self, t: Arc<dyn TrackRemote>) {
         if self.track.is_some() {
-            return;
+            // ICE 重启后 webrtc-rs 可能用新的 SSRC / track 回调：换掉旧的，否则 RTP 永远没人消费、画面冻住
+            log::info!("[viewer] 收到新的视频轨道，替换旧的 {}", self.sh.conn_id);
+        } else {
+            log::info!("[viewer] 收到视频轨道 {}", self.sh.conn_id);
         }
-        log::info!("[viewer] 收到视频轨道 {}", self.sh.conn_id);
+        self.track_gen += 1;
+        let gen = self.track_gen;
         self.track = Some(t.clone());
         let sh = self.sh.clone();
+        let ev_tx = self.tx.clone();
         self.tasks.push(tokio::spawn(async move {
             let tx = sh.pipeline.lock().ok().and_then(|p| p.as_ref().map(Pipeline::sender)).flatten();
-            let Some(tx) = tx else { return };
+            let Some(tx) = tx else {
+                let _ = ev_tx.send(Ev::TrackEnded(gen));
+                return;
+            };
             while let Some(ev) = t.poll().await {
                 if let TrackRemoteEvent::OnRtpPacket(p) = ev {
                     sh.ssrc.store(p.header.ssrc, Ordering::Relaxed);
@@ -725,6 +756,7 @@ impl Actor {
                     }
                 }
             }
+            let _ = ev_tx.send(Ev::TrackEnded(gen));
         }));
     }
 
@@ -737,16 +769,20 @@ impl Actor {
                         media_ssrc: self.sh.ssrc.load(Ordering::Relaxed),
                         nacks: nack_pairs_from_sequence_numbers(&seqs),
                     };
-                    if let Err(e) = t.write_rtcp(vec![Box::new(nack)]).await {
-                        log::debug!("[viewer] 发 NACK 失败 {e}");
+                    match tokio::time::timeout(ACTOR_AWAIT_TIMEOUT, t.write_rtcp(vec![Box::new(nack)])).await {
+                        Ok(Ok(())) => {}
+                        Ok(Err(e)) => log::debug!("[viewer] 发 NACK 失败 {e}"),
+                        Err(_) => log::warn!("[viewer] 发 NACK 超时，driver 可能已阻塞 {}", self.sh.conn_id),
                     }
                 }
             }
             PipeEvent::Pli => {
                 if let Some(t) = &self.track {
                     let pli = PictureLossIndication { sender_ssrc: 1, media_ssrc: self.sh.ssrc.load(Ordering::Relaxed) };
-                    if let Err(e) = t.write_rtcp(vec![Box::new(pli)]).await {
-                        log::debug!("[viewer] 发 PLI 失败 {e}");
+                    match tokio::time::timeout(ACTOR_AWAIT_TIMEOUT, t.write_rtcp(vec![Box::new(pli)])).await {
+                        Ok(Ok(())) => {}
+                        Ok(Err(e)) => log::debug!("[viewer] 发 PLI 失败 {e}"),
+                        Err(_) => log::warn!("[viewer] 发 PLI 超时，driver 可能已阻塞 {}", self.sh.conn_id),
                     }
                 }
             }
@@ -779,8 +815,16 @@ impl Actor {
                 self.sh.conn_id
             );
         }
-        let report = self.sh.pc.get_stats(now, StatsSelector::None).await;
-        let Some(selected) = selected_pair_id(&self.sh).await else { return self.apply_rtt() };
+        let report = match tokio::time::timeout(ACTOR_AWAIT_TIMEOUT, self.sh.pc.get_stats(now, StatsSelector::None)).await {
+            Ok(r) => r,
+            Err(_) => {
+                log::warn!("[viewer] 获取统计超时 {}", self.sh.conn_id);
+                return;
+            }
+        };
+        let Some(selected) = tokio::time::timeout(ACTOR_AWAIT_TIMEOUT, selected_pair_id(&self.sh)).await.ok().flatten() else {
+            return self.apply_rtt();
+        };
         for e in report.iter() {
             if let RTCStatsReportEntry::IceCandidatePair(p) = e {
                 if p.stats.id == selected && p.current_round_trip_time > 0.0 {
@@ -850,6 +894,8 @@ impl Actor {
     }
 
     async fn shutdown(&mut self) {
+        // 显式告知页面会话已关闭：PC 销毁不一定触发 connectionstatechange，页面靠这条收尾并清理定时器
+        self.sh.page("native:state", json!({"connectionState": "closed"}));
         for t in self.tasks.drain(..) {
             t.abort();
         }

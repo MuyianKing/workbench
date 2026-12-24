@@ -28,6 +28,8 @@ pub mod net;
 pub const PING_INTERVAL: Duration = Duration::from_secs(10);
 pub const PONG_TIMEOUT: Duration = Duration::from_secs(25);
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
+/// 单条 WebSocket 消息发送超时：死链路上 sink.send 可能一直阻塞，不能让心跳与重连指令停摆
+pub const SEND_TIMEOUT: Duration = Duration::from_secs(10);
 pub const MAX_MSG: usize = 64 * 1024;
 pub const MIN_ICE_REFRESH_MS: u64 = 60 * 1000;
 pub const MAX_BACKOFF_MS: u64 = 10_000;
@@ -395,7 +397,7 @@ async fn connect_once(
                 let text = match m {
                     None | Some(Err(_)) => {
                         if was_online() { log::info!("[signaling] 连接断开"); }
-                        let _ = sink.close().await;
+                        let _ = tokio::time::timeout(Duration::from_secs(2), sink.close()).await;
                         return Outcome::Reconnect;
                     }
                     Some(Ok(Message::Text(t))) => t.to_string(),
@@ -423,16 +425,25 @@ async fn connect_once(
                     "kicked" => {
                         log::warn!("[signaling] 被踢下线：同一 ID 在其他地方上线");
                         let _ = shared.events.send(SignalEvent::Message(msg));
-                        let _ = sink.close().await;
+                        let _ = tokio::time::timeout(Duration::from_secs(2), sink.close()).await;
                         return Outcome::Kicked;
                     }
                     _ => { let _ = shared.events.send(SignalEvent::Message(msg)); }
                 }
             }
             out = out_rx.recv() => {
-                let Some(text) = out else { continue };
-                if let Err(e) = sink.send(Message::Text(text.into())).await {
-                    log::warn!("[signaling] 发送失败 {e}");
+                let Some(text) = out else { return Outcome::Reconnect };
+                // 写阻塞时不能让整个循环停摆（心跳看门狗与 Stop/Restart 都靠在这个 select 里轮询）
+                match tokio::time::timeout(SEND_TIMEOUT, sink.send(Message::Text(text.into()))).await {
+                    Ok(Ok(())) => {}
+                    Ok(Err(e)) => { log::warn!("[signaling] 发送失败 {e}"); }
+                    Err(_) => {
+                        log::warn!("[signaling] 发送超时，重连");
+                        *shared.tx.lock().unwrap_or_else(|p| p.into_inner()) = None;
+                        shared.set_online(false, None);
+                        let _ = tokio::time::timeout(Duration::from_secs(2), sink.close()).await;
+                        return Outcome::Reconnect;
+                    }
                 }
             }
             _ = ping.tick() => {

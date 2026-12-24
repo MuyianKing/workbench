@@ -17,7 +17,7 @@ use super::{shared, D3d};
 use crate::decode::{DecodedFrame, Planes};
 use crate::present::{color_rows, Geometry, PresentDone, Presenter};
 use std::ffi::c_void;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 use windows::core::{s, w, Interface, PCWSTR};
 use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, LRESULT, RECT, WAIT_OBJECT_0, WPARAM};
@@ -526,22 +526,50 @@ fn blob(b: &ID3DBlob) -> &[u8] {
     unsafe { std::slice::from_raw_parts(b.GetBufferPointer() as *const u8, b.GetBufferSize()) }
 }
 
+/// 三个入口编译后的字节码：D3DCompile 在优化级别 3 下编完约 1.6s，进程内只编一次，每次会话复用
+struct ShaderBytes {
+    vs: Vec<u8>,
+    ps_nv12: Vec<u8>,
+    ps_i420: Vec<u8>,
+}
+
+static SHADERS: OnceLock<Result<ShaderBytes, String>> = OnceLock::new();
+
+fn shaders() -> Result<&'static ShaderBytes, String> {
+    SHADERS
+        .get_or_init(|| {
+            let vs = compile("vs", "vs_4_0")?;
+            let nv = compile("ps_nv12", "ps_4_0")?;
+            let i4 = compile("ps_i420", "ps_4_0")?;
+            Ok(ShaderBytes { vs: blob(&vs).to_vec(), ps_nv12: blob(&nv).to_vec(), ps_i420: blob(&i4).to_vec() })
+        })
+        .as_ref()
+        .map_err(|e| e.clone())
+}
+
+/// 启动时在后台预编译着色器：首次连接不用再等编译（失败只记日志，真正建呈现器时仍会报错）
+pub fn precompile_shaders() {
+    let _ = std::thread::Builder::new().name("ppdesk-shader-warmup".into()).spawn(|| {
+        if let Err(e) = shaders() {
+            log::warn!("[viewer] 预编译着色器失败：{e}");
+        }
+    });
+}
+
 impl D3dPresenter {
     pub fn new(surface: Arc<VideoSurface>) -> Result<D3dPresenter, String> {
         let d3d = surface.d3d.clone();
         let dev = &d3d.device;
         // 着色器模型 4.0：WARP 与 10_0 以上的显卡都能用
-        let vsb = compile("vs", "vs_4_0")?;
-        let nv = compile("ps_nv12", "ps_4_0")?;
-        let i4 = compile("ps_i420", "ps_4_0")?;
+        let sh = shaders()?;
         // SAFETY: 标准 D3D11 资源创建，返回值都经过检查
         unsafe {
             let mut vs = None;
-            dev.CreateVertexShader(blob(&vsb), None, Some(&mut vs)).map_err(err("CreateVertexShader"))?;
+            dev.CreateVertexShader(&sh.vs, None, Some(&mut vs)).map_err(err("CreateVertexShader"))?;
             let mut p1 = None;
-            dev.CreatePixelShader(blob(&nv), None, Some(&mut p1)).map_err(err("CreatePixelShader"))?;
+            dev.CreatePixelShader(&sh.ps_nv12, None, Some(&mut p1)).map_err(err("CreatePixelShader"))?;
             let mut p2 = None;
-            dev.CreatePixelShader(blob(&i4), None, Some(&mut p2)).map_err(err("CreatePixelShader"))?;
+            dev.CreatePixelShader(&sh.ps_i420, None, Some(&mut p2)).map_err(err("CreatePixelShader"))?;
             let sampler = |f: D3D11_FILTER| -> Result<ID3D11SamplerState, String> {
                 let d = D3D11_SAMPLER_DESC {
                     Filter: f,
@@ -898,8 +926,12 @@ mod tests {
 
     #[test]
     fn shader_compiles() {
-        for (entry, target) in [("vs", "vs_4_0"), ("ps_nv12", "ps_4_0"), ("ps_i420", "ps_4_0")] {
-            compile(entry, target).unwrap_or_else(|e| panic!("{entry} 编译失败：{e}"));
-        }
+        let s = shaders().unwrap_or_else(|e| panic!("着色器编译失败：{e}"));
+        assert!(!s.vs.is_empty() && !s.ps_nv12.is_empty() && !s.ps_i420.is_empty());
+        // 第二次取的是同一份缓存，不再触发 D3DCompile
+        let again = shaders().unwrap_or_else(|e| panic!("取缓存失败：{e}"));
+        assert_eq!(again.vs.as_ptr(), s.vs.as_ptr());
+        assert_eq!(again.ps_nv12.as_ptr(), s.ps_nv12.as_ptr());
+        assert_eq!(again.ps_i420.as_ptr(), s.ps_i420.as_ptr());
     }
 }

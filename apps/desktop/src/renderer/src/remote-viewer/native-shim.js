@@ -83,7 +83,11 @@ export function createNativeShim(deps) {
         this.readyState = 'closed';
         this._bin = [];
         this._binBytes = 0;
+        clearTimeout(this._binTimer);
+        this._binTimer = 0;
         clearInterval(this._lowTimer);
+        this._lowTimer = 0;
+        if (this.__edResume) { var r = this.__edResume; this.__edResume = null; r(); }
         fireHandler(this, 'close', new Event('close'));
       }
       _message(d) {
@@ -161,12 +165,17 @@ export function createNativeShim(deps) {
       _startLowPoll() {
         var ch = this;
         if (ch._lowTimer || ch.readyState !== 'open') return;
+        ch._lowFails = 0;
         ch._lowTimer = setInterval(function () {
           if (ch.readyState !== 'open') { clearInterval(ch._lowTimer); ch._lowTimer = 0; return; }
           T.core.invoke('native_dc_buffered', { ch: ch.label }).then(function (n) {
+            ch._lowFails = 0;
             ch._rust = n;
             ch._checkLow();
-          }).catch(function () { /* ignore */ });
+          }).catch(function () {
+            // 原生会话已销毁时 native_dc_buffered 会持续失败：主动关闭通道，让 waitBufferedLow 等等待醒来
+            if (++ch._lowFails >= 5) ch._closed();
+          });
         }, 30);
       }
       /** 缓冲降到阈值以下时发 bufferedamountlow（Rust 侧的缓冲靠轮询更新） */
@@ -220,7 +229,14 @@ export function createNativeShim(deps) {
           var early = self._early;
           self._early = [];
           early.forEach(function (x) { self._handle(x[0], x[1]); });
-        }).catch(function (e) { console.error('[native] 接入原生会话失败', e && e.message ? e.message : e); });
+        }).catch(function (e) {
+          console.error('[native] 接入原生会话失败', e && e.message ? e.message : e);
+          // 原生会话已不存在：转入 closed，让页面结束会话并清掉定时器 / 挂起的传输等待
+          if (self._closedFlag) return;
+          self.connectionState = 'closed';
+          self.iceConnectionState = 'closed';
+          fireHandler(self, 'connectionstatechange', new Event('connectionstatechange'));
+        });
         this._startLayout();
       }
       _live(ev, d) {

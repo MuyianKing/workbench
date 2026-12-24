@@ -224,12 +224,18 @@ impl ViewerFiles {
 #[derive(Default)]
 pub(crate) struct ViewerClip {
     batches: Mutex<HashMap<String, ppdesk_host::clip::OutBatch>>,
-    recv_bid: Mutex<Option<String>>,
+    /// 每个窗口当前正在接收的批次号（按窗口隔离，避免多窗口互相删掉暂存目录）
+    recv_bid: Mutex<HashMap<String, String>>,
 }
 
 /// 接收暂存根目录：与 ppdesk-host 被控端同一位置（`data/remote/clip-staging`）
 fn clip_staging_root() -> PathBuf {
     crate::paths::data_dir().join("remote").join(ppdesk_host::clip::STAGING_DIR)
+}
+
+/// 每个控制端窗口独立的暂存目录（`clip-staging/<label>`），`clean_stale` 只清本窗口的旧批次
+fn clip_staging_root_for(label: &str) -> PathBuf {
+    clip_staging_root().join(label)
 }
 
 impl ViewerClip {
@@ -254,21 +260,34 @@ impl ViewerClip {
             .lock()
             .unwrap_or_else(|p| p.into_inner())
             .remove(label);
+        self.recv_bid
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .remove(label);
     }
 
-    /// 收到新一批的第一个分片：校验 bid，并清掉更早的批次目录
-    fn begin_recv(&self, bid: &str) -> Result<(), String> {
+    /// 收到新一批的第一个分片：校验 bid，并清掉本窗口更早的批次目录
+    fn begin_recv(&self, label: &str, bid: &str) -> Result<(), String> {
         if !ppdesk_host::clip::valid_bid(bid) {
             return Err("批次号无效".into());
         }
         let mut cur = self.recv_bid.lock().unwrap_or_else(|p| p.into_inner());
-        if cur.as_deref() != Some(bid) {
-            let root = clip_staging_root();
+        if cur.get(label).map(String::as_str) != Some(bid) {
+            let root = clip_staging_root_for(label);
             let _ = std::fs::create_dir_all(&root);
             ppdesk_host::clip::clean_stale(&root, bid);
-            *cur = Some(bid.to_string());
+            cur.insert(label.to_string(), bid.to_string());
         }
         Ok(())
+    }
+
+    /// 批次号是否就是本窗口当前正在接收的那一批
+    fn is_active_recv(&self, label: &str, bid: &str) -> bool {
+        self.recv_bid
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get(label)
+            .is_some_and(|b| b == bid)
     }
 }
 
@@ -396,53 +415,55 @@ impl ViewerRecv {
 
     fn write(&self, label: &str, id: &str, data: &[u8]) -> Result<u64, String> {
         let key = (label.to_string(), id.to_string());
-        let mut guard = self.entries.lock().unwrap_or_else(|p| p.into_inner());
-        let entry = guard.get_mut(&key).ok_or_else(|| "文件传输已失效".to_string())?;
-        if entry.received.saturating_add(data.len() as u64) > entry.size {
-            return Err("收到的数据超过声明大小".into());
-        }
-        if let Some(f) = entry.file.as_mut() {
-            f.write_all(data).map_err(|e| format!("写入文件失败：{e}"))?;
-            entry.received += data.len() as u64;
-            Ok(entry.received)
+        // 把条目从表里取出再写盘：阻塞的 write_all 不能持着 entries 锁（否则主线程 clear_label / 别的窗口都会被拖住）
+        let mut entry = {
+            let mut guard = self.entries.lock().unwrap_or_else(|p| p.into_inner());
+            guard.remove(&key).ok_or_else(|| "文件传输已失效".to_string())?
+        };
+        let result = if entry.received.saturating_add(data.len() as u64) > entry.size {
+            Err("收到的数据超过声明大小".into())
+        } else if let Some(f) = entry.file.as_mut() {
+            f.write_all(data).map_err(|e| format!("写入文件失败：{e}")).map(|_| {
+                entry.received += data.len() as u64;
+                entry.received
+            })
         } else {
             Err("文件已结束".into())
-        }
+        };
+        // 无论成功失败都把条目放回去（失败由页面调 cancel 清理；不丢句柄避免半截文件无人删）
+        let mut guard = self.entries.lock().unwrap_or_else(|p| p.into_inner());
+        guard.insert(key, entry);
+        result
     }
 
     fn finish(&self, label: &str, id: &str) -> Result<String, String> {
         let key = (label.to_string(), id.to_string());
-        let mut guard = self.entries.lock().unwrap_or_else(|p| p.into_inner());
-        let Some(entry) = guard.get_mut(&key) else {
-            return Err("文件传输已失效".into());
+        let mut entry = {
+            let mut guard = self.entries.lock().unwrap_or_else(|p| p.into_inner());
+            guard.remove(&key).ok_or_else(|| "文件传输已失效".to_string())?
         };
+        let path = entry.path.clone();
         if entry.received != entry.size {
-            let path = entry.path.clone();
             drop(entry.file.take());
-            guard.remove(&key);
             let _ = std::fs::remove_file(&path);
             return Err("文件不完整".into());
         }
-        let flushed = entry
-            .file
-            .take()
-            .map(|f| f.sync_all())
-            .transpose()
-            .map_err(|e| format!("保存文件失败：{e}"));
+        let flushed = entry.file.take().map(|f| f.sync_all()).transpose().map_err(|e| format!("保存文件失败：{e}"));
         if let Err(e) = flushed {
-            let path = entry.path.clone();
-            guard.remove(&key);
             let _ = std::fs::remove_file(&path);
             return Err(e);
         }
         entry.done = true;
-        Ok(entry.path.to_string_lossy().into_owned())
+        let path_str = entry.path.to_string_lossy().into_owned();
+        let mut guard = self.entries.lock().unwrap_or_else(|p| p.into_inner());
+        guard.insert(key, entry);
+        Ok(path_str)
     }
 
     fn cancel(&self, label: &str, id: &str) {
         let key = (label.to_string(), id.to_string());
-        let mut guard = self.entries.lock().unwrap_or_else(|p| p.into_inner());
-        if let Some(mut entry) = guard.remove(&key) {
+        let entry = self.entries.lock().unwrap_or_else(|p| p.into_inner()).remove(&key);
+        if let Some(mut entry) = entry {
             drop(entry.file.take());
             if !entry.done {
                 let _ = std::fs::remove_file(entry.path);
@@ -469,17 +490,18 @@ impl ViewerRecv {
 
     /// 窗口销毁时清理它没收完的文件（已完成的保留）
     fn clear_label(&self, label: &str) {
-        let mut guard = self.entries.lock().unwrap_or_else(|p| p.into_inner());
-        guard.retain(|(l, _), entry| {
-            if l != label {
-                return true;
-            }
+        // 先在锁内把条目摘出来，删半截文件的阻塞 IO 放到锁外（这个方法在窗口 Destroyed 的主线程上调用）
+        let removed: Vec<RecvEntry> = {
+            let mut guard = self.entries.lock().unwrap_or_else(|p| p.into_inner());
+            let keys: Vec<(String, String)> = guard.keys().filter(|(l, _)| l == label).cloned().collect();
+            keys.into_iter().filter_map(|k| guard.remove(&k)).collect()
+        };
+        for mut entry in removed {
             drop(entry.file.take());
             if !entry.done {
-                let _ = std::fs::remove_file(&entry.path);
+                let _ = std::fs::remove_file(entry.path);
             }
-            false
-        });
+        }
     }
 }
 
@@ -699,6 +721,9 @@ pub fn init(app: &AppHandle) {
     let _ = std::thread::Builder::new()
         .name("remote-restore-resolution".into())
         .spawn(move || ppdesk_host::resolution::restore_all(&restore_dir, "启动时恢复上次残留"));
+    // 原生控制端着色器编译约 1.6s：启动时后台预编译，首次连接不再多等
+    #[cfg(windows)]
+    ppdesk_viewer::win::render::precompile_shaders();
     let version = app.package_info().version.to_string();
     let core = tauri::async_runtime::block_on(async {
         Core::new(CoreConfig {
@@ -721,6 +746,7 @@ pub fn init(app: &AppHandle) {
     app.manage(ViewerRecv::default());
     let ui = Arc::new(WorkbenchUi { app: app.clone() });
     core.start(ui);
+    flush_pending_context_send(app);
 }
 
 // ---------------------------------------------------------------- Tauri 命令：主窗口
@@ -941,11 +967,16 @@ fn reason_arg(reason: Option<String>) -> String {
 pub fn remote_viewer_close(
     w: WebviewWindow,
     core: tauri::State<'_, Core>,
+    files: tauri::State<'_, ViewerFiles>,
+    recv: tauri::State<'_, ViewerRecv>,
     reason: Option<String>,
 ) -> Result<(), String> {
     require_viewer(&w)?;
     let label = w.label().to_string();
     let r = reason_arg(reason);
+    // 会话结束：作废本次选过的文件登记、清理没收完的半截文件（窗口保留给「重新连接」）
+    files.clear_label(&label);
+    recv.clear_label(&label);
     let who = core.with(|a| {
         a.sm.controller_by_label(&label).map(|c| {
             // 提示里只显示设备名：优先取用户在最近连接里改过的备注，没有才退回对方报上来的主机名
@@ -968,11 +999,15 @@ pub fn remote_viewer_close(
 pub fn remote_viewer_ended(
     w: WebviewWindow,
     core: tauri::State<'_, Core>,
+    files: tauri::State<'_, ViewerFiles>,
+    recv: tauri::State<'_, ViewerRecv>,
     reason: Option<String>,
 ) -> Result<(), String> {
     require_viewer(&w)?;
     let label = w.label().to_string();
     let r = reason_arg(reason);
+    files.clear_label(&label);
+    recv.clear_label(&label);
     core.with(|a| a.sm.viewer_ended(&label, &r));
     Ok(())
 }
@@ -1054,10 +1089,13 @@ pub async fn remote_viewer_pick_files(
         .pick_files(move |paths| {
             let _ = tx.send(paths);
         });
-    let picked = rx
-        .await
-        .map_err(|e| format!("选择文件失败：{e}"))?
-        .unwrap_or_default();
+    // 文件框是 Windows 原生对话框；窗口在对话框打开期间被销毁时回调不一定再触发，加超时避免 IPC 永久挂起
+    let picked = match tokio::time::timeout(std::time::Duration::from_secs(300), rx).await {
+        Ok(Ok(Some(paths))) => paths,
+        Ok(Ok(None)) => Vec::new(),
+        Ok(Err(e)) => return Err(format!("选择文件失败：{e}")),
+        Err(_) => return Err("选择文件超时".into()),
+    };
     let label = w.label().to_string();
     let mut out = Vec::new();
     for path in picked {
@@ -1199,15 +1237,25 @@ pub async fn remote_clip_put(
     if data.len() > 4 * 1024 * 1024 {
         return Err("一次写入的数据过大".into());
     }
-    clip.begin_recv(&bid)?;
-    clip_put_chunk(&clip_staging_root(), &bid, index, offset, data)
+    clip.begin_recv(w.label(), &bid)?;
+    clip_put_chunk(&clip_staging_root_for(w.label()), &bid, index, offset, data)
 }
 
 /// 被控端发来的剪贴板一批收齐：文件改名后写进系统剪贴板（文件列表 / PNG 图片），返回写入后的剪贴板序号
 #[tauri::command]
-pub async fn remote_clip_apply(w: WebviewWindow, bid: String, kind: String, names: Vec<String>) -> Result<u64, String> {
+pub async fn remote_clip_apply(
+    w: WebviewWindow,
+    clip: tauri::State<'_, ViewerClip>,
+    bid: String,
+    kind: String,
+    names: Vec<String>,
+) -> Result<u64, String> {
     require_viewer(&w)?;
-    let root = clip_staging_root();
+    // 只允许把本窗口当前正在接收的那一批写进剪贴板（防止旧批 / 串窗口读到别的窗口的暂存内容）
+    if !clip.is_active_recv(w.label(), &bid) {
+        return Err("批次号已失效".into());
+    }
+    let root = clip_staging_root_for(w.label());
     match ppdesk_host::clip::ClipKind::from_wire(&kind) {
         Some(ppdesk_host::clip::ClipKind::Image) => {
             if !ppdesk_host::clip::valid_bid(&bid) {
@@ -1346,13 +1394,25 @@ fn active_host_session(core: &Core) -> Option<String> {
         .and_then(|s| s.get("connId").and_then(|v| v.as_str()).map(str::to_string))
 }
 
+/// 主界面还在 setup（remote::init 尚未登记 Core / HostManager）时收到的右键发送：先排队，初始化完成后再处理
+static PENDING_CONTEXT_SEND: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+const PENDING_CONTEXT_SEND_MAX: usize = 200;
+
 /// 右键菜单触发（已有主界面实例时由单实例回调调用）：直接把文件交给当前活动被控会话发送给控制端
 #[cfg_attr(dev, allow(dead_code))]
 pub fn queue_context_send(app: &AppHandle, paths: &[PathBuf]) {
-    let Some(core) = app.try_state::<Core>() else {
-        message_box("发送到远程", "远程协助尚未就绪，无法发送文件。");
+    if app.try_state::<Core>().is_none() || app.try_state::<HostManager>().is_none() {
+        // 进程还在启动中（或初始化失败）：先排队，不弹阻塞模态框；初始化完成后 `flush_pending_context_send` 再处理
+        let mut q = PENDING_CONTEXT_SEND.lock().unwrap_or_else(|p| p.into_inner());
+        for p in paths {
+            if q.len() >= PENDING_CONTEXT_SEND_MAX {
+                break;
+            }
+            q.push(p.clone());
+        }
         return;
-    };
+    }
+    let Some(core) = app.try_state::<Core>() else { return };
     let Some(conn_id) = active_host_session(core.inner()) else {
         message_box("发送到远程", "当前没有正在控制本机的设备，无法发送文件。");
         return;
@@ -1387,6 +1447,14 @@ pub fn queue_context_send(app: &AppHandle, paths: &[PathBuf]) {
         if let Err(e) = manager.send_files(&conn_id, files) {
             message_box("发送到远程", &e);
         }
+    }
+}
+
+/// 初始化完成（Core / HostManager 已登记）后处理启动期间排队的右键发送
+fn flush_pending_context_send(app: &AppHandle) {
+    let paths = std::mem::take(&mut *PENDING_CONTEXT_SEND.lock().unwrap_or_else(|p| p.into_inner()));
+    if !paths.is_empty() {
+        queue_context_send(app, &paths);
     }
 }
 

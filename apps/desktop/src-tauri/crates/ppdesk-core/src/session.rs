@@ -84,6 +84,8 @@ impl Clock for SystemClock {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Timer {
     ControllerConnect(String),
+    ControllerAuth(String),
+    NativePending(String, String),
     HostAuth(String),
     Confirm(String, u64),
     GlobalLock,
@@ -271,7 +273,7 @@ pub struct SessionManager {
     locks: HashMap<String, u64>,
     global_failures: Vec<u64>,
     pub global_lock_until: u64,
-    pending_byes: Vec<Value>,
+    pending_byes: Vec<(Value, u64)>,
     /// 信令离线期间发不出去的 signal（发出时刻 ms, 消息）：重新上线后补发还没过期的
     pending_signals: std::sync::Mutex<Vec<(u64, Value)>>,
     presence: HashMap<String, bool>,
@@ -451,9 +453,11 @@ impl SessionManager {
         if self.conn_is_lan(conn_id) {
             return false;
         }
-        // 信令暂时离线：记下来，重新上线后补发，避免服务器和对端残留会话
-        if self.pending_byes.len() < 100 {
-            self.pending_byes.push(msg);
+        // 信令暂时离线：记下来，重新上线后补发，避免服务器和对端残留会话；带时间戳，过期的丢掉
+        let now = self.now();
+        self.pending_byes.retain(|(_, t)| now.saturating_sub(*t) <= PENDING_SIGNAL_TTL_MS);
+        if self.pending_byes.len() < PENDING_SIGNAL_MAX {
+            self.pending_byes.push((msg, now));
         }
         false
     }
@@ -461,7 +465,15 @@ impl SessionManager {
     /// 局域网 TCP 信令建连失败：服务器在线就悄悄回退公网信令，否则按对方离线报错
     pub fn on_lan_connect_failed(&mut self, conn_id: &str) {
         let Some(i) = self.ctl_idx(conn_id) else { return };
-        if self.controllers[i].state != CState::Connecting {
+        let state = self.controllers[i].state;
+        if state != CState::Connecting && state != CState::Auth {
+            return;
+        }
+        // 认证阶段链路就断了：不能停在验证码界面等用户输入（信令也没法带回 challenge 了）
+        if state == CState::Auth {
+            let reason = if self.transport.online() { "server-offline" } else { "offline" };
+            self.deliver_viewer(conn_id, json!({"kind": "connect-error", "reason": reason}));
+            self.end_controller(conn_id, reason, false);
             return;
         }
         if self.transport.online() {
@@ -546,7 +558,7 @@ impl SessionManager {
     /// 信令重新上线（已注册）：补发离线期间的 bye，并告诉服务器哪些会话仍然有效
     pub fn on_signaling_online(&mut self) {
         let byes = std::mem::take(&mut self.pending_byes);
-        for m in byes {
+        for (m, _) in byes {
             self.transport.send(&m);
         }
         let sigs = std::mem::take(&mut *self.pending_signals.lock().unwrap_or_else(|e| e.into_inner()));
@@ -558,6 +570,9 @@ impl SessionManager {
         }
         for h in self.hosts.iter().filter(|h| h.state == HState::Active) {
             self.transport.send(&json!({"type": "session-active", "connId": h.conn_id}));
+        }
+        for c in self.controllers.iter().filter(|c| c.state == CState::Active) {
+            self.transport.send(&json!({"type": "session-active", "connId": c.conn_id}));
         }
     }
 
@@ -802,6 +817,9 @@ impl SessionManager {
                     "autoAuth": c.auto_auth,
                 });
                 self.deliver_viewer(&conn_id, out);
+                // 收到 challenge 就解掉「等待 challenge」的超时，但必须另起一个验证阶段超时：
+                // 否则链路在认证阶段静默断开时，控制端会永远卡在验证码界面
+                self.fx(Effect::Schedule(AUTH_TIMEOUT_MS, Timer::ControllerAuth(conn_id.clone())));
                 if let Some(pw) = auto_pw {
                     log::info!("[session] 使用保存的密码自动认证 {conn_id}");
                     self.respond_code(i, &pw, true);
@@ -858,6 +876,8 @@ impl SessionManager {
                     }
                     out.insert("autoAuth".into(), json!(auto));
                     self.controllers[i].pending_pw = None;
+                    // 告诉服务器会话已建立（与 host 一致，信令重连后也会重发 session-active）
+                    self.transport.send(&json!({"type": "session-active", "connId": conn_id}));
                     self.changed();
                 }
                 self.deliver_viewer(&conn_id, Value::Object(out));
@@ -885,7 +905,9 @@ impl SessionManager {
                     let label = c.label.clone();
                     let relay_full = c.relay_full;
                     let ice_servers = self.ice_for(relay_full, self.controllers[i].lan);
-                    self.fx(Effect::NativeOffer { label, conn_id, sdp: sdp_text(Some(&sdp)).to_string(), ice_servers });
+                    self.fx(Effect::NativeOffer { label: label.clone(), conn_id: conn_id.clone(), sdp: sdp_text(Some(&sdp)).to_string(), ice_servers });
+                    // 原生会话建立可能卡在 PeerConnection / 主线程；超时结束连接，不让窗口永远停在等待画面
+                    self.fx(Effect::Schedule(CONNECT_TIMEOUT_MS, Timer::NativePending(label, conn_id)));
                     return;
                 }
                 // 连接中途被控端重启 ICE（网络断了重连、从中转切回直连）会再发 offer：原生控制端在跑就交给它回 answer；
@@ -1745,13 +1767,37 @@ impl SessionManager {
                     self.end_controller(id, "timeout", false);
                 }
             }
+            Timer::ControllerAuth(id) => {
+                if self.ctl_idx(id).map(|i| self.controllers[i].state == CState::Auth).unwrap_or(false) {
+                    self.send_bye(id, "timeout");
+                    self.deliver_viewer(id, json!({"kind": "connect-error", "reason": "timeout"}));
+                    self.end_controller(id, "timeout", false);
+                }
+            }
+            Timer::NativePending(label, id) => {
+                if self.ctl_idx_label(label).is_some_and(|i| {
+                    self.controllers[i].conn_id == *id
+                        && self.controllers[i].state != CState::Ended
+                        && matches!(self.controllers[i].native, NativeState::Pending { .. })
+                }) {
+                    log::warn!("[session] 原生控制端建立超时 {id}");
+                    self.send_bye(id, "timeout");
+                    self.deliver_viewer(id, json!({"kind": "connect-error", "reason": "timeout"}));
+                    self.end_controller(id, "timeout", false);
+                }
+            }
             Timer::HostAuth(id) => {
                 if self.host(id).map(|h| matches!(h.state, HState::Challenge | HState::Confirming)).unwrap_or(false) {
                     self.end_host(id, "timeout", true);
                 }
             }
             Timer::Confirm(id, seq) => self.confirm_result(id, *seq, false),
-            Timer::GlobalLock => self.changed(),
+            Timer::GlobalLock => {
+                // 顺手清掉过期的锁定记录，避免长期运行内存无限增长
+                let now = self.now();
+                self.locks.retain(|_, until| *until > now);
+                self.changed()
+            }
         }
     }
 

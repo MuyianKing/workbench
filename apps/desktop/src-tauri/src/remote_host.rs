@@ -123,7 +123,8 @@ pub(crate) fn user_downloads_dir() -> Option<PathBuf> {
     unsafe {
         let pw = SHGetKnownFolderPath(&FOLDERID_Downloads, KF_FLAG_DEFAULT, None).ok()?;
         let mut len = 0usize;
-        while *pw.0.add(len) != 0 {
+        // 路径长度给个硬上限，不对未终止的字符串无界扫描
+        while len < 32768 && *pw.0.add(len) != 0 {
             len += 1;
         }
         let s = String::from_utf16_lossy(std::slice::from_raw_parts(pw.0, len));
@@ -398,12 +399,27 @@ pub fn run_headless_cli(args: &[OsString]) -> i32 {
     }));
 
     let stop_path = user_data.join(HOST_STOP_FILE);
+    let me = std::process::id().to_string();
+    let mut ticks = 0u32;
+    let mut stolen = false;
     while !stop_path.exists() {
         std::thread::sleep(Duration::from_millis(200));
+        ticks += 1;
+        if ticks.is_multiple_of(5) {
+            // PID 文件被主界面 / 新宿主接管后，本进程不再是被登记的宿主：自行退出，避免两个进程同时连信令
+            let cur = std::fs::read_to_string(&pid_path).map(|s| s.trim().to_string()).unwrap_or_default();
+            if cur != me {
+                log::warn!("[remote-host] PID 文件已变更（{cur}），本宿主退出");
+                stolen = true;
+                break;
+            }
+        }
     }
     log::info!("[remote-host] 收到停止信号，结束会话并退出");
     core.shutdown();
-    let _ = std::fs::remove_file(&pid_path);
-    let _ = std::fs::remove_file(&stop_path);
+    if !stolen {
+        let _ = std::fs::remove_file(&pid_path);
+        let _ = std::fs::remove_file(&stop_path);
+    }
     0
 }

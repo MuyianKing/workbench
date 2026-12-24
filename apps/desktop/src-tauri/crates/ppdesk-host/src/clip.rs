@@ -19,7 +19,7 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use webrtc::data_channel::DataChannel;
 
 /// 图片（PNG 字节）上限
@@ -210,6 +210,10 @@ pub fn decode_png(bytes: &[u8]) -> Result<(usize, usize, Vec<u8>), String> {
     dec.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
     let mut r = dec.read_info().map_err(|e| format!("图片解码失败：{e}"))?;
     let size = r.output_buffer_size().ok_or("图片太大")?;
+    // 对端发来的 PNG 可能伪造尺寸：限制解压后像素缓冲，防止 vec![0; size] 直接 OOM
+    if size > IMG_MAX * 4 || size > 64 * 1024 * 1024 {
+        return Err("图片太大".into());
+    }
     let mut buf = vec![0u8; size];
     let info = r.next_frame(&mut buf).map_err(|e| format!("图片解码失败：{e}"))?;
     buf.truncate(info.buffer_size());
@@ -310,10 +314,18 @@ pub fn new_bid() -> String {
     uuid::Uuid::new_v4().simple().to_string()
 }
 
+/// 背压等待上限：对端断网但 DataChannel 未触发 close 时，不能让 `wait_ready` 永远空转
+const WAIT_TIMEOUT: Duration = Duration::from_secs(60);
+
 /// 把一批经 file 通道发出去：每个文件 file-start（带 clip）→ 16KB 分片 → file-end。
 /// `paused`：控制端发了 file-pause 时暂停（file-resume 后继续）；数据通道里积压超过 [`SEND_HIGH`] 时也等。
-/// 通道关闭返回 Err。
-pub async fn send_batch(dc: Arc<dyn DataChannel>, batch: OutBatch, paused: Arc<AtomicBool>) -> Result<(), String> {
+/// `cancel`：会话结束 / 断线时置位，让等待立即退出；通道关闭或等待超时返回 Err。
+pub async fn send_batch(
+    dc: Arc<dyn DataChannel>,
+    batch: OutBatch,
+    paused: Arc<AtomicBool>,
+    cancel: Arc<AtomicBool>,
+) -> Result<(), String> {
     let count = batch.items.len();
     for (index, item) in batch.items.iter().enumerate() {
         let id = uuid::Uuid::new_v4().simple().to_string();
@@ -327,7 +339,7 @@ pub async fn send_batch(dc: Arc<dyn DataChannel>, batch: OutBatch, paused: Arc<A
         dc.send_text(&start.to_string()).await.map_err(|e| format!("发送失败：{e}"))?;
         let mut off: u64 = 0;
         while off < item.size {
-            wait_ready(&dc, &paused).await?;
+            wait_ready(&dc, &paused, &cancel).await?;
             let block = {
                 let it = item.clone();
                 let o = off;
@@ -340,7 +352,7 @@ pub async fn send_batch(dc: Arc<dyn DataChannel>, batch: OutBatch, paused: Arc<A
                 return Err("文件在发送过程中变小了".into());
             }
             for piece in block.chunks(CHUNK_SIZE) {
-                wait_ready(&dc, &paused).await?;
+                wait_ready(&dc, &paused, &cancel).await?;
                 dc.send(BytesMut::from(piece)).await.map_err(|e| format!("发送失败：{e}"))?;
             }
             off += block.len() as u64;
@@ -350,12 +362,19 @@ pub async fn send_batch(dc: Arc<dyn DataChannel>, batch: OutBatch, paused: Arc<A
     Ok(())
 }
 
-/// 等到能继续发：没被暂停、积压不太多（通道关闭返回 Err）
-async fn wait_ready(dc: &Arc<dyn DataChannel>, paused: &AtomicBool) -> Result<(), String> {
+/// 等到能继续发：没被暂停、积压不太多（通道关闭、中断或等待超时返回 Err）
+async fn wait_ready(dc: &Arc<dyn DataChannel>, paused: &AtomicBool, cancel: &AtomicBool) -> Result<(), String> {
+    let deadline = Instant::now() + WAIT_TIMEOUT;
     loop {
+        if cancel.load(Ordering::SeqCst) {
+            return Err("会话已结束".into());
+        }
         let busy = paused.load(Ordering::SeqCst) || dc.outstanding_bytes().await.map_err(|e| format!("发送失败：{e}"))? > SEND_HIGH;
         if !busy {
             return Ok(());
+        }
+        if Instant::now() >= deadline {
+            return Err("等待对方接收超时".into());
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }

@@ -352,6 +352,8 @@
     cancelAnimationFrame(st.rafId);
     st.rafId = 0;
     failPendingTransfers(t('连接已断开'));
+    // 断线时可能正被 file-pause 卡住：解除暂停，让对端 / 发送等待不再停在 0%
+    if (st.file) R.setFilePaused(st.file, false);
     var pc = st.pc;
     st.pc = null;
     if (pc) {
@@ -667,8 +669,13 @@
         st.sampler = R.createStatsSampler(pc, 'inbound', onStats, 1000);
         st.sampler.start();
       }
-    } else if (s === 'disconnected' || s === 'failed') {
+    } else if (s === 'disconnected' || s === 'failed' || s === 'closed') {
       if (s === 'failed') logIceNow(pc, '连接失败'); // i18n-ignore
+      if (s === 'closed') {
+        // 原生会话 / PeerConnection 已销毁：没有 bye 也会走到这里，必须收尾，否则 ping/vlog/布局定时器与传输任务永不停止
+        end('peer-closed', { fromPeer: true });
+        return;
+      }
       if (!st.connected) { if (s === 'failed') end('ice-failed'); return; }
       // 连上过：被控端会重启 ICE 重连（先直连、不行走中转），等它恢复；旧版被控端放弃时会发 bye 结束
       reconnectStart();
@@ -814,7 +821,9 @@
 
   function bindCtrl(ch) {
     st.ctrl = ch;
+    clearTimer('ctrlClosed');
     ch.onopen = function () {
+      clearTimer('ctrlClosed');
       // 手机控制端：告诉被控端（新版据此限制分辨率 / 码率；旧版被控端不认识，忽略）。要在 quality 之前发
       if (R.isMobilePlatform(myPlatform)) sendCtrl({ t: 'client', mobile: true });
       sendCtrl({ t: 'quality', level: st.quality });
@@ -886,9 +895,11 @@
     };
     ch.onclose = function () {
       if (st.ctrl !== ch || st.phase === 'ended') return;
-      // 稍等片刻，通常 bye 会带着更准确的原因先到
+      clearTimer('ping');
+      clearTimer('vlog');
+      // 稍等片刻，通常 bye 会带着更准确的原因先到；只认当时这条通道，避免 ICE 重启后误杀新 ctrl
       setTimer('ctrlClosed', function () {
-        if (st.phase !== 'ended') end('peer-closed', { fromPeer: true });
+        if (st.ctrl === ch && st.phase !== 'ended') end('peer-closed', { fromPeer: true });
       }, 1200);
     };
   }
@@ -1276,9 +1287,9 @@
     if (typeof ED.clipProbe !== 'function') return;
     ED.clipProbe().then(function (p) {
       if (!p || p.seq === st.clipSeq) return;
-      st.clipSeq = p.seq;
-      if (!p.kind) return;
+      if (!p.kind) { st.clipSeq = p.seq; return; }
       return ED.clipPrepare().then(function (batch) {
+        st.clipSeq = p.seq;
         if (batch.skipped) toast(t('剪贴板里的 {n} 个文件夹暂不支持同步，已跳过', { n: Number(batch.skipped) }));
         clipJobs.push(batch);
         pumpFiles();
@@ -2216,6 +2227,11 @@
     }
   }
 
+  /** 接收端背压解除：失败 / 取消 / 断线时都要发，否则被控端全局 paused 会卡死后续所有传输 */
+  function hostRecvResume() {
+    sendFileMsg({ t: 'file-resume' });
+  }
+
   /** 等排队的写入都结束后再取消 / 删半截文件，避免 Windows 上写句柄占着删不掉 */
   function hostRecvCancelLocal(rec) {
     if (!rec || !ED.fileRecvCancel) return;
@@ -2234,6 +2250,7 @@
       renderTransfer(rec.tf);
     }
     hostRecvCancelLocal(rec);
+    if (rec.paused) { rec.paused = false; hostRecvResume(); }
     sendFileMsg({ t: 'file-done', id: rec.id, path: '', error: msg });
     if (hostRecv === rec) hostRecv = null;
   }
@@ -2252,7 +2269,7 @@
         rec.pending = Math.max(0, rec.pending - bytes);
         if (rec.paused && rec.pending < HOST_RECV_LOW) {
           rec.paused = false;
-          sendFileMsg({ t: 'file-resume' });
+          hostRecvResume();
         }
       }, function (e) { hostRecvFail(rec, e); });
     });
@@ -2272,7 +2289,8 @@
       hostRecv = null;
       old.failed = true;
       hostRecvCancelLocal(old);
-      if (old.tf.status === 'sending') {
+      if (old.paused) { old.paused = false; hostRecvResume(); }
+      if (old.tf.status === 'sending' || old.tf.status === 'finishing') {
         old.tf.status = 'failed';
         old.tf.error = t('已被新传输中断');
         renderTransfer(old.tf);
@@ -2334,12 +2352,13 @@
     if (!rec || String(msg.id) !== rec.id) return;
     hostRecv = null;
     rec.failed = true;
-    hostRecvCancelLocal(rec);
-    if (rec.tf.status === 'sending' || rec.tf.status === 'finishing') {
-      rec.tf.status = 'failed';
-      rec.tf.error = t('对方已取消发送');
-      renderTransfer(rec.tf);
-    }
+      hostRecvCancelLocal(rec);
+      if (rec.paused) { rec.paused = false; hostRecvResume(); }
+      if (rec.tf.status === 'sending' || rec.tf.status === 'finishing') {
+        rec.tf.status = 'failed';
+        rec.tf.error = t('对方已取消发送');
+        renderTransfer(rec.tf);
+      }
   }
 
   /** 把 Rust 端登记的文件伪装成 File（R.sendFile 只用 name / size / slice(a,b).arrayBuffer()），字节按需经 Rust 读 */
@@ -2419,6 +2438,8 @@
   var clipPutChain = Promise.resolve();
   /** 正在把收到的内容写进本机剪贴板：这段时间不检查剪贴板（否则会把刚写进去的当成新内容发回去） */
   var clipApplying = false;
+  /** 当前正在发送的剪贴板批次：断线时置取消标记，让 sendFile 的等待能醒来 */
+  var clipSendCancelled = null;
   /** 单次 clipPut 的字节数（Tauri 请求体大小的保守上限） */
   var CLIP_PUT_PIECE = 4 * 1024 * 1024;
 
@@ -2436,17 +2457,25 @@
 
   async function sendClipBatch(batch, ch) {
     var n = batch.items.length;
+    var cancelled = { v: false };
+    clipSendCancelled = cancelled;
     toast(batch.kind === 'img' ? t('正在把剪贴板图片发送到对方…') : t('正在把剪贴板文件发送到对方…'), 2000);
-    for (var i = 0; i < n; i++) {
-      try {
-        await R.sendFile(ch, clipFileLike(batch, i), {
-          id: R.uuid(),
-          extra: { clip: { bid: batch.bid, kind: batch.kind, index: i, count: n } }
-        });
-      } catch (e) {
-        toast(t('剪贴板内容发送失败：{msg}', { msg: (e && e.message) || e }), 4000);
-        return;
+    try {
+      for (var i = 0; i < n; i++) {
+        if (cancelled.v) return;
+        try {
+          await R.sendFile(ch, clipFileLike(batch, i), {
+            id: R.uuid(),
+            extra: { clip: { bid: batch.bid, kind: batch.kind, index: i, count: n } },
+            isCancelled: function () { return cancelled.v; }
+          });
+        } catch (e) {
+          toast(t('剪贴板内容发送失败：{msg}', { msg: (e && e.message) || e }), 4000);
+          return;
+        }
       }
+    } finally {
+      if (clipSendCancelled === cancelled) clipSendCancelled = null;
     }
   }
 
@@ -2591,11 +2620,16 @@
 
   function failPendingTransfers(why) {
     clipJobs.length = 0;
+    if (clipSendCancelled) clipSendCancelled.v = true;
+    clipIn = null;
+    clipBatch = null;
+    clipApplying = false;
     if (hostRecv) {
       var rec = hostRecv;
       hostRecv = null;
       rec.failed = true;
       hostRecvCancelLocal(rec);
+      if (rec.paused) { rec.paused = false; hostRecvResume(); }
       if (rec.tf.status === 'sending' || rec.tf.status === 'finishing') {
         rec.tf.status = 'failed';
         rec.tf.error = why;
@@ -2636,6 +2670,7 @@
         hostRecv = null;
         rec.failed = true;
         hostRecvCancelLocal(rec);
+        if (rec.paused) { rec.paused = false; hostRecvResume(); }
         sendFileMsg({ t: 'file-cancel', id: rec.id });
       }
       tf.status = 'cancelled';
@@ -2901,35 +2936,39 @@
 
   function onSignal(data) {
     if (!data || typeof data !== 'object') return;
-    switch (data.kind) {
-      case 'challenge':
-        if (st.phase === 'connecting' || st.phase === 'auth' || (st.phase === 'waiting' && st.autoAuth)) onChallenge(data);
-        break;
-      case 'auth-result':
-        // 用保存的密码自动认证时 viewer 停在「等待」页
-        if (st.phase === 'auth' || st.phase === 'connecting' || (st.phase === 'waiting' && st.autoAuth)) onAuthResult(data);
-        break;
-      case 'offer':
-        onOffer(data).catch(function (e) { console.error(e); });
-        break;
-      case 'ice':
-        onRemoteIce(data.candidate);
-        break;
-      case 'relay-full':
-        st.relayFull = true;
-        vlog('服务器中转名额已满，本次只试直连'); // i18n-ignore
-        break;
-      case 'connect-error':
-        end(data.reason || 'offline', { fromPeer: true });
-        break;
-      case 'bye':
-        end(data.reason || 'peer-closed', { fromPeer: true });
-        break;
-      case 'toast':
-        if (data.msg) toast(String(data.msg), 4000);
-        break;
-      default:
-        break;
+    try {
+      switch (data.kind) {
+        case 'challenge':
+          if (st.phase === 'connecting' || st.phase === 'auth' || (st.phase === 'waiting' && st.autoAuth)) onChallenge(data);
+          break;
+        case 'auth-result':
+          // 用保存的密码自动认证时 viewer 停在「等待」页
+          if (st.phase === 'auth' || st.phase === 'connecting' || (st.phase === 'waiting' && st.autoAuth)) onAuthResult(data);
+          break;
+        case 'offer':
+          onOffer(data).catch(function (e) { console.error(e); });
+          break;
+        case 'ice':
+          onRemoteIce(data.candidate);
+          break;
+        case 'relay-full':
+          st.relayFull = true;
+          vlog('服务器中转名额已满，本次只试直连'); // i18n-ignore
+          break;
+        case 'connect-error':
+          end(data.reason || 'offline', { fromPeer: true });
+          break;
+        case 'bye':
+          end(data.reason || 'peer-closed', { fromPeer: true });
+          break;
+        case 'toast':
+          if (data.msg) toast(String(data.msg), 4000);
+          break;
+        default:
+          break;
+      }
+    } catch (e) {
+      console.error('[remote-viewer] 处理信令异常', e);
     }
   }
 

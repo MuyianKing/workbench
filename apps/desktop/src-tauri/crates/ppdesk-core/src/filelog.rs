@@ -15,6 +15,8 @@ struct Inner {
     path: Option<PathBuf>,
     file: Option<File>,
     size: u64,
+    /// 轮转 rename 失败（旧日志被占用）后，下次再尝试的字节阈值：避免每行日志都重开文件 + 重试 rename
+    rotate_retry_at: u64,
 }
 
 pub struct FileLogger {
@@ -115,14 +117,24 @@ impl FileLogger {
                 _ => {
                     g.file = None;
                     g.size = 0;
+                    g.rotate_retry_at = 0;
                 }
             }
         }
-        if g.file.is_none() || g.size > MAX_LOG {
-            if g.size > MAX_LOG {
+        let rotated = g.size > MAX_LOG && g.size >= g.rotate_retry_at && {
+            let old = path.with_file_name("ppdesk.old.log");
+            if std::fs::rename(&path, &old).is_ok() {
                 g.file = None;
-                let _ = std::fs::rename(&path, path.with_file_name("ppdesk.old.log"));
+                g.size = 0;
+                g.rotate_retry_at = 0;
+                true
+            } else {
+                // 旧日志被其它程序占着（Windows 常见）：继续写当前文件，等体积再涨一个轮转阈值才重试
+                g.rotate_retry_at = g.size.saturating_add(MAX_LOG);
+                false
             }
+        };
+        if g.file.is_none() || rotated {
             if let Some(parent) = path.parent() {
                 let _ = std::fs::create_dir_all(parent);
             }
@@ -138,6 +150,7 @@ impl FileLogger {
                 Ok(f) => {
                     g.size = f.metadata().map(|m| m.len()).unwrap_or(0);
                     g.file = Some(f);
+                    g.rotate_retry_at = 0;
                 }
                 Err(_) => return,
             }
@@ -186,7 +199,7 @@ pub fn init(user_data: &Path) -> Option<PathBuf> {
     let path = std::fs::create_dir_all(&dir).ok().map(|_| dir.join("ppdesk.log"));
     let (default_level, directives) = parse_spec(&std::env::var("PPDESK_LOG").unwrap_or_default());
     let logger = FileLogger {
-        inner: Mutex::new(Inner { path: path.clone(), file: None, size: 0 }),
+        inner: Mutex::new(Inner { path: path.clone(), file: None, size: 0, rotate_retry_at: 0 }),
         default_level,
         directives,
         echo: cfg!(debug_assertions) || std::env::var("PPDESK_LOG_STDERR").is_ok(),
@@ -229,7 +242,7 @@ mod tests {
         let path = dir.join("logs").join("ppdesk.log");
         let _ = std::fs::remove_dir_all(&dir);
         let l = FileLogger {
-            inner: Mutex::new(Inner { path: Some(path.clone()), file: None, size: 0 }),
+            inner: Mutex::new(Inner { path: Some(path.clone()), file: None, size: 0, rotate_retry_at: 0 }),
             default_level: log::LevelFilter::Info,
             directives: vec![],
             echo: false,

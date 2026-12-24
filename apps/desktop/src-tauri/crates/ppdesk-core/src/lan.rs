@@ -37,6 +37,10 @@ const PROBE_INTERVAL: Duration = Duration::from_secs(1);
 const LINK_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 /// 同时允许的局域网信令链接上限（含被控 / 控制两侧）
 const MAX_LINKS: usize = 32;
+/// 局域网 TCP 心跳：空闲时双方定期发 ping 帧，静默掉网（无 FIN/RST）也能及时检测
+const LINK_PING_INTERVAL: Duration = Duration::from_secs(10);
+/// 超过这个时间没收到任何帧（含 pong）就判定链接已断
+const LINK_IDLE_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LanIdentity {
@@ -153,12 +157,12 @@ impl Lan {
             return false;
         }
         log::info!("[lan] 发现局域网设备 {}（{}，{}），准备直连 {conn_id}", target_id, peer.name, peer.platform);
-        let Some((link_id, rx)) = self.register_link(conn_id, LinkRole::Viewer) else { return false };
+        let Some((link_id, (link_tx, rx))) = self.register_link(conn_id, LinkRole::Viewer) else { return false };
         let rt = self.inner.rt.clone();
         let inner = self.inner.clone();
         let conn_id = conn_id.to_string();
         rt.spawn(async move {
-            run_viewer_link(inner, conn_id, peer, identity, link_id, rx).await;
+            run_viewer_link(inner, conn_id, peer, identity, link_id, link_tx, rx).await;
         });
         true
     }
@@ -189,7 +193,7 @@ impl Lan {
         }
     }
 
-    fn register_link(&self, conn_id: &str, role: LinkRole) -> Option<(u64, mpsc::UnboundedReceiver<LinkOut>)> {
+    fn register_link(&self, conn_id: &str, role: LinkRole) -> Option<(u64, (mpsc::UnboundedSender<LinkOut>, mpsc::UnboundedReceiver<LinkOut>))> {
         if conn_id.is_empty() || conn_id.len() > 128 {
             return None;
         }
@@ -199,8 +203,8 @@ impl Lan {
         }
         let id = self.inner.seq.fetch_add(1, Ordering::SeqCst);
         let (tx, rx) = mpsc::unbounded_channel();
-        links.insert(conn_id.to_string(), LanLink { id, role, tx });
-        Some((id, rx))
+        links.insert(conn_id.to_string(), LanLink { id, role, tx: tx.clone() });
+        Some((id, (tx, rx)))
     }
 
 }
@@ -358,6 +362,10 @@ async fn probe_loop(inner: Arc<LanInner>, sock: UdpSocket, dst: SocketAddr) {
                 },
             }
         }
+        // 只退出单轮等待，端口仍有效；偶发 recv 错误（切网时 WSAENETDOWN）不该让发现永久停摆
+        if sock.send_to(probe.as_bytes(), dst).await.is_err() {
+            tokio::time::sleep(PROBE_INTERVAL).await;
+        }
     }
 }
 
@@ -443,15 +451,15 @@ async fn host_connection(inner: Arc<LanInner>, stream: TcpStream) {
     if !me.allow_remote || !is_device_id(&me.device_id) || h.viewer_id == me.device_id {
         return;
     }
-    let (link_id, rx) = {
+    let (link_id, (link_tx, rx)) = {
         let mut links = inner.links.lock().unwrap_or_else(|e| e.into_inner());
         if links.len() >= MAX_LINKS || links.contains_key(&h.conn_id) {
             return;
         }
         let id = inner.seq.fetch_add(1, Ordering::SeqCst);
         let (tx, rx) = mpsc::unbounded_channel();
-        links.insert(h.conn_id.clone(), LanLink { id, role: LinkRole::Host, tx });
-        (id, rx)
+        links.insert(h.conn_id.clone(), LanLink { id, role: LinkRole::Host, tx: tx.clone() });
+        (id, (tx, rx))
     };
     let (closed_tx, mut closed_rx) = watch::channel(false);
     let rt = inner.rt.clone();
@@ -466,14 +474,28 @@ async fn host_connection(inner: Arc<LanInner>, stream: TcpStream) {
         "lan": true,
     })));
     let mut got_bye = false;
+    let mut last_recv = Instant::now();
+    let mut ping = tokio::time::interval(LINK_PING_INTERVAL);
+    ping.tick().await;
     loop {
         let frame = tokio::select! {
             biased;
             _ = closed_rx.changed() => break,
+            _ = ping.tick() => {
+                if last_recv.elapsed() > LINK_IDLE_TIMEOUT {
+                    log::warn!("[lan] 局域网连接空闲超时 {} {}", h.conn_id, crate::session::fmt_id(&h.viewer_id));
+                    break;
+                }
+                if link_tx.send(LinkOut::Frame(json!({"ppdesk": PROTO_TAG, "v": PROTO_VERSION, "type": "ping", "connId": h.conn_id}).to_string())).is_err() {
+                    break;
+                }
+                continue;
+            }
             r = read_frame(&mut rd, &mut buf) => r,
         };
         match frame {
             Ok(Some(line)) => {
+                last_recv = Instant::now();
                 let Some(msg) = parse_link_frame(&line, &h.conn_id) else { break };
                 let ty = msg.get("type").and_then(Value::as_str).unwrap_or("");
                 if ty == "bye" {
@@ -509,6 +531,7 @@ async fn run_viewer_link(
     peer: LanPeer,
     identity: LanIdentity,
     link_id: u64,
+    link_tx: mpsc::UnboundedSender<LinkOut>,
     rx: mpsc::UnboundedReceiver<LinkOut>,
 ) {
     let fail = |inner: &Arc<LanInner>, conn_id: &str, link_id: u64, why: String| {
@@ -548,14 +571,28 @@ async fn run_viewer_link(
     let mut buf = Vec::new();
     let mut got_bye = false;
     let mut got_frame = false;
+    let mut last_recv = Instant::now();
+    let mut ping = tokio::time::interval(LINK_PING_INTERVAL);
+    ping.tick().await;
     loop {
         let frame = tokio::select! {
             biased;
             _ = closed_rx.changed() => break,
+            _ = ping.tick() => {
+                if last_recv.elapsed() > LINK_IDLE_TIMEOUT {
+                    log::warn!("[lan] 局域网连接空闲超时 {conn_id}");
+                    break;
+                }
+                if link_tx.send(LinkOut::Frame(json!({"ppdesk": PROTO_TAG, "v": PROTO_VERSION, "type": "ping", "connId": conn_id}).to_string())).is_err() {
+                    break;
+                }
+                continue;
+            }
             r = read_frame(&mut rd, &mut buf) => r,
         };
         match frame {
             Ok(Some(line)) => {
+                last_recv = Instant::now();
                 let Some(msg) = parse_link_frame(&line, &conn_id) else { break };
                 got_frame = true;
                 let ty = msg.get("type").and_then(Value::as_str).unwrap_or("");
@@ -667,7 +704,7 @@ fn parse_link_frame(line: &str, conn_id: &str) -> Option<Value> {
     if v.get("connId").and_then(Value::as_str) != Some(conn_id) {
         return None;
     }
-    if ty != "signal" && ty != "bye" {
+    if ty != "signal" && ty != "bye" && ty != "ping" {
         return None;
     }
     Some(v)

@@ -16,6 +16,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc};
+use std::time::{Duration, Instant};
 
 /// 与 host.js 相同：16KB 分片攒成约 1MB 再写盘
 pub const CHUNK_SIZE: usize = 16 * 1024;
@@ -27,6 +28,8 @@ pub const MAX_FILE_SIZE: u64 = 100 * 1024 * 1024 * 1024;
 pub const MAX_CHUNK: usize = 1024 * 1024;
 /// 已收未落盘的硬上限：控制端发了 file-pause 仍继续发时，超过这么多本文件以失败结束
 pub const RX_HARD_MAX: usize = 32 * 1024 * 1024;
+/// 单个文件接收 inactivity 上限（对端断网且 DataChannel 未关闭时兜底）
+const RX_TIMEOUT: Duration = Duration::from_secs(90);
 /// 文件名上限（UTF-8 字节）：系统上限 255，给重名后缀「 (999)」留 6 字节
 pub const NAME_MAX_BYTES: usize = 255 - 6;
 /// 截断长文件名时扩展名最多保留的字节数
@@ -352,6 +355,8 @@ pub struct FileRx {
     /// 剪贴板同步文件的结果（会话里取走，攒齐一批后放进剪贴板）
     pub clip_done: Vec<(crate::clip::Meta, Result<PathBuf, String>)>,
     cur: Option<Cur>,
+    /// 当前文件最后一次收到数据的时刻（超过 RX_TIMEOUT 未收完即判失败，防止半截文件永久挂着）
+    deadline: Option<Instant>,
     /// 已交给 FileRx、还没落盘的字节（攒批中 + 写盘线程队列里）
     inflight: usize,
     /// 数据通道事件里排队、会话还没处理的二进制字节（收包任务加、[`FileRx::on_binary`] 前由会话减）
@@ -373,6 +378,7 @@ impl FileRx {
             clip_ids: HashMap::new(),
             clip_done: vec![],
             cur: None,
+            deadline: None,
             inflight: 0,
             queued: Arc::default(),
             paused: false,
@@ -399,6 +405,18 @@ impl FileRx {
     /// 已收到、还没落盘的总字节
     pub fn backlog(&self) -> usize {
         self.inflight + self.queued.load(Ordering::SeqCst)
+    }
+
+    /// 接收超时兜底：对端断网但没有 file-end / OnClose 时，清掉半截文件并回报失败
+    pub fn check_timeout(&mut self, now: Instant) {
+        if let Some(deadline) = self.deadline {
+            if now >= deadline {
+                let Some((id, name)) = self.cur.as_ref().map(|c| (c.id.clone(), c.name.clone())) else { return };
+                log::warn!("[host] 文件接收超时 {name}");
+                self.abort();
+                self.out.push(file_done_error(&id, "文件接收超时"));
+            }
+        }
     }
 
     fn check_pressure(&mut self) {
@@ -470,6 +488,7 @@ impl FileRx {
                     self.send(WriteOp::Start { id: id.into(), name: name.into(), dir, fallback });
                 }
                 self.cur = Some(cur);
+                self.deadline = Some(Instant::now() + RX_TIMEOUT);
             }
             Some("file-cancel") => {
                 let Some(id) = msg.get("id").and_then(|v| v.as_str()) else { return };
@@ -486,6 +505,7 @@ impl FileRx {
                 }
                 self.flush();
                 let Some(c) = self.cur.take() else { return };
+                self.deadline = None;
                 let failed = c.failed.or_else(|| (c.received != c.size).then(|| ERR_INCOMPLETE.to_string()));
                 match failed {
                     Some(e) => {
@@ -523,6 +543,7 @@ impl FileRx {
             return;
         }
         c.received += data.len() as u64;
+        self.deadline = Some(Instant::now() + RX_TIMEOUT);
         c.batch.extend_from_slice(data);
         self.inflight += data.len();
         if c.batch.len() >= RX_BATCH {
@@ -563,6 +584,7 @@ impl FileRx {
     /// 传输中断（file 通道关闭 / 新文件开始 / 会话结束）：删除没写完的文件
     pub fn abort(&mut self) {
         let Some(c) = self.cur.take() else { return };
+        self.deadline = None;
         log::info!("[host] {ERR_ABORTED} {}", c.name);
         if let Some(m) = self.clip_ids.remove(&c.id) {
             // 剪贴板的一批因此不完整：告诉会话（不然会一直等下去）

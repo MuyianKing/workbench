@@ -20,6 +20,8 @@ const READ_BLOCK: usize = 1024 * 1024;
 const SEND_HIGH: usize = 4 * 1024 * 1024;
 /// 进度回调的步长：每发这么多字节报一次
 const PROGRESS_STEP: u64 = 256 * 1024;
+/// 背压等待上限：对端断网但 DataChannel 未触发 close 时，不能让 `wait_ready` 永远空转
+const WAIT_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// 一个文件发完的结果
 #[derive(Debug)]
@@ -119,6 +121,7 @@ enum WaitErr {
 }
 
 async fn wait_ready(dc: &Arc<dyn DataChannel>, paused: &AtomicBool, cancel: &AtomicBool) -> Result<(), WaitErr> {
+    let deadline = std::time::Instant::now() + WAIT_TIMEOUT;
     loop {
         if cancel.load(Ordering::SeqCst) {
             return Err(WaitErr::Cancelled);
@@ -129,6 +132,9 @@ async fn wait_ready(dc: &Arc<dyn DataChannel>, paused: &AtomicBool, cancel: &Ato
             .map_err(|e| WaitErr::Failed(format!("发送失败：{e}")))?;
         if !paused.load(Ordering::SeqCst) && buffered <= SEND_HIGH {
             return Ok(());
+        }
+        if std::time::Instant::now() >= deadline {
+            return Err(WaitErr::Failed("等待对方接收超时".into()));
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }

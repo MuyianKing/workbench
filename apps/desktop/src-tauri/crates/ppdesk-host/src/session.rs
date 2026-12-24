@@ -133,6 +133,8 @@ struct ClipState {
     out_next: Option<OutBatch>,
     /// 控制端发来 file-pause 时为 true：暂停发送，file-resume 后继续
     paused: Arc<AtomicBool>,
+    /// 正在发的一批剪贴板图片 / 文件（会话结束或断线时置位，让等待立刻退出）
+    out_cancel: Option<Arc<AtomicBool>>,
     /// 正在收的一批（按序号攒齐后放进剪贴板）
     inbox: Option<Inbox>,
 }
@@ -271,6 +273,8 @@ struct Session {
     vstat_prev: Option<(Instant, u64, u64, u64)>,
     pli_task: bool,
     got_pong: bool,
+    /// 最近一次收到控制端 pong 的时刻：黑洞路径下 ICE 仍报 connected、但 ctrl 已不通，靠它兜底结束会话
+    last_pong: Option<Instant>,
     /// 控制端对我们 ping 的回包往返（ms）：用来区分控制通道排队 / 重传和页面延迟
     peer_rtt_ms: Option<u64>,
     /// 上次记控制通道高延迟告警的时间（节流）
@@ -553,6 +557,7 @@ impl Session {
             vstat_prev: None,
             pli_task: false,
             got_pong: false,
+            last_pong: None,
             peer_rtt_ms: None,
             rtt_warn_at: 0,
             started: Instant::now(),
@@ -572,8 +577,8 @@ impl Session {
     }
 
     async fn cleanup(&mut self) {
-        // 光标线程先停（它往 dc_tx 发）；没收完的文件删掉（写盘线程在 FileRx 释放后也会清理）
-        self.fail_host_out();
+        // 光标线程先停（它往 dc_tx 发）；取消所有发送等待并清掉全局暂停位，再从队列里清掉未发文件
+        self.abort_file_out();
         self.cursor = None;
         self.files.abort();
         let st = self.video.stats();
@@ -765,6 +770,8 @@ impl Session {
                         self.connected = true;
                         self.send.connected.store(true, Ordering::SeqCst);
                         self.connect_deadline = None;
+                        // 重连成功重新计时：不能让断网期间超过 90s 的旧时间戳立刻触发无 pong 判死
+                        self.last_pong = Some(Instant::now());
                         let net = &mut self.net;
                         if let Some(t) = net.lost_since.take() {
                             log::info!(
@@ -787,6 +794,8 @@ impl Session {
                             self.pli_task = true;
                             self.spawn_keyframe_listener();
                         }
+                        // 网络恢复：继续发断网前排队的文件 / 剪贴板批次
+                        self.pump_file_out().await;
                     }
                     RTCPeerConnectionState::Disconnected if self.connected => self.on_net_lost(false),
                     RTCPeerConnectionState::Failed if self.connected => self.on_net_lost(true),
@@ -806,6 +815,7 @@ impl Session {
         // 但超过重连窗口还没恢复就按中断处理
         if net.probing {
             if net.lost_since.is_none() {
+                self.send.connected.store(false, Ordering::SeqCst);
                 net.lost_since = Some(now);
                 net.next_restart = Some(now + RESTART_RETRY[0]);
             }
@@ -813,6 +823,17 @@ impl Session {
         }
         if net.lost_since.is_none() {
             self.send.connected.store(false, Ordering::SeqCst);
+            // 网络已断：取消正在等待的发送并清掉对端暂停位，避免 wait_ready 卡死整个文件 / 剪贴板队列；
+            // 排队的文件保留，网络恢复（重连成功）后继续发
+            self.clip.paused.store(false, Ordering::SeqCst);
+            if let Some(c) = self.clip.out_cancel.take() {
+                c.store(true, Ordering::SeqCst);
+            }
+            if let Some(a) = self.host_out_active.take() {
+                a.cancel.store(true, Ordering::SeqCst);
+            }
+            self.host_ack_deadline = None;
+            self.clip.out_busy = false;
             net.lost_since = Some(now);
             log::info!(
                 "[host] 网络中断（{}），{}s 内尝试重连 {}",
@@ -1014,6 +1035,15 @@ impl Session {
         if self.connect_deadline.is_some_and(|d| now >= d) && !self.connected {
             return self.close("ice-timeout");
         }
+        // 黑洞路径兜底：ICE 仍报 connected、但控制端连续 90s 没回 pong（ctrl 已不通），结束会话释放双方名额
+        if self.connected && self.net.lost_since.is_none() {
+            if let Some(last) = self.last_pong {
+                if now >= last + Duration::from_secs(90) {
+                    log::warn!("[host] 控制通道 90s 无 pong，判定链路已断 {}", self.cfg.conn_id);
+                    return self.close("network-lost");
+                }
+            }
+        }
         if let Some(t) = self.net.lost_since {
             if now >= t + RECONNECT_WINDOW {
                 log::info!("[host] 网络中断 {}s 仍未恢复 {}", RECONNECT_WINDOW.as_secs(), self.cfg.conn_id);
@@ -1039,6 +1069,8 @@ impl Session {
             self.net.next_path_check = None;
             self.check_path().await;
         }
+        // 接收超时兜底：对端断网但没有 OnClose / file-end 时，清掉半截文件并回报失败
+        self.files.check_timeout(now);
         if self.next_ping.is_some_and(|t| now >= t) {
             self.next_ping = Some(now + PING_INTERVAL);
             self.send_ctrl(&json!({"t": "ping", "ts": now_ms()})).await;
@@ -1394,9 +1426,7 @@ impl Session {
                     log::info!("[host] ctrl 通道关闭 {}", self.cfg.conn_id);
                     self.ctrl_open = false;
                     self.input.release_all(&self.target());
-                    if self.ready {
-                        self.close("peer-closed");
-                    }
+                    self.close("peer-closed");
                 }
                 _ => {}
             },
@@ -1404,9 +1434,7 @@ impl Session {
                 DataChannelEvent::OnOpen => {
                     log::info!("[host] file 通道已打开 {}", self.cfg.conn_id);
                     self.file_open = true;
-                    if let Some(b) = self.clip.out_next.take() {
-            self.start_clip_batch(b);
-        }
+                    self.pump_file_out().await;
                 }
                 DataChannelEvent::OnMessage(m) => {
                     if m.is_string {
@@ -1427,6 +1455,16 @@ impl Session {
                 DataChannelEvent::OnClose => {
                     log::info!("[host] file 通道关闭 {}", self.cfg.conn_id);
                     self.file_open = false;
+                    // 通道关闭：立刻释放等待确认 / 等待背压的发送任务，否则 out_busy 会卡死后续全部传输
+                    self.clip.paused.store(false, Ordering::SeqCst);
+                    if let Some(a) = self.host_out_active.take() {
+                        a.cancel.store(true, Ordering::SeqCst);
+                    }
+                    self.host_ack_deadline = None;
+                    if let Some(c) = self.clip.out_cancel.take() {
+                        c.store(true, Ordering::SeqCst);
+                    }
+                    self.clip.out_busy = false;
                     self.files.abort();
                     self.flush_file_out().await;
                     self.drain_clip_files().await;
@@ -1499,8 +1537,15 @@ impl Session {
         log::info!("[host] {}", if reset { "控制端要求恢复原分辨率".to_string() } else { format!("控制端要求修改分辨率为 {w}×{h}") });
         let (dir, owner, display, tx) = (self.cfg.user_data.clone(), self.cfg.conn_id.clone(), self.current.id.clone(), self.dc_tx.clone());
         let old = (self.current.width, self.current.height);
-        tokio::task::spawn_blocking(move || {
-            let mut r = if reset { crate::resolution::reset(&dir, &display) } else { crate::resolution::set(&dir, &owner, &display, w, h) };
+        let h = tokio::task::spawn_blocking(move || {
+            // 系统切换分辨率偶发异常不能让 DcEvent::ResResult 丢失（否则对端 busy 永久为真）
+            let mut r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                if reset { crate::resolution::reset(&dir, &display) } else { crate::resolution::set(&dir, &owner, &display, w, h) }
+            }))
+            .unwrap_or_else(|p| {
+                log::error!("[host] 修改分辨率异常：{}", crate::panic_message(p.as_ref()));
+                json!({"ok": false, "msg": "修改分辨率失败"})
+            });
             // 系统切换分辨率后，显示器列表要过一会儿才报新尺寸（2026-12-10 win188：改完立刻读还是旧的，没重开抓屏、鼠标映射也没更新）。
             // 等到尺寸变了（最多 3 秒）再交给会话处理
             if r["ok"] == true && r.get("same").is_none() {
@@ -1513,6 +1558,7 @@ impl Session {
             }
             let _ = tx.send(DcEvent::ResResult(r));
         });
+        self.teardown.tasks.push(h);
         None
     }
 
@@ -1630,17 +1676,28 @@ impl Session {
         let last_digest = self.clip.digest;
         let want_media = !baseline && self.clip.peer_caps && !self.clip.peer_off;
         tokio::task::spawn_blocking(move || {
-            let text = env.read_clipboard();
-            let (seq, kind) = env.clip_probe();
-            let media = (want_media && text.is_empty() && kind != ClipKind::None && Some(seq) != last_seq)
-                .then(|| match env.read_clip_media(kind) {
-                    Err(e) => Some((None, Err(clip::read_failed(kind, e)))),
-                    Ok(m) => {
-                        let d = clip::media_digest(&m);
-                        (Some(d) != last_digest).then(|| (Some(d), clip::plan_media(m)))
-                    }
-                })
-                .flatten();
+            // 剪贴板 COM / PNG 解码偶发异常不能让 busy 永久卡住：panic 时至少回报一次结果
+            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let text = env.read_clipboard();
+                let (seq, kind) = env.clip_probe();
+                let media = (want_media && text.is_empty() && kind != ClipKind::None && Some(seq) != last_seq)
+                    .then(|| match env.read_clip_media(kind) {
+                        Err(e) => Some((None, Err(clip::read_failed(kind, e)))),
+                        Ok(m) => {
+                            let d = clip::media_digest(&m);
+                            (Some(d) != last_digest).then(|| (Some(d), clip::plan_media(m)))
+                        }
+                    })
+                    .flatten();
+                (text, seq, media)
+            }));
+            let (text, seq, media) = match r {
+                Ok(v) => v,
+                Err(p) => {
+                    log::error!("[host] 读剪贴板异常：{}", crate::panic_message(p.as_ref()));
+                    (String::new(), last_seq.unwrap_or(0), Some((None, Err(clip::read_failed(ClipKind::None, "读取剪贴板失败".into())))))
+                }
+            };
             let _ = tx.send(DcEvent::ClipRead { text, baseline, seq, gen, media });
         });
     }
@@ -1716,7 +1773,11 @@ impl Session {
         self.clip.digest = None;
         let env = self.env.clone();
         let t = text.to_string();
-        tokio::task::spawn_blocking(move || env.write_clipboard(&t));
+        tokio::task::spawn_blocking(move || {
+            if let Err(p) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| env.write_clipboard(&t))) {
+                log::error!("[host] 写剪贴板文字异常：{}", crate::panic_message(p.as_ref()));
+            }
+        });
     }
 
     /// 发一批图片 / 文件（控制端不支持或关了同步时不发）。正在发就排队，只留最新一批
@@ -1733,13 +1794,15 @@ impl Session {
 
     fn start_clip_batch(&mut self, batch: OutBatch) {
         self.clip.out_busy = true;
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.clip.out_cancel = Some(cancel.clone());
         let dc = self.file.clone();
         let paused = self.clip.paused.clone();
         let tx = self.dc_tx.clone();
         let kind = batch.kind;
         log::info!("[host] 发送剪贴板{}（{} 个）", if kind == ClipKind::Image { "图片" } else { "文件" }, batch.items.len());
         let h = tokio::spawn(async move {
-            let r = clip::send_batch(dc, batch, paused).await;
+            let r = clip::send_batch(dc, batch, paused, cancel).await;
             let _ = tx.send(DcEvent::ClipSent(r.err()));
         });
         self.teardown.tasks.push(h);
@@ -1747,14 +1810,16 @@ impl Session {
 
     async fn on_clip_sent(&mut self, err: Option<String>) {
         self.clip.out_busy = false;
+        self.clip.out_cancel = None;
         if let Some(e) = err {
             // 没发出去：再复制同样的内容时要能重发
             self.clip.digest = None;
             log::warn!("[host] 剪贴板图片 / 文件发送失败 {e}");
             self.toast_coded(&format!("剪贴板内容发送失败：{e}"), "clip-send-failed", json!({"detail": e})).await;
         }
-        if let Some(b) = self.clip.out_next.take() {
-            self.start_clip_batch(b);
+        if self.clip.out_next.is_some() {
+            // 走统一入口：断网期间不启动下一批，恢复后再继续
+            self.pump_file_out().await;
         }
     }
 
@@ -1802,9 +1867,15 @@ impl Session {
                 self.clip.busy = true;
                 log::info!("[host] 剪贴板{}接收完成（{} 个）", if kind == ClipKind::Image { "图片" } else { "文件" }, paths.len());
                 tokio::task::spawn_blocking(move || {
-                    let r = clip::inbox_media(kind, &paths).and_then(|m| {
-                        let d = clip::media_digest(&m);
-                        env.write_clip_media(m).map(|seq| (seq, d))
+                    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        clip::inbox_media(kind, &paths).and_then(|m| {
+                            let d = clip::media_digest(&m);
+                            env.write_clip_media(m).map(|seq| (seq, d))
+                        })
+                    }))
+                    .unwrap_or_else(|p| {
+                        log::error!("[host] 写剪贴板异常：{}", crate::panic_message(p.as_ref()));
+                        Err("写入剪贴板失败：内部异常".into())
                     });
                     let _ = tx.send(DcEvent::ClipWritten(r));
                 });
@@ -1866,9 +1937,12 @@ impl Session {
     }
 
     async fn on_host_file_sent(&mut self, id: String, outcome: crate::outgoing::SendOutcome) {
-        let Some(file) = self.host_out_active.as_ref().filter(|a| a.file.id == id).map(|a| a.file.clone()) else {
+        // 迟到的事件（当前文件已被取消 / 超时换掉）也要释放 busy，不能因为 id 不匹配就忽略
+        if self.host_out_active.as_ref().is_none_or(|a| a.file.id != id) {
+            self.clip.out_busy = false;
+            self.pump_file_out().await;
             return;
-        };
+        }
         match outcome {
             crate::outgoing::SendOutcome::Ok => {
                 if let Some(a) = self.host_out_active.as_mut() {
@@ -1877,13 +1951,13 @@ impl Session {
                 self.host_ack_deadline = Some(Instant::now() + HOST_ACK_TIMEOUT);
             }
             crate::outgoing::SendOutcome::Cancelled => {
-                log::info!("[host] 文件发送已取消 {}（{}）", file.name, file.id);
+                log::info!("[host] 文件发送已取消 {}", id);
                 self.host_out_active = None;
                 self.clip.out_busy = false;
                 self.pump_file_out().await;
             }
             crate::outgoing::SendOutcome::Failed(e) => {
-                log::warn!("[host] 文件发送失败 {}：{e}", file.name);
+                log::warn!("[host] 文件发送失败 {}：{e}", id);
                 self.host_out_active = None;
                 self.clip.out_busy = false;
                 self.pump_file_out().await;
@@ -1893,18 +1967,20 @@ impl Session {
 
     async fn on_host_file_done(&mut self, v: &Value) {
         let Some(id) = v.get("id").and_then(|x| x.as_str()) else { return };
-        let Some(file) = self.host_out_active.as_ref().filter(|a| a.file.id == id).map(|a| a.file.clone()) else {
+        let Some(file) = self.host_out_active.take().filter(|a| a.file.id == id) else {
+            // 迟到的 file-done（当前文件已被取消 / 超时换掉）：同样释放 busy，避免队列卡住
+            self.clip.out_busy = false;
+            self.pump_file_out().await;
             return;
         };
-        self.host_out_active = None;
         self.host_ack_deadline = None;
         self.clip.out_busy = false;
         let path = v.get("path").and_then(|x| x.as_str()).unwrap_or("");
         if !path.is_empty() {
-            log::info!("[host] 文件已由控制端保存 {} -> {path}", file.name);
+            log::info!("[host] 文件已由控制端保存 {} -> {path}", file.file.name);
         } else {
             let err = v.get("error").and_then(|x| x.as_str()).unwrap_or("对方保存失败");
-            log::warn!("[host] 控制端保存文件失败 {}：{err}", file.name);
+            log::warn!("[host] 控制端保存文件失败 {}：{err}", file.file.name);
         }
         self.pump_file_out().await;
     }
@@ -1923,7 +1999,12 @@ impl Session {
         }
     }
 
-    fn fail_host_out(&mut self) {
+    /// 清掉所有发送等待、全局暂停位与传输队列（会话结束 / 断线时用）
+    fn abort_file_out(&mut self) {
+        self.clip.paused.store(false, Ordering::SeqCst);
+        if let Some(c) = self.clip.out_cancel.take() {
+            c.store(true, Ordering::SeqCst);
+        }
         for f in self.host_out_queue.drain(..) {
             log::info!("[host] 会话结束，文件未发送 {}（{}）", f.name, f.id);
         }
@@ -1932,10 +2013,11 @@ impl Session {
         }
         self.host_ack_deadline = None;
         self.clip.out_busy = false;
+        self.clip.out_next = None;
     }
 
     async fn pump_file_out(&mut self) {
-        if self.clip.out_busy || !self.file_open {
+        if self.clip.out_busy || !self.file_open || self.net.lost_since.is_some() {
             return;
         }
         while let Some(file) = self.host_out_queue.pop_front() {
@@ -2018,6 +2100,7 @@ impl Session {
             "pong" => {
                 if let Some(rtt) = msg.get("ts").and_then(|t| t.as_u64()).map(|t| now_ms().saturating_sub(t)) {
                     self.peer_rtt_ms = Some(rtt);
+                    self.last_pong = Some(Instant::now());
                     if !self.got_pong {
                         self.got_pong = true;
                         log::info!("[host] 收到 pong rtt={rtt}ms {}", self.cfg.conn_id);

@@ -23,6 +23,8 @@
   var CLIP_IMG_MAX = 10 * 1024 * 1024;
   var CLIP_FILES_MAX = 100 * 1024 * 1024;
   var FILE_PAUSE_KEY = '__edFilePaused';
+  // 背压等待上限：对端断网但 DataChannel 未触发 close 时，不能让发送永远停在 0%
+  var WAIT_TIMEOUT = 60 * 1000;
 
   // 画质预设：smooth=2Mbps/30fps/≤1280 宽，balanced=5Mbps/60fps/≤1920 宽，hd=12Mbps/60fps/原始
   // label 是 getter：读取时按当前语言翻译（不在模块加载时固定），viewer 里 R.QUALITY[x].label 直接用即可
@@ -193,7 +195,16 @@
       function cancel() { cleanup(); reject(new Error(t('已取消'))); }
       dc.__edResume = onResume;
       dc.addEventListener('close', fail);
-      if (isCancelled) timer = setInterval(function () { if (isCancelled()) cancel(); }, 100);
+      timer = setInterval(function () {
+        if (isCancelled && isCancelled()) { cancel(); return; }
+        if (dc.readyState !== 'open') fail();
+        else if (!dc[FILE_PAUSE_KEY]) onResume();
+      }, 100);
+      setTimeout(function () {
+        if (!dc.__edResume) return;
+        cleanup();
+        reject(new Error(t('等待对方恢复发送超时')));
+      }, WAIT_TIMEOUT);
     });
   }
 
@@ -213,7 +224,14 @@
       function cancel() { cleanup(); reject(new Error(t('已取消'))); }
       dc.addEventListener('bufferedamountlow', done);
       dc.addEventListener('close', fail);
-      if (isCancelled) timer = setInterval(function () { if (isCancelled()) cancel(); }, 100);
+      timer = setInterval(function () {
+        if (isCancelled && isCancelled()) { cancel(); return; }
+        if (dc.readyState !== 'open') fail();
+        else if (dc.bufferedAmount <= dc.bufferedAmountLowThreshold) done();
+      }, 100);
+      setTimeout(function () {
+        if (timer) { cleanup(); reject(new Error(t('发送缓冲等待超时'))); }
+      }, WAIT_TIMEOUT);
     });
   }
 
@@ -319,6 +337,7 @@
       } catch (e) {
         return;
       }
+      if (!running || pc.connectionState === 'closed') return;
       var rtpType = direction === 'outbound' ? 'outbound-rtp' : 'inbound-rtp';
       var rtp = null;
       report.forEach(function (s) {
