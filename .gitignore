@@ -26,3 +26,9 @@ apps/desktop/resources/pi/
 .tmp-skill
 AGENT-DOC.md
 .workbuddy/
+# Android WebView 壳（apps/desk-web/android）的 Gradle 本地产物，不进版本库
+apps/desk-web/android/.gradle/
+apps/desk-web/android/build/
+apps/desk-web/android/app/build/
+apps/desk-web/android/artifacts/
+apps/desk-web/android/local.properties

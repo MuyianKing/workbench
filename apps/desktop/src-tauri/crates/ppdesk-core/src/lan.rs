@@ -289,7 +289,7 @@ fn parse_announce(data: &[u8], src: SocketAddr) -> Option<Announce> {
     let port = v.get("port").and_then(Value::as_u64).and_then(|p| u16::try_from(p).ok()).filter(|p| *p != 0)?;
     let device_name = v.get("deviceName").and_then(Value::as_str).map(|s| js_slice(s, 64)).unwrap_or_default();
     let platform = match v.get("platform").and_then(Value::as_str) {
-        Some(p @ ("mac" | "win" | "linux")) => p.to_string(),
+        Some(p @ ("mac" | "win" | "linux" | "android" | "ios")) => p.to_string(),
         _ => String::new(),
     };
     if !src.ip().is_ipv4() {
@@ -692,7 +692,7 @@ fn parse_hello(line: &str) -> Option<Hello> {
     let viewer_id = v.get("viewerId").and_then(Value::as_str).filter(|s| is_device_id(s))?.to_string();
     let viewer_name = v.get("viewerName").and_then(Value::as_str).map(|s| js_slice(s, 64)).unwrap_or_default();
     let viewer_platform = match v.get("viewerPlatform").and_then(Value::as_str) {
-        Some(p @ ("mac" | "win" | "linux")) => p.to_string(),
+        Some(p @ ("mac" | "win" | "linux" | "android" | "ios")) => p.to_string(),
         _ => String::new(),
     };
     Some(Hello { conn_id, viewer_id, viewer_name, viewer_platform })

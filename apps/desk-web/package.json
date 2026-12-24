@@ -1,0 +1,15 @@
+{
+  "name": "@workbench/desk-web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "远程协助网页控制端（C 方案最小版：浏览器直接跑上游 viewer.js）",
+  "author": "muyian",
+  "license": "AGPL-3.0-only",
+  "scripts": {
+    "dev": "node ../desktop/node_modules/vite/bin/vite.js",
+    "build": "node ../desktop/node_modules/vite/bin/vite.js build",
+    "preview": "node ../desktop/node_modules/vite/bin/vite.js preview",
+    "test": "node ../../node_modules/vitest/vitest.mjs run"
+  }
+}

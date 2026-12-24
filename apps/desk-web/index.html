@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>Workbench 远程 · 网页控制端</title>
+</head>
+<body>
+  <main class="landing">
+    <h1>Workbench 远程</h1>
+    <p class="sub">网页控制端（最小版 C 方案）</p>
+    <form id="connect-form" autocomplete="off">
+      <label for="peer-id">对方设备 ID</label>
+      <input id="peer-id" inputmode="numeric" autocomplete="off" placeholder="9 位设备 ID" required>
+      <label for="server">信令服务器</label>
+      <input id="server" autocomplete="off" placeholder="wss://www.muyian.top">
+      <button type="submit">连接</button>
+      <div id="error" class="error" role="alert"></div>
+    </form>
+    <p class="hint">网页版只走公网信令，不做局域网发现；需要对方提供 9 位设备 ID 和验证码。</p>
+  </main>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

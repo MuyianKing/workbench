@@ -290,7 +290,7 @@ pub fn fmt_id(id: &str) -> String {
 
 fn valid_peer_platform(p: Option<&Value>) -> String {
     match p.and_then(|v| v.as_str()) {
-        Some(s @ ("mac" | "win" | "linux")) => s.to_string(),
+        Some(s @ ("mac" | "win" | "linux" | "android" | "ios")) => s.to_string(),
         _ => String::new(),
     }
 }

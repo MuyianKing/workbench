@@ -111,6 +111,9 @@ apps/desktop/            桌面应用（自包含：渲染层 + Rust + 随包资
                          生成、`contract:check` 拦漂移），`@/types` 照旧一站式取类型
   persisted-data.ts      数据文件的收敛编排 + theme.json ↔ 数据文件的分流桥接
 
+apps/desk-web/           远程协助网页控制端（C 方案最小版）：复用桌面渲染层的 viewer.js，浏览器内
+                         WebSocket 信令 + WebCrypto SPAKE2 + 原生 RTCPeerConnection —— 注解见 modules/desk-web.md
+
 packages/                按域拆出的 20 个 @workbench/* 包（TS 源码直出、各自带 vitest；
                          包之间与应用都只按包名走各自的 index.ts 桶导入）：
   core/                  平台原语：Result 与 ok/fail、base64 与 delay、端口与项目路径、dev-port、扫描

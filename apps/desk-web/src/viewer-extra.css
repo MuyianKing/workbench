@@ -1,0 +1,13 @@
+/* 网页控制端的少量触屏样式补充（不修改桌面渲染层的 viewer.css） */
+@media (pointer: coarse) {
+  /* 工具栏收起后的顶部把手：原 64×18 在触屏上太窄，适当加大点按区域 */
+  #toolbar-handle {
+    width: 88px;
+    height: 28px;
+  }
+
+  #toolbar-handle svg {
+    width: 18px;
+    height: 18px;
+  }
+}

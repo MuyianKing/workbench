@@ -1,0 +1,34 @@
+plugins {
+  id 'com.android.application'
+}
+
+android {
+  namespace 'com.muyian.deskweb'
+  compileSdk 36
+
+  defaultConfig {
+    applicationId 'com.muyian.deskweb'
+    minSdk 26
+    targetSdk 36
+    versionCode 1
+    versionName '0.1.0'
+  }
+
+  sourceSets {
+    main {
+      // 直接复用 apps/desk-web/dist（先跑 pnpm -F @workbench/desk-web build）
+      assets.srcDirs = ["${rootDir}/../dist"]
+    }
+  }
+
+  buildTypes {
+    release {
+      minifyEnabled false
+    }
+  }
+
+  compileOptions {
+    sourceCompatibility JavaVersion.VERSION_17
+    targetCompatibility JavaVersion.VERSION_17
+  }
+}

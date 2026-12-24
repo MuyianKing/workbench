@@ -5,6 +5,7 @@
   "include": [
     "packages/*/src/**/*.test.ts",
     "apps/desktop/src/renderer/**/*.test.ts",
+    "apps/desk-web/src/**/*.test.ts",
     "apps/desktop/src/renderer/src/workbench/global.d.ts"
   ],
   "compilerOptions": {

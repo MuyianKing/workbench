@@ -369,8 +369,11 @@ impl Session {
         let eff = effective_quality(quality, Clarity::Auto, false, current.width, current.height);
         let ab = AbrState::new(eff.max_bitrate);
         let params = capture_params(&quality, Clarity::Auto, false, &current);
-        // H.265 优先：有硬件 HEVC 编码器就发 H.265，没有（老显卡）才退回 H.264（硬件优先、不行再软件）
-        let codec = if ppdesk_media::hardware_encode_available(ppdesk_media::VideoCodec::H265) {
+        // H.265 优先：有硬件 HEVC 编码器就发 H.265，没有（老显卡）才退回 H.264（硬件优先、不行再软件）。
+        // 手机 / 浏览器控制端（platform 为 android / ios，或对方平台未知）不保证能解 H.265
+        // （浏览器 WebRTC 基本不支持），固定用 H.264 兜底。
+        let mobile_peer = matches!(cfg.peer_platform.as_str(), "android" | "ios") || cfg.peer_platform.is_empty();
+        let codec = if !mobile_peer && ppdesk_media::hardware_encode_available(ppdesk_media::VideoCodec::H265) {
             ppdesk_media::VideoCodec::H265
         } else {
             ppdesk_media::VideoCodec::H264

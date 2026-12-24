@@ -28,6 +28,8 @@
   与主界面用 `host.pid` / `host.stop` 交接；托盘界面的登录任务仍只管 GUI 自启（见 [float-ball.md](float-ball.md)）。
 - **媒体管线不可妥协**：DXGI / WGC 抓屏 + GPU 转 NV12 + 硬件编码 MFT，H.265 优先、H.264 兜底；D3D11 纹理必须先
   `download` 回系统内存 NV12 再喂编码器（直喂会雪崩）；默认画质 `hd` + 原画 `clarity=orig`；不靠降分辨率 / 帧率 / 码率换流畅。
+  控制端平台为 `android` / `ios`（手机 / 浏览器，见 [desk-web.md](desk-web.md)）或平台未知（空）时固定用 H.264
+  兜底（浏览器 WebRTC 基本不支持 H.265）；`valid_peer_platform` 与局域网解析同样接受这两个平台。
 - **锁屏输入**：安全桌面走 SYSTEM 辅助进程（`--ppdesk-input-helper`，`CreateProcessWithTokenW` 拉起，跟随输入桌面并注入；
   `Ctrl+Alt+Del` 经 `SendSAS`）；采集走 WGC（安全桌面）+ 会话合成光标。仅发布版（requireAdministrator）可用。
 - **ctrl 通道是有序可靠的 SCTP，只放低频、必须可靠的消息**（认证后的控制指令、ping/pong、键盘 / 点击、剪贴板控制等）。

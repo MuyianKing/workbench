@@ -16,7 +16,7 @@ import { defineConfig } from 'vitest/config'
  */
 export default defineConfig({
   test: {
-    // 每个目录下各有一份 vitest.config.ts（域包 17 份 + 应用 1 份，渲染层用例在 apps/desktop）
-    projects: ['packages/*', 'apps/desktop'],
+    // 每个目录下各有一份 vitest.config.ts（域包 17 份 + 应用 2 份：渲染层用例在 apps/desktop、网页控制端在 apps/desk-web）
+    projects: ['packages/*', 'apps/desktop', 'apps/desk-web'],
   },
 })
