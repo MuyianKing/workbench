@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <title>Workbench 远程 · 网页控制端</title>
 </head>
 <body>
@@ -17,6 +17,13 @@
       <button type="submit">连接</button>
       <div id="error" class="error" role="alert"></div>
     </form>
+    <section id="history-section" class="history" hidden>
+      <div class="history-head">
+        <h2>连接历史</h2>
+        <button id="history-clear" class="link-button" type="button">清空</button>
+      </div>
+      <ul id="history-list" class="history-list"></ul>
+    </section>
     <p class="hint">网页版只走公网信令，不做局域网发现；需要对方提供 9 位设备 ID 和验证码。</p>
   </main>
   <script type="module" src="/src/main.ts"></script>

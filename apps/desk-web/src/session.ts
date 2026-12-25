@@ -12,6 +12,7 @@
  */
 
 import type { Ctx, ViewerResponse } from './spake2'
+import { clearSavedPassword, getSavedPassword, rememberDecision, saveSavedPassword } from './passwords'
 import { fingerprintMac, verifyFingerprintMac, viewerFinish, viewerRespond } from './spake2'
 
 const DEFAULT_SERVER = 'wss://www.muyian.top'
@@ -133,6 +134,11 @@ export class RemoteSession {
   private reconnectTimer: ReturnType<typeof setTimeout> | undefined
   private reconnectDelay = RECONNECT_MIN_MS
   private signalLost = false
+  /** 本会话是否已经用保存的固定密码自动试过一次（每个挑战只试一次，失败后不再自动重试） */
+  private autoTried = false
+  private autoAuth = false
+  private rememberPw = false
+  private pendingPassword: string | null = null
 
   constructor(opts: RemoteSessionOptions) {
     this.opts = opts
@@ -435,7 +441,8 @@ export class RemoteSession {
     if (this.state !== 'connecting' && this.state !== 'auth')
       return
     this.nonce = nonce
-    this.ys = asRecord(data.ys)
+    const ys = asRecord(data.ys)
+    this.ys = ys
     this.pakeKeys = null
     this.state = 'auth'
     const hostName = str(data.hostName, 64)
@@ -444,26 +451,49 @@ export class RemoteSession {
     const hostPlatform = validPlatform(data.hostPlatform)
     if (hostPlatform)
       this.session.peerPlatform = hostPlatform
+    // 记住了这台设备的固定密码：第一个 challenge 自动用它认证（每个会话只试一次）
+    // 对方没开固定密码（ys 里没有 fixed）时不试，免得白白消耗对方的失败次数；保存的密码保留
+    const hasFixed = !!ys && typeof ys.fixed === 'string'
+    const savedPw = !this.autoTried && hasFixed
+      ? getSavedPassword(this.opts.peerId)
+      : ''
+    this.autoAuth = !!savedPw
+    if (savedPw)
+      this.autoTried = true
+    this.rememberPw = false
+    this.pendingPassword = null
     this.deliver({
       kind: 'challenge',
       nonce,
       hostName: this.session.peerName,
       hostPlatform: this.session.peerPlatform,
-      autoAuth: false,
+      autoAuth: this.autoAuth,
     })
+    if (savedPw)
+      void this.respondCode(savedPw, true)
   }
 
   private async onAuthResult(data: Record<string, unknown>): Promise<void> {
     const ok = data.ok === true
     if (!ok) {
       this.pakeKeys = null
+      const reason = str(data.reason, 32) || 'bad-code'
+      const wasAuto = this.autoAuth
+      this.autoAuth = false
+      this.rememberPw = false
+      this.pendingPassword = null
       const out: Record<string, unknown> = {
         kind: 'auth-result',
         ok: false,
-        reason: str(data.reason, 32) || 'bad-code',
+        reason,
       }
       if (typeof data.remaining === 'number')
         out.remaining = data.remaining
+      if (wasAuto && reason === 'bad-code') {
+        clearSavedPassword(this.opts.peerId)
+        out.savedInvalid = true
+        console.warn('[desk-web] 保存的固定密码已失效，已清除')
+      }
       this.deliver(out)
       return
     }
@@ -480,6 +510,23 @@ export class RemoteSession {
       this.endFromPeer('bye', 'insecure')
       return
     }
+    const matched = str(data.matched, 16)
+    const auto = this.autoAuth
+    this.autoAuth = false
+    let saved = false
+    if (!auto) {
+      const pending = this.pendingPassword
+      const decision = rememberDecision(this.rememberPw, via, matched)
+      if (decision === 'clear') {
+        clearSavedPassword(this.opts.peerId)
+      }
+      else if (decision === 'save' && pending) {
+        saveSavedPassword(this.opts.peerId, pending)
+        saved = true
+      }
+    }
+    this.pendingPassword = null
+    this.rememberPw = false
     this.key = key
     this.state = 'active'
     this.sendRaw({ type: 'session-active', connId: this.connId })
@@ -487,9 +534,9 @@ export class RemoteSession {
       kind: 'auth-result',
       ok: true,
       via,
-      autoAuth: false,
+      autoAuth: auto,
+      pwSaved: saved,
     }
-    const matched = str(data.matched, 16)
     if (matched)
       out.matched = matched
     this.deliver(out)
@@ -511,11 +558,25 @@ export class RemoteSession {
     this.deliver({ kind: 'offer', sdp: data.sdp })
   }
 
-  async submitCode(code: string): Promise<void> {
+  async submitCode(code: string, remember = false): Promise<void> {
+    if (this.state !== 'auth' || !this.nonce || !this.ys)
+      return
+    this.autoAuth = false
+    this.rememberPw = remember === true
+    this.pendingPassword = remember === true
+      ? code
+      : null
+    await this.respondCode(code, false)
+  }
+
+  /** 用 code 回应当前 challenge；fixedOnly = 用保存的密码自动认证（只回应 fixed 份额） */
+  private async respondCode(code: string, fixedOnly: boolean): Promise<void> {
     if (this.state !== 'auth' || !this.nonce || !this.ys)
       return
     const ctx: Ctx = { nonce: this.nonce, hostId: this.opts.peerId, viewerId: this.deviceId }
-    const ys = this.ys
+    const ys = fixedOnly
+      ? { fixed: this.ys.fixed }
+      : this.ys
     this.nonce = null
     let r: ViewerResponse | null = null
     try {

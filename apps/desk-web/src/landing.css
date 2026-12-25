@@ -8,10 +8,18 @@ html, body {
   font: 15px/1.5 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
 }
 
+:root {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+}
+
 .landing {
   max-width: 420px;
+  min-height: 100%;
   margin: 0 auto;
-  padding: 48px 20px;
+  padding: calc(48px + var(--safe-top)) calc(20px + var(--safe-right)) calc(48px + var(--safe-bottom)) calc(20px + var(--safe-left));
 }
 
 h1 {
@@ -54,7 +62,7 @@ input:focus {
   border-color: #388bfd;
 }
 
-button {
+form button[type="submit"] {
   margin-top: 16px;
   height: 42px;
   border: 0;
@@ -64,9 +72,10 @@ button {
   font: inherit;
   font-weight: 600;
   cursor: pointer;
+  touch-action: manipulation;
 }
 
-button:active {
+form button[type="submit"]:active {
   background: #2ea043;
 }
 
@@ -74,6 +83,111 @@ button:active {
   min-height: 20px;
   color: #f85149;
   font-size: 13px;
+}
+
+.history {
+  margin-top: 28px;
+}
+
+.history-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.history-head h2 {
+  margin: 0;
+  color: #8b949e;
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.link-button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #8b949e;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.link-button:active {
+  color: #e6edf3;
+}
+
+.history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.history-row {
+  display: flex;
+  align-items: stretch;
+  overflow: hidden;
+  border: 1px solid #30363d;
+  border-radius: 8px;
+  background: #161b22;
+}
+
+.history-hit {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.history-hit:active {
+  background: #1c232c;
+}
+
+.history-name {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.history-meta {
+  color: #8b949e;
+  font-size: 12px;
+}
+
+.history-remove {
+  flex: none;
+  width: 44px;
+  padding: 0;
+  border: 0;
+  border-left: 1px solid #30363d;
+  background: transparent;
+  color: #6e7681;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.history-remove:active {
+  background: #1c232c;
+  color: #f85149;
 }
 
 .hint {
