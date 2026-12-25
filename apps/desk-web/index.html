@@ -4,27 +4,108 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <title>Workbench 远程 · 网页控制端</title>
+  <script>
+    // 首帧前先套主题，避免浅色下闪一下深色；与 src/theme.ts 同一份规则（地址参数 > 本机存储 > 深色）
+    (function () {
+      try {
+        var q = new URLSearchParams(location.search).get('theme')
+        var t = (q === 'light' || q === 'dark') ? q : localStorage.getItem('desk-web.theme')
+        if (t === 'light') document.documentElement.dataset.theme = 'light'
+      } catch (e) { /* ignore */ }
+    })()
+  </script>
 </head>
 <body>
   <main class="landing">
-    <h1>Workbench 远程</h1>
-    <p class="sub">网页控制端（最小版 C 方案）</p>
-    <form id="connect-form" autocomplete="off">
-      <label for="peer-id">对方设备 ID</label>
-      <input id="peer-id" inputmode="numeric" autocomplete="off" placeholder="9 位设备 ID" required>
-      <label for="server">信令服务器</label>
-      <input id="server" autocomplete="off" placeholder="wss://www.muyian.top">
-      <button type="submit">连接</button>
-      <div id="error" class="error" role="alert"></div>
-    </form>
-    <section id="history-section" class="history" hidden>
-      <div class="history-head">
-        <h2>连接历史</h2>
-        <button id="history-clear" class="link-button" type="button">清空</button>
+    <div class="landing-inner">
+      <header class="landing-head">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M6.5 8.5 10.5 12l-4 3.5"/><path class="cursor" d="M13 15.5h4.5"/></svg>
+        </span>
+        <div class="brand-text">
+          <strong>Workbench 远程</strong>
+          <span>网页控制端</span>
+        </div>
+        <button class="header-settings" id="server-status" type="button" title="服务器设置" aria-label="服务器设置">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="server-status-label">连接服务器中…</span>
+        </button>
+      </header>
+
+      <div class="landing-hero">
+        <h1>远程协助</h1>
+        <p>输入对方设备的 9 位 ID，连接并控制对方屏幕</p>
       </div>
-      <ul id="history-list" class="history-list"></ul>
-    </section>
-    <p class="hint">网页版只走公网信令，不做局域网发现；需要对方提供 9 位设备 ID 和验证码。</p>
+
+      <form class="connect-card" id="connect-form" novalidate>
+        <div class="field">
+          <div class="field-head">
+            <label for="peer-id">设备 ID</label>
+            <span>9 位数字</span>
+          </div>
+          <input id="peer-id" class="input-id" inputmode="numeric" autocomplete="off" placeholder="000 000 000" maxlength="11" aria-describedby="error">
+        </div>
+        <button class="btn primary btn-connect" type="submit">
+          <span>连接</span>
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M12.5 6.5 18 12l-5.5 5.5"/></svg>
+        </button>
+        <div id="error" class="form-error" role="alert"></div>
+      </form>
+
+      <section class="history" id="history-section" hidden>
+        <div class="section-head">
+          <h2>最近连接</h2>
+          <button type="button" class="text-btn" id="history-clear">清空</button>
+        </div>
+        <ul class="history-list" id="history-list"></ul>
+      </section>
+
+      <p class="landing-note">网页版仅走公网信令；连接前请让对方开启「允许他人远程协助」。</p>
+    </div>
+
+    <!-- 设置面板：外观 + 信令服务器地址 -->
+    <div class="sheet-layer" id="settings-sheet" hidden>
+      <div class="sheet-scrim" id="settings-scrim"></div>
+      <section class="settings-sheet" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+        <span class="sheet-grip" aria-hidden="true"></span>
+        <div class="settings-head">
+          <h2 id="settings-title">设置</h2>
+          <button class="icon-btn" id="settings-close" type="button" aria-label="关闭设置">
+            <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+          </button>
+        </div>
+        <form id="settings-form" novalidate>
+          <div class="field">
+            <div class="field-head">
+              <span class="field-label">外观</span>
+              <span>深色 / 浅色</span>
+            </div>
+            <div class="segmented" role="group" aria-label="外观主题">
+              <button type="button" data-theme-choice="dark" aria-pressed="true">深色</button>
+              <button type="button" data-theme-choice="light" aria-pressed="false">浅色</button>
+            </div>
+          </div>
+          <div class="field">
+            <div class="field-head">
+              <label for="server">信令服务器</label>
+              <span>ws:// 或 wss://</span>
+            </div>
+            <div class="input-wrap">
+              <svg class="i input-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 4 6 4 9s-1.5 6.4-4 9c-2.5-2.6-4-6-4-9s1.5-6.4 4-9z"/></svg>
+              <input id="server" class="input-server" autocomplete="off" spellcheck="false" placeholder="wss://www.muyian.top">
+            </div>
+          </div>
+          <p class="field-note">两台设备需连接同一个信令服务器；保持默认即可，自建服务器时填写自己的地址。</p>
+          <div class="form-error" id="settings-error" role="alert"></div>
+          <div class="sheet-actions">
+            <button type="button" class="text-btn" id="server-reset">恢复默认</button>
+            <span class="spacer"></span>
+            <button type="button" class="btn secondary" id="settings-cancel">取消</button>
+            <button type="submit" class="btn primary">保存</button>
+          </div>
+        </form>
+      </section>
+    </div>
   </main>
   <script type="module" src="/src/main.ts"></script>
 </body>

@@ -4,6 +4,16 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <title>远程协助</title>
+  <script>
+    // 首帧前先套主题，避免浅色下闪一下深色；与 src/theme.ts 同一份规则（地址参数 > 本机存储 > 深色）
+    (function () {
+      try {
+        var q = new URLSearchParams(location.search).get('theme')
+        var t = (q === 'light' || q === 'dark') ? q : localStorage.getItem('desk-web.theme')
+        if (t === 'light') document.documentElement.dataset.theme = 'light'
+      } catch (e) { /* ignore */ }
+    })()
+  </script>
 </head>
 <body class="state-connecting">
   <!-- 画面区域 -->
@@ -99,6 +109,7 @@
       <div class="card-title" id="ended-title">连接已断开</div>
       <div class="card-sub" id="ended-reason"></div>
       <div class="ended-tips" id="ended-tips" style="display:none"></div>
+      <div class="ended-warn" id="ended-warn" style="display:none"></div>
       <div class="card-actions">
         <button class="btn ghost" data-action="close">关闭窗口</button>
         <button class="btn ghost" id="btn-diag" data-action="diag" style="display:none">复制诊断信息</button>

@@ -1,0 +1,186 @@
+/*
+ * 网页控制端主题令牌（入口页与会话页共用）。
+ * 深色为默认值；浅色由 <html data-theme="light"> 切换（见 src/theme.ts）。
+ */
+
+:root {
+  color-scheme: dark;
+
+  --bg: #0a0d12;
+  --bg-page-top: #0c1017;
+  --bg-page-bottom: #080b10;
+  --bg-soft: #0d1118;
+  --surface: #141a23;
+  --surface-2: #1a212c;
+  --surface-3: #222b38;
+  --line: rgba(255, 255, 255, 0.08);
+  --line-strong: rgba(255, 255, 255, 0.14);
+  --hover: rgba(255, 255, 255, 0.06);
+  --hover-strong: rgba(255, 255, 255, 0.11);
+  --pressed: rgba(255, 255, 255, 0.14);
+
+  --ink: #f2f5f9;
+  --ink-2: #b6c0cc;
+  --ink-3: #8794a3;
+  --ink-4: #687485;
+
+  --accent: #6ea8ff;
+  --accent-strong: #8fb9ff;
+  --accent-fill: #2b66d6;
+  --accent-fill-hover: #2f6fe4;
+  --accent-soft: rgba(77, 144, 255, 0.14);
+  --accent-ring: rgba(77, 144, 255, 0.3);
+  --accent-border: rgba(77, 144, 255, 0.24);
+
+  --ok: #3ccf8e;
+  --ok-soft: rgba(60, 207, 142, 0.12);
+  --warn: #f0b54a;
+  --warn-soft: rgba(240, 181, 74, 0.12);
+  --warn-border: rgba(240, 181, 74, 0.3);
+  --warn-ring: rgba(240, 181, 74, 0.28);
+  --danger: #ff6b6b;
+  --danger-soft: rgba(255, 107, 107, 0.12);
+  --danger-border: rgba(255, 107, 107, 0.24);
+
+  --panel-solid: #05070a;
+  --panel-ink: #e9edf4;
+  --input-bg: #0c1017;
+  --input-ink: #f4f7fb;
+  --track: rgba(255, 255, 255, 0.08);
+  --grip: rgba(255, 255, 255, 0.2);
+  --switch-off: rgba(255, 255, 255, 0.16);
+  --switch-knob: #ffffff;
+  --switch-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+
+  --brand-bg: linear-gradient(160deg, #2c3a52 0%, #131a26 100%);
+  --brand-border: rgba(255, 255, 255, 0.12);
+  --brand-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  --brand-ink: #f2f5f9;
+  --brand-cursor: #7fb3ff;
+
+  --toolbar-bg: rgba(15, 19, 26, 0.86);
+  --toolbar-border: rgba(255, 255, 255, 0.1);
+  --toolbar-shadow: 0 16px 38px -16px rgba(0, 0, 0, 0.75);
+  --menu-bg: #151b24;
+  --menu-border: rgba(255, 255, 255, 0.1);
+  --pop-bg: #12171f;
+  --transfers-bg: #10151d;
+  --netdown-card-bg: #121821;
+  --reconnect-bg: rgba(20, 25, 33, 0.97);
+  --toast-bg: rgba(21, 27, 36, 0.96);
+  --scrim: rgba(3, 5, 9, 0.64);
+
+  --stack-shadow: 0 14px 34px -10px rgba(0, 0, 0, 0.65);
+  --overlay-shadow: 0 20px 44px -14px rgba(0, 0, 0, 0.8);
+  --soft-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+  --sm-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+  --osk-shadow: 0 -14px 40px rgba(0, 0, 0, 0.55);
+  --card-shadow: 0 18px 40px -28px rgba(0, 0, 0, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  --dialog-shadow: 0 26px 60px -30px rgba(0, 0, 0, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  --sheet-shadow: 0 30px 70px -18px rgba(0, 0, 0, 0.92), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+
+  --stage-bg: radial-gradient(120% 82% at 50% 0%, #16263d 0%, #0c121b 52%, #080b10 100%);
+  --netdown-bg: radial-gradient(120% 70% at 50% 0%, #131e2d 0%, #080b10 72%);
+  --mascot-glow: radial-gradient(circle, rgba(77, 144, 255, 0.3) 0%, rgba(77, 144, 255, 0.09) 44%, transparent 70%);
+  --seg-active-bg: #222b38;
+  --seg-active-ink: #f2f5f9;
+  --seg-active-shadow: none;
+
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-lg: 16px;
+  --r-xl: 20px;
+
+  --font-ui: "Segoe UI Variable Text", "Segoe UI", -apple-system, Roboto, "PingFang SC", "HarmonyOS Sans SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  --font-mono: "SF Mono", "Cascadia Mono", "Roboto Mono", ui-monospace, Menlo, Consolas, monospace;
+  --ease: cubic-bezier(0.23, 1, 0.32, 1);
+
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+
+  --bg: #eef1f5;
+  --bg-page-top: #f8fafc;
+  --bg-page-bottom: #edf0f4;
+  --bg-soft: #f1f4f8;
+  --surface: #ffffff;
+  --surface-2: #eef1f6;
+  --surface-3: #e2e7ee;
+  --line: rgba(16, 24, 38, 0.1);
+  --line-strong: rgba(16, 24, 38, 0.18);
+  --hover: rgba(16, 24, 38, 0.05);
+  --hover-strong: rgba(16, 24, 38, 0.08);
+  --pressed: rgba(16, 24, 38, 0.11);
+
+  --ink: #111824;
+  --ink-2: #3d495b;
+  --ink-3: #5c6879;
+  --ink-4: #8b95a4;
+
+  --accent: #1d5cd0;
+  --accent-strong: #1a53bd;
+  --accent-fill: #2b66d6;
+  --accent-fill-hover: #2f6fe4;
+  --accent-soft: rgba(43, 102, 214, 0.1);
+  --accent-ring: rgba(43, 102, 214, 0.24);
+  --accent-border: rgba(43, 102, 214, 0.22);
+
+  --ok: #0f7d55;
+  --ok-soft: rgba(15, 125, 85, 0.1);
+  --warn: #a05f00;
+  --warn-soft: rgba(160, 95, 0, 0.1);
+  --warn-border: rgba(160, 95, 0, 0.26);
+  --warn-ring: rgba(160, 95, 0, 0.22);
+  --danger: #c93636;
+  --danger-soft: rgba(201, 54, 54, 0.1);
+  --danger-border: rgba(201, 54, 54, 0.22);
+
+  --panel-solid: #ffffff;
+  --panel-ink: #111824;
+  --input-bg: #f6f8fb;
+  --input-ink: #111824;
+  --track: rgba(16, 24, 38, 0.09);
+  --grip: rgba(16, 24, 38, 0.18);
+  --switch-off: rgba(16, 24, 38, 0.16);
+  --switch-knob: #ffffff;
+  --switch-shadow: 0 1px 2px rgba(16, 24, 38, 0.2);
+
+  --brand-bg: linear-gradient(160deg, #263a56 0%, #101a2a 100%);
+  --brand-border: rgba(255, 255, 255, 0.16);
+  --brand-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  --brand-ink: #f2f5f9;
+  --brand-cursor: #7fb3ff;
+
+  --toolbar-bg: rgba(255, 255, 255, 0.9);
+  --toolbar-border: rgba(16, 24, 38, 0.12);
+  --toolbar-shadow: 0 16px 34px -18px rgba(16, 24, 38, 0.35);
+  --menu-bg: #ffffff;
+  --menu-border: rgba(16, 24, 38, 0.12);
+  --pop-bg: #ffffff;
+  --transfers-bg: #ffffff;
+  --netdown-card-bg: #ffffff;
+  --reconnect-bg: rgba(255, 255, 255, 0.97);
+  --toast-bg: rgba(255, 255, 255, 0.97);
+  --scrim: rgba(16, 24, 38, 0.34);
+
+  --stack-shadow: 0 14px 34px -14px rgba(16, 24, 38, 0.3);
+  --overlay-shadow: 0 20px 44px -18px rgba(16, 24, 38, 0.28);
+  --soft-shadow: 0 6px 20px rgba(16, 24, 38, 0.25);
+  --sm-shadow: 0 12px 28px rgba(16, 24, 38, 0.2);
+  --osk-shadow: 0 -14px 40px -12px rgba(16, 24, 38, 0.25);
+  --card-shadow: 0 16px 34px -24px rgba(16, 24, 38, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  --dialog-shadow: 0 24px 52px -28px rgba(16, 24, 38, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  --sheet-shadow: 0 30px 66px -24px rgba(16, 24, 38, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+
+  --stage-bg: radial-gradient(120% 82% at 50% 0%, #e8eef9 0%, #f5f7fa 55%, #edf0f4 100%);
+  --netdown-bg: radial-gradient(120% 70% at 50% 0%, #eef2f8 0%, #e7ebf1 72%);
+  --mascot-glow: radial-gradient(circle, rgba(77, 144, 255, 0.16) 0%, rgba(77, 144, 255, 0.05) 44%, transparent 70%);
+  --seg-active-bg: #ffffff;
+  --seg-active-ink: #111824;
+  --seg-active-shadow: 0 1px 3px rgba(16, 24, 38, 0.14);
+}

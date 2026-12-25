@@ -8,14 +8,22 @@ WebCrypto SPAKE2 / `fmac` + 浏览器原生 `RTCPeerConnection` 连 Workbench �
 - **复用上游控制端脚本**：`apps/desk-web` 通过 Vite 别名 `@viewer` 直接打包
   `apps/desktop/src/renderer/src/remote-viewer/` 的 `viewer.js`、`rtc-common.js`、`i18n.js`、`viewer.css`，
   不在本应用里复制或改写它们；`viewer.html` 是桌面 `remote-viewer.html` 的 DOM 副本（脚本入口改成本应用的
-  `src/viewer-main.ts`）。改上游交互或 DOM 时两处要同步。
+  `src/viewer-main.ts`）。改上游交互或 DOM 时两处要同步。视觉改版只写在 `src/viewer-extra.css` 覆盖层里
+  （不碰 `viewer.js` / 上游 CSS）：工具栏用 CSS 网格 / flex 重排同一批节点、已结束按钮用 CSS `order` 排列，
+  不增删 `viewer.js` 依赖的 DOM 节点；`viewer.html` 另带网页版专属的首帧主题内联脚本。
+- **深色 / 浅色两套主题共用令牌**：颜色、阴影、面板实底等统一在 `src/theme.css`（`:root` 深色、
+  `[data-theme="light"]` 浅色），入口页与会话页都引；`src/theme.ts` 负责读取（地址 `?theme=` > `localStorage`
+  的 `desk-web.theme` > 深色）与写 `data-theme`，两个 HTML 的 `<head>` 内联同规则脚本避免首帧闪深色。
+  会话页只有远程画面 / 舞台保持黑色，浮层（卡片 / 工具栏 / 菜单 / 键盘面板 / 侧栏 / 传输卡 / 重连胶囊 /
+  断网卡片）全部跟主题；右侧触控栏与键盘面板仍是不透明实底（无毛玻璃），深色近纯黑、浅色白。
 - **协议与安全逻辑原样复用**：`src/spake2.ts` 是 `ppdesk-auth` 的逐函数移植（SPAKE2 常量、`Ctx` 拼接顺序、
   `fmac` 的 SDP 指纹排序规则），必须与 `apps/desktop/src-tauri/testdata/auth-vectors.json` 字节级一致；
   改协议字段或跳过校验会连不上 / 破坏中间人防护。改动后跑 `pnpm -F @workbench/desk-web test` 对拍。
 - **浏览器侧只存连接所需的最小持久状态**：`localStorage` 只放信令服务器下发的 `deviceId` / `deviceKey`、
-  服务器地址、连接历史（设备 ID、对方主机名 / 平台、最后连接时间）与「记住密码」保存的固定密码
-  （`desk-web.passwords`，设备 ID → 固定密码，明文 JSON，仅用于下次自动认证）；会话密钥、challenge 的
-  `ys`、`nonce` 只在当前页面内存里。固定密码没有系统加密，删连接记录 / 清空历史时一并清除。
+  服务器地址、界面主题（`desk-web.theme`：`dark` / `light`）、连接历史（设备 ID、对方主机名 / 平台、
+  最后连接时间）与「记住密码」保存的固定密码（`desk-web.passwords`，设备 ID → 固定密码，明文 JSON，
+  仅用于下次自动认证）；会话密钥、challenge 的 `ys`、`nonce` 只在当前页面内存里。固定密码没有系统加密，
+  删连接记录 / 清空历史时一并清除。
 - **网页版只走公网信令**：浏览器拿不到 UDP 43789 局域网发现与原始 TCP，局域网直连不在本应用范围；
   没有局域网发现列表，入口页只支持手输 9 位设备 ID 或点连接历史直接连接。
 - **默认以手机 / 浏览器身份注册**（`platform` 为 `android` / `ios`；UA 不是 iOS 时默认 `android`），
@@ -29,16 +37,28 @@ WebCrypto SPAKE2 / `fmac` + 浏览器原生 `RTCPeerConnection` 连 Workbench �
 
 ## 实现
 
-- 入口页 `index.html` + `src/main.ts`：输入 9 位设备 ID（自动按 3-3-3 格式化）与信令服务器地址（默认
-  `wss://www.muyian.top`，存 `localStorage` 的 `desk-web.server`），提交后跳
-  `viewer.html?peerId=<9位>&server=<编码后的地址>`。下方「连接历史」按最后连接时间倒序列最近 20 台设备
-  （`src/history.ts`，存 `desk-web.history`：设备 ID / 主机名 / 平台 / 最后连接时间，按 ID 去重，坏数据条目
-  忽略），点一条即按当前服务器地址直接跳会话页连接；每条右侧 `×` 删单条（同时清掉该设备已保存的固定密码）、
-  「清空」点一次变「确认清空？」、3 秒内再点一次整份清空（同时清掉全部已保存密码）；`pageshow` / `storage`
-  时重新渲染。历史只在验证码通过后写入（`viewer.js` 调 `ED.rememberDevice`，经 `bridge.ts` 落盘）。
-- 会话页 `viewer.html` + `src/viewer-main.ts`：设置 `window.__PPDESK_BOOT__`，按序动态 import
+- 入口页 `index.html` + `src/main.ts`：
+  - 主题：启动时按 `readTheme(location.search)` 套 `data-theme`（`src/theme.ts` / `theme.css`）；设置面板的
+    「外观：深色 / 浅色」点选立即切换并写入 `desk-web.theme`；`storage` 事件同步其他标签页。
+  - 右上角服务器状态胶囊（`#server-status`，按 PC 版显示「已连接服务器 / 连接服务器中… / 服务器未连接」）
+    点击打开底部设置面板（`#settings-sheet`）。面板含「外观」与「信令服务器」两块：`#server` 默认
+    `wss://www.muyian.top`、存 `desk-web.server`，校验 `ws://` / `wss://` 前缀，「恢复默认」只把默认地址
+    填回输入框，保存后关闭面板并重新探测；主界面不再常驻服务器输入框，本机存值非法 / 缺失时回退默认。
+  - 状态探测：对当前服务器地址建一条短连接 WebSocket，`open` 即关闭（不 `register`、不占设备 ID），
+    6 秒超时按离线；保存新地址、`online` / `offline`、`visibilitychange` 回到前台、`pageshow` 从缓存恢复
+    时重新探测（浏览器离线时直接显示未连接）；并发探测用递增 token 丢弃旧 socket 的回调。
+  - 连接与历史：输入 9 位设备 ID（自动 3-3-3 格式化），提交后跳
+    `viewer.html?peerId=<9位>&server=<编码后的地址>`。「最近连接」按最后连接时间倒序列最近 20 台设备
+    （`src/history.ts`，存 `desk-web.history`：设备 ID / 主机名 / 平台 / 最后连接时间，按 ID 去重，坏数据条目
+    忽略），每行设备图标（手机平台 `android` / `ios` 用手机图标）+ 名称 + 「ID · 今天/昨天/M月D日」（跨年带
+    年份）时间；点一条即按当前服务器地址直接跳会话页连接；右侧 `×` 删单条（同时清掉该设备已保存的固定
+    密码）、「清空」点一次变「确认清空？」、3 秒内再点一次整份清空（同时清掉全部已保存密码）；`pageshow` /
+    `storage` 时重新渲染。历史只在验证码通过后写入（`viewer.js` 调 `ED.rememberDevice`，经 `bridge.ts` 落盘）。
+- 会话页 `viewer.html` + `src/viewer-main.ts`：启动先按 `src/theme.ts` 套主题（与入口页共用
+  `desk-web.theme` / `?theme=`）；设置 `window.__PPDESK_BOOT__`，按序动态 import
   `@viewer/i18n.js` → `@viewer/rtc-common.js`，挂 `window.ppdesk`（`src/bridge.ts`），再 import
-  `@viewer/viewer.js`，最后 `session.start()` 打开信令连接。`src/touch.ts` 在触屏设备上做触控板式鼠标：
+  `@viewer/viewer.js`，最后 `session.start()` 打开信令连接。`viewer.html` 的 DOM 与桌面
+  `remote-viewer.html` 同步（补了 `#ended-warn` 节点；`remember-pw` 的 title 是网页版本机存储说明）。`src/touch.ts` 在触屏设备上做触控板式鼠标：
   独立指针（`#touch-cursor`）始终显示在远端画面上（进入流式默认居中），单指滑动手指向哪滑多少，指针就按屏幕位移
   移动多少（相对移动、不与手指重合；缩放后按变换后的画面尺寸换算，视觉仍是 1:1）；单指短按在当前指针位置左键
   单击（按间隔发 `detail` 2/3），单指按住约 360ms 后按下左键进入拖动、移动手指拖动、抬手松开；单指划过 6px
@@ -49,6 +69,16 @@ WebCrypto SPAKE2 / `fmac` + 浏览器原生 `RTCPeerConnection` 连 Workbench �
   触屏下工具栏线路详情（`#tb-stats` 的 `.net-pop`）改为点击切换 `.open`、点别处 / 工具栏收起 / 离开流式时收起，
   `viewer-extra.css` 在 `(pointer: coarse)` 下关掉对应的 `:hover` 弹出与 `.sub:hover > .menu`（触屏没有鼠标离开，
   纯 `:hover` 会粘住关不掉）。
+- 会话页视觉覆盖 `src/viewer-extra.css`（按 `theme.css` 令牌重做浮层，覆盖上游 `viewer.css`）：
+  - 流程卡片：认证卡为白色 / 深色卡面 + 居中设备图标 / 名称 / ID + 大号验证码输入；取消 / 连接等宽；
+    「已结束」卡「关闭窗口 / 重新连接」等宽一行、`#btn-diag`（`viewer.js` 只在有诊断信息时显示）用 CSS `order`
+    排到按钮下方做低强调文字按钮；`#ended-warn` / `.ended-tips` / 断网卡片 / 重连胶囊均按令牌重做。
+  - 工具栏：竖屏（`< 600px`）用 7 列 × 2 行网格（第 1 行对方设备名 + 状态胶囊 + 收起，第 2 行画质 /
+    分辨率 / 可选显示器 / 全屏 / 发送文件 / 更多 / 断开）；宽屏（`min-width: 600px`）切回单行横向胶囊；
+    菜单保持浮层、快捷键子菜单改成内联展开，线路详情在竖屏落在整条工具栏下方（`top: calc(100% + 48px)`，
+    宽屏 `15px`）；宽屏覆盖规则在文件末尾再声明一次，避免被后写的竖屏基础规则盖掉。
+  - 传输面板（`viewer.js` 动态生成 `.tf` 行）按新卡片重做，`tf-remove` 在触屏上常显；右侧触控栏与键盘
+    面板改用令牌实底（深色近纯黑、浅色白），不透明、无毛玻璃。
 - 键盘输入面板 `src/keyboard.ts`：触屏设备在页面右侧插入可收起的竖排工具栏 `#side-toolbar`（从上到下：
   退格按钮 `#btn-backspace`、键盘图标 `#btn-osk`、收起把手 `#side-toolbar-toggle`；收起后只剩把手），点键盘图标
   打开底部 `#osk` 面板时右侧工具栏自动收起，面板下方「收起」按钮可关闭面板（同时收起系统输入法）。面板不压缩
@@ -59,8 +89,9 @@ WebCrypto SPAKE2 / `fmac` + 浏览器原生 `RTCPeerConnection` 连 Workbench �
   点「发送」时把文字写进系统剪贴板（Android 壳的 `window.DeskNative`，浏览器走 `navigator.clipboard`），
   由 `bridge.ts` 读剪贴板时派发的 `desk-web:clipboard-read` 事件确认 `viewer.js` 已把 `clip` 发往被控端，
   等 320ms 后在当前指针位置合成 Ctrl+V（`kd`/`ku`）粘贴，成功后清空文本框；剪贴板同步关闭 / 超时 / 读回内容
-  不一致时在状态位提示。面板与右侧工具栏均为不透明纯黑底（无毛玻璃）；右侧收起后的竖条把手与顶部收起把手同款
-  （52×16 / 16×52、纯黑底、同一边框与投影、14px 箭头）；右侧工具栏的收起把手可上下拖动调整纵向位置（位置按占屏高
+  不一致时在状态位提示。面板与右侧工具栏均为不透明实底（无毛玻璃；深色主题近纯黑、浅色主题白），面板顶部
+  带小把手 `.osk-grip`；右侧收起后的竖条把手与顶部收起把手同款（52×16 / 16×52、实底、同一边框与投影、
+  14px 箭头）；右侧工具栏的收起把手可上下拖动调整纵向位置（位置按占屏高
   比例存 `localStorage` 的 `desk-web.sideRailY`，收起 / 展开 / 转屏后按比例重新摆位，拖动超过 6px 算拖动、否则算
   点击展开 / 收起）；离开流式时面板自动收起。
 - `src/session.ts`（`RemoteSession`）：
@@ -135,15 +166,16 @@ WebCrypto SPAKE2 / `fmac` + 浏览器原生 `RTCPeerConnection` 连 Workbench �
 - 构建：`pnpm -F @workbench/desk-web build`（产物在 `apps/desk-web/dist/`，已忽略）。
 - 单测：`pnpm -F @workbench/desk-web test`（`src/spake2.test.ts` 跑 `auth-vectors.json` 全部向量；
   `src/history.test.ts` 覆盖连接历史的去重 / 排序 / 上限 / 坏数据与删改；`src/passwords.test.ts` 覆盖
-  `rememberDecision` 与固定密码存取；`src/session.test.ts` / `src/session-remember.test.ts` 覆盖自动认证
-  只发 fixed 份额、失败清除且不重试与手动勾选保存 / 不勾清除）；根 `pnpm test` 也会带上这个工程。
+  `rememberDecision` 与固定密码存取；`src/theme.test.ts` 覆盖主题解析 / 地址参数优先 / 存储读写 / 异常回退
+  与 `data-theme` 切换；`src/session.test.ts` / `src/session-remember.test.ts` 覆盖自动认证只发 fixed 份额、
+  失败清除且不重试与手动勾选保存 / 不勾清除）；根 `pnpm test` 也会带上这个工程。
 
 ## 涉及文件
 
 - `apps/desk-web/index.html`、`viewer.html`
 - `apps/desk-web/src/main.ts`、`viewer-main.ts`、`session.ts`、`session.test.ts`、`session-remember.test.ts`、
   `bridge.ts`、`history.ts`、`history.test.ts`、`passwords.ts`、`passwords.test.ts`、`touch.ts`、`keyboard.ts`、
-  `spake2.ts`、`spake2.test.ts`、`viewer-extra.css`、`landing.css`
+  `spake2.ts`、`spake2.test.ts`、`theme.ts`、`theme.test.ts`、`theme.css`、`viewer-extra.css`、`landing.css`
 - `apps/desk-web/vite.config.ts`、`vitest.config.ts`、`package.json`
 - `apps/desk-web/android/settings.gradle`、`build.gradle`、`gradle.properties`、`app/build.gradle`、
   `app/src/main/AndroidManifest.xml`、`app/src/main/java/com/muyian/deskweb/MainActivity.java`、

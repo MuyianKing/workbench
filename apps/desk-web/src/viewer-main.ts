@@ -6,8 +6,10 @@
 import { createBridge, notifyNetChanged } from './bridge'
 import { installVirtualKeyboard } from './keyboard'
 import { DEFAULT_SERVER, RemoteSession } from './session'
+import { applyTheme, readTheme } from './theme'
 import { installTouchInput } from './touch'
 import '@viewer/viewer.css'
+import './theme.css'
 import './viewer-extra.css'
 
 const isOnline = (): boolean => navigator.onLine !== false
@@ -20,6 +22,7 @@ function detectViewerPlatform(): string {
 }
 
 async function main(): Promise<void> {
+  applyTheme(readTheme(window.location.search))
   const params = new URLSearchParams(window.location.search)
   const peerId = (params.get('peerId') || '').replace(/\D/g, '')
   if (!/^\d{9}$/.test(peerId)) {

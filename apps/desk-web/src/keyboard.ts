@@ -64,6 +64,7 @@ export function installVirtualKeyboard(): void {
   panel.setAttribute('role', 'group')
   panel.setAttribute('aria-label', '键盘输入')
   panel.innerHTML = [
+    '<span class="osk-grip" aria-hidden="true"></span>',
     '<textarea id="osk-input" rows="1" placeholder="输入文字，发送后会粘贴到对方输入框" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>',
     '<div class="osk-bottom">',
     '<span id="osk-status" role="status"></span>',
