@@ -1,7 +1,7 @@
 /**
  * 给上游 `viewer.js` 垫的 `window.ppdesk`（ED）桥：浏览器版的宿主能力。
  *
- * 只实现 viewer.js / rtc-common.js 实际会调用的方法；图片 / 文件剪贴板（clipProbe 等）和拖拽不提供，
+ * 只实现 viewer.js / rtc-common.js 实际会调用的方法；图片 / 文件剪贴板（clipProbe 等）不提供，
  * viewer.js 对这些能力做了 typeof 判断，会自动降级。
  */
 
@@ -34,6 +34,9 @@ export interface DeskBridge {
   writeClipboard: (text: string) => Promise<void>
   /** 被控端能力（viewer.js 收到 ctrl 的 input-caps 后更新） */
   hostCaps: { text: boolean }
+  /** 弹出本机文件选择框（浏览器 input + Android 壳 onShowFileChooser），返回登记后的不透明 id */
+  pickFiles: () => Promise<Array<{ id: string, name: string, size: number }>>
+  readPickedFile: (id: string, offset: number, len: number) => Promise<ArrayBuffer>
   fileRecvStart: (id: string, name: string, size: number) => Promise<void>
   fileRecvWrite: (id: string, bytes: Uint8Array) => Promise<void>
   fileRecvFinish: (id: string) => Promise<string>
@@ -58,11 +61,64 @@ export function notifyNetChanged(online: boolean): void {
 interface DeskNative {
   getClipboardText?: () => string
   setClipboardText?: (text: string) => void
+  isOrientationLocked?: () => boolean
+  setOrientationLock?: (locked: boolean) => boolean
+  setGestureExclusionRect?: (left: number, top: number, right: number, bottom: number) => void
 }
 
 function deskNative(): DeskNative | null {
   const w = window as unknown as { DeskNative?: DeskNative }
   return w.DeskNative ?? null
+}
+
+/** Android 壳是否提供屏幕方向锁定（网页环境没有，锁定按钮不显示） */
+export function canLockOrientation(): boolean {
+  const native = deskNative()
+  return !!native && typeof native.setOrientationLock === 'function'
+}
+
+export function isOrientationLocked(): boolean {
+  const native = deskNative()
+  if (!native || typeof native.isOrientationLocked !== 'function')
+    return false
+  try {
+    return native.isOrientationLocked() === true
+  }
+  catch {
+    return false
+  }
+}
+
+/** 锁定当前横竖屏 / 解锁恢复自动旋转；返回壳层实际状态（进入会话页默认已锁定横屏） */
+export function setOrientationLock(locked: boolean): boolean {
+  const native = deskNative()
+  if (!native || typeof native.setOrientationLock !== 'function')
+    return false
+  try {
+    return native.setOrientationLock(locked) === true
+  }
+  catch {
+    return false
+  }
+}
+
+/**
+ * 把右侧工具栏把手的区域（CSS px）报给 Android 壳，排除在系统边缘手势 / 侧边栏之外；
+ * 传 null 清除。网页环境没有该能力时忽略。
+ */
+export function setGestureExclusionRect(rect: { left: number, top: number, right: number, bottom: number } | null): void {
+  const native = deskNative()
+  if (!native || typeof native.setGestureExclusionRect !== 'function')
+    return
+  try {
+    if (rect)
+      native.setGestureExclusionRect(rect.left, rect.top, rect.right, rect.bottom)
+    else
+      native.setGestureExclusionRect(0, 0, 0, 0)
+  }
+  catch {
+    // ignore
+  }
 }
 
 /** 通知虚拟键盘面板：viewer.js 刚读过本机剪贴板（准备同步给被控端），可以安排粘贴了 */
@@ -79,6 +135,78 @@ function notifyClipboardRead(ok: boolean, text = ''): void {
 
 export function createBridge(session: RemoteSession, platform: string, appName = 'Workbench Web'): DeskBridge {
   const files = new Map<string, PendingFile>()
+  const pickedFiles = new Map<string, File>()
+  let pickSeq = 0
+
+  /** 浏览器用隐藏的 <input type=file> 选文件；Android 壳由 WebChromeClient.onShowFileChooser 接住这个点击 */
+  function pickLocalFiles(): Promise<Array<{ id: string, name: string, size: number }>> {
+    return new Promise((resolve, reject) => {
+      if (typeof document === 'undefined')
+        return reject(new Error('当前环境不支持选择文件'))
+      const input = document.createElement('input')
+      input.type = 'file'
+      input.multiple = true
+      input.style.position = 'fixed'
+      input.style.left = '-9999px'
+      input.style.top = '-9999px'
+      input.style.opacity = '0'
+      let finished = false
+      let focusTimer: number | undefined
+      function onFocus(): void {
+        window.removeEventListener('focus', onFocus)
+        focusTimer = window.setTimeout(finish, 1200, input.files)
+      }
+      function finish(list: FileList | null): void {
+        if (finished)
+          return
+        finished = true
+        window.removeEventListener('focus', onFocus)
+        if (focusTimer !== undefined)
+          clearTimeout(focusTimer)
+        input.remove()
+        const picked: File[] = []
+        if (list) {
+          for (let i = 0; i < list.length; i++)
+            picked.push(list[i])
+        }
+        pickedFiles.clear()
+        resolve(picked.map((file) => {
+          const id = `pick-${Date.now()}-${++pickSeq}`
+          pickedFiles.set(id, file)
+          return { id, name: file.name, size: file.size }
+        }))
+      }
+      input.addEventListener('change', () => finish(input.files))
+      // 旧版 WebView 取消选择时可能不派 change / cancel，回到页面后用 focus 兜底收口
+      input.addEventListener('cancel', () => finish(null))
+      if (!('oncancel' in input))
+        window.addEventListener('focus', onFocus)
+      document.body.appendChild(input)
+      try {
+        input.click()
+      }
+      catch (e) {
+        if (focusTimer !== undefined)
+          clearTimeout(focusTimer)
+        window.removeEventListener('focus', onFocus)
+        input.remove()
+        reject(e instanceof Error
+          ? e
+          : new Error(String(e)))
+      }
+    })
+  }
+
+  function readBlob(blob: Blob): Promise<ArrayBuffer> {
+    if (typeof blob.arrayBuffer === 'function')
+      return blob.arrayBuffer()
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(reader.result as ArrayBuffer)
+      reader.onerror = () => reject(reader.error ?? new Error('读取文件失败'))
+      reader.readAsArrayBuffer(blob)
+    })
+  }
 
   return {
     platform,
@@ -191,6 +319,15 @@ export function createBridge(session: RemoteSession, platform: string, appName =
         // ignore
       }
       return Promise.resolve()
+    },
+    pickFiles: () => pickLocalFiles(),
+    readPickedFile: (id: string, offset: number, len: number) => {
+      const file = pickedFiles.get(String(id))
+      if (!file)
+        return Promise.reject(new Error('选中的文件已失效'))
+      const start = Math.max(0, Math.floor(Number(offset) || 0))
+      const length = Math.max(0, Math.floor(Number(len) || 0))
+      return readBlob(file.slice(start, start + length))
     },
     fileRecvStart: (id: string, name: string, size: number) => {
       files.set(String(id), {

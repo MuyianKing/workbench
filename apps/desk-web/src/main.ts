@@ -1,6 +1,19 @@
 import type { ThemeName } from './theme'
+import {
+  applyCursorScale,
+  CURSOR_SCALE_DEFAULT,
+  CURSOR_SIZE_STORAGE_KEY,
+  setCursorScale,
+  storedCursorScale,
+} from './cursor-size'
 import { clearConnectionHistory, formatDeviceId, readConnectionHistory, removeConnection } from './history'
 import { clearAllSavedPasswords, clearSavedPassword } from './passwords'
+import {
+  POINTER_SENSITIVITY_DEFAULT,
+  POINTER_SENSITIVITY_STORAGE_KEY,
+  setPointerSensitivity,
+  storedPointerSensitivity,
+} from './pointer-sensitivity'
 import { DEFAULT_SERVER } from './session'
 import { applyTheme, readTheme, setTheme } from './theme'
 import './theme.css'
@@ -29,6 +42,11 @@ const settingsForm = document.getElementById('settings-form') as HTMLFormElement
 const settingsError = document.getElementById('settings-error') as HTMLDivElement
 const serverInput = document.getElementById('server') as HTMLInputElement
 const serverReset = document.getElementById('server-reset') as HTMLButtonElement
+const cursorRange = document.getElementById('cursor-size') as HTMLInputElement
+const cursorValue = document.getElementById('cursor-size-value') as HTMLSpanElement
+const cursorPreviewHint = document.getElementById('cursor-preview-hint') as HTMLSpanElement
+const sensitivityRange = document.getElementById('pointer-sensitivity') as HTMLInputElement
+const sensitivityValue = document.getElementById('pointer-sensitivity-value') as HTMLSpanElement
 
 const themeButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-theme-choice]'))
 
@@ -178,12 +196,59 @@ function probeServer(): void {
   socket.onclose = () => finish('offline')
 }
 
+/* ================================================================ 鼠标大小 */
+
+let cursorScale = storedCursorScale()
+applyCursorScale(cursorScale)
+
+function cursorLabel(scale: number): string {
+  return scale === CURSOR_SCALE_DEFAULT
+    ? '小'
+    : `${scale.toFixed(1)}×`
+}
+
+function syncCursorControls(): void {
+  cursorRange.value = String(cursorScale)
+  cursorValue.textContent = cursorLabel(cursorScale)
+  cursorPreviewHint.textContent = cursorScale === CURSOR_SCALE_DEFAULT
+    ? '拖动下方滑块可预览实际大小'
+    : `当前 ${cursorLabel(cursorScale)} · 远程指针与触控指针同步放大`
+}
+
+// 拖动即生效并保存，与会话页的指针共用 --cursor-scale
+cursorRange.addEventListener('input', () => {
+  cursorScale = setCursorScale(Number(cursorRange.value))
+  syncCursorControls()
+})
+
+/* ================================================================ 鼠标灵敏度 */
+
+let pointerSensitivity = storedPointerSensitivity()
+
+function sensitivityLabel(scale: number): string {
+  return scale === POINTER_SENSITIVITY_DEFAULT
+    ? '快'
+    : `${scale.toFixed(1)}×`
+}
+
+function syncSensitivityControls(): void {
+  sensitivityRange.value = String(pointerSensitivity)
+  sensitivityValue.textContent = sensitivityLabel(pointerSensitivity)
+}
+
+sensitivityRange.addEventListener('input', () => {
+  pointerSensitivity = setPointerSensitivity(Number(sensitivityRange.value))
+  syncSensitivityControls()
+})
+
 /* ================================================================ 设置面板 */
 
 function syncSettingsControls(): void {
   serverInput.value = serverValue
   settingsError.textContent = ''
   syncThemeControls()
+  syncCursorControls()
+  syncSensitivityControls()
 }
 
 function openSettings(): void {
@@ -376,6 +441,15 @@ for (const event of ['pageshow', 'storage']) {
       if (se.key === STORE_THEME) {
         currentTheme = readTheme(window.location.search)
         applyCurrentTheme()
+      }
+      if (se.key === CURSOR_SIZE_STORAGE_KEY) {
+        cursorScale = storedCursorScale()
+        applyCursorScale(cursorScale)
+        syncCursorControls()
+      }
+      if (se.key === POINTER_SENSITIVITY_STORAGE_KEY) {
+        pointerSensitivity = storedPointerSensitivity()
+        syncSensitivityControls()
       }
       if (se.key !== STORE_HISTORY)
         return

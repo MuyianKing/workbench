@@ -1,0 +1,74 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="200"
+    android:viewportHeight="200">
+  <!-- 连接等待界面的机器人吉祥物：去掉地面阴影，按机身中心居中并等比缩进自适应图标安全区 -->
+  <group
+      android:pivotX="100"
+      android:pivotY="94"
+      android:scaleX="0.8"
+      android:scaleY="0.8"
+      android:translateY="6">
+    <path
+        android:pathData="M60,38 H140 A32,32 0 0 1 172,70 V118 A32,32 0 0 1 140,150 H60 A32,32 0 0 1 28,118 V70 A32,32 0 0 1 60,38 Z"
+        android:strokeColor="#3f5778"
+        android:strokeWidth="2.5">
+      <aapt:attr name="android:fillColor">
+        <gradient
+            android:type="linear"
+            android:startX="28"
+            android:startY="38"
+            android:endX="85.6"
+            android:endY="150">
+          <item android:color="#2a3d58" android:offset="0" />
+          <item android:color="#101a29" android:offset="1" />
+        </gradient>
+      </aapt:attr>
+    </path>
+    <path
+        android:pathData="M44,68 C44,52 58,42 74,42"
+        android:strokeAlpha="0.35"
+        android:strokeColor="#aac8ff"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.5" />
+    <path
+        android:pathData="M62,48 H138 A24,24 0 0 1 162,72 V116 A24,24 0 0 1 138,140 H62 A24,24 0 0 1 38,116 V72 A24,24 0 0 1 62,48 Z"
+        android:strokeColor="#16243a"
+        android:strokeWidth="1.5">
+      <aapt:attr name="android:fillColor">
+        <gradient
+            android:type="linear"
+            android:startX="38"
+            android:startY="48"
+            android:endX="112.4"
+            android:endY="140">
+          <item android:color="#0c1726" android:offset="0" />
+          <item android:color="#04080e" android:offset="1" />
+        </gradient>
+      </aapt:attr>
+    </path>
+    <path
+        android:fillAlpha="0.035"
+        android:fillColor="#ffffff"
+        android:pathData="M48,60 L80,53 L62,136 L48,136 Z" />
+    <path
+        android:pathData="M48,58 Q100,49 152,58"
+        android:strokeAlpha="0.10"
+        android:strokeColor="#ffffff"
+        android:strokeLineCap="round"
+        android:strokeWidth="4" />
+    <path
+        android:pathData="M70,74 L94,94 L70,114"
+        android:strokeColor="#f5f8ff"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="11" />
+    <path
+        android:pathData="M102,114 H130"
+        android:strokeColor="#5b9bff"
+        android:strokeLineCap="round"
+        android:strokeWidth="11" />
+  </group>
+</vector>

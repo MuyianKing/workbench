@@ -1,12 +1,19 @@
 /**
  * 手机浏览器 / WebView 的触屏适配（触控板式鼠标）：
  * - 指针独立于手指、始终显示：屏幕上的箭头就是远端鼠标位置，单指滑动按位移相对移动它
- *   （手指滑多少，指针在画面上就移多少，与真实鼠标 / 指针的关系一致）；远端的 #remote-cursor 隐藏并由这里同步位置；
- * - 单指点击：在当前指针位置左键单击（双击按间隔发 detail 2）；单指按住约 360ms 后按下左键进入拖动，
- *   移动手指拖动、抬手松开；单指滑动超过 6px 只移动指针、不点击；
+ *   （手指滑多少，指针在画面上就移多少，可经「鼠标灵敏度」倍率 0.5~2.0 调整）；远端的 #remote-cursor 隐藏并由这里同步位置；
+ * - 单指短按：在当前指针位置左键单击；同一位置约 400ms 内再次短按不向远端发点击，而是在双击位置
+ *   打开 30×200 的滚动区（`#touch-scroll-pad`，命中区扩大到 44×200），在区内上下滑动合成鼠标滚轮事件
+ *   （作用在当前指针位置，不移动指针）；单指按住约 360ms 后按下左键进入拖动，移动手指拖动、抬手松开；
+ *   单指滑动超过 6px 只移动指针、不点击；
  * - 双指：轻点右击；捏合 / 双指平移只改本地 #video 的 CSS transform（缩放 1~5 倍），不向远端发指令；
  *   缩放后 viewer.js 用 getBoundingClientRect() 计算坐标，指针与远端位置自动对齐。
+ * - 铺满模式（`body.fill-screen`）：`#video` 用 object-fit: cover，内容框按 max 缩放计算（与 viewer-main 的
+ *   EDRtc 覆盖保持一致）。
  */
+
+import { isFillScreen } from './fill-screen'
+import { POINTER_SENSITIVITY_STORAGE_KEY, storedPointerSensitivity } from './pointer-sensitivity'
 
 interface Point { x: number, y: number }
 
@@ -18,7 +25,14 @@ const PINCH_MOVE_PX = 8
 const HOLD_DRAG_MS = 360
 const TWO_FINGER_TAP_MS = 400
 const CLICK_FLASH_MS = 120
-const DOUBLE_CLICK_MS = 400
+const DOUBLE_TAP_MS = 400
+const DOUBLE_TAP_DIST_PX = 44
+// 滚动区视觉 30×200（viewer-extra.css），触摸命中区横向扩大到 44
+const SCROLL_PAD_WIDTH = 44
+const SCROLL_PAD_HEIGHT = 200
+const SCROLL_PAD_MARGIN = 8
+// 手指位移（CSS px）→ 滚轮 delta：80px 行程约 6.4 格（Windows 每格 120 单位，浏览器约 100 delta）
+const WHEEL_SENSITIVITY = 8
 
 function dispatchMouseAt(target: EventTarget, type: string, p: Point, buttons: number, button = 0, detail = 1): void {
   target.dispatchEvent(new MouseEvent(type, {
@@ -46,6 +60,22 @@ function distance(a: Touch, b: Touch): number {
 
 function clamp(v: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, v))
+}
+
+function findTouch(list: TouchList, id: number): Touch | null {
+  for (let i = 0; i < list.length; i++) {
+    const t = list.item(i)
+    if (t && t.identifier === id)
+      return t
+  }
+  return null
+}
+
+function safeInset(name: string): number {
+  const value = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name))
+  return Number.isFinite(value)
+    ? value
+    : 0
 }
 
 interface SingleState {
@@ -129,6 +159,17 @@ export function installTouchInput(): void {
   document.body.appendChild(cursorEl)
   const remoteCursorEl = document.getElementById('remote-cursor')
 
+  const scrollPad = document.createElement('div')
+  scrollPad.id = 'touch-scroll-pad'
+  scrollPad.innerHTML = [
+    '<div class="scroll-pad-visual" aria-hidden="true">',
+    '<svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg>',
+    '<span class="scroll-pad-grip"></span>',
+    '<svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>',
+    '</div>',
+  ].join('')
+  document.body.appendChild(scrollPad)
+
   let zoom = MIN_ZOOM
   let tx = 0
   let ty = 0
@@ -141,12 +182,25 @@ export function installTouchInput(): void {
   let notifyRaf = 0
   // 远端鼠标位置（0..1 画面坐标），进入流式默认居中；本地相对移动与远端光标消息都会更新它
   let pointerNorm: Point = { x: 0.5, y: 0.5 }
+  let pointerSensitivity = storedPointerSensitivity()
   let pointerShown = false
   let wasStreaming = false
-  let clickCount = 0
-  let lastClickAt = 0
+  let lastTapAt = 0
+  let lastTapPoint: Point | null = null
+  let scrollPadOpen = false
+  let scrollPadTouchId: number | null = null
+  let scrollPadLast: Point | null = null
+  let wheelAccumX = 0
+  let wheelAccumY = 0
 
   const streaming = (): boolean => document.body.classList.contains('state-streaming')
+
+  /** object-fit: contain（留黑边）或 cover（铺满裁切）下的内容缩放系数 */
+  function contentScale(rect: { width: number, height: number }, vw: number, vh: number): number {
+    return isFillScreen()
+      ? Math.max(rect.width / vw, rect.height / vh)
+      : Math.min(rect.width / vw, rect.height / vh)
+  }
 
   function mapClientToNorm(p: Point): Point | null {
     const v = video as HTMLVideoElement
@@ -155,7 +209,7 @@ export function installTouchInput(): void {
     const vh = v.videoHeight
     if (!vw || !vh || !rect.width || !rect.height)
       return null
-    const scale = Math.min(rect.width / vw, rect.height / vh)
+    const scale = contentScale(rect, vw, vh)
     const cw = vw * scale
     const ch = vh * scale
     const left = rect.left + (rect.width - cw) / 2
@@ -167,7 +221,7 @@ export function installTouchInput(): void {
     return { x, y }
   }
 
-  /** 画面内容区域（考虑 object-fit:contain 黑边与缩放 transform）在屏幕上的尺寸与左上角 */
+  /** 画面内容区域（考虑 object-fit 黑边 / 裁切与缩放 transform）在屏幕上的尺寸与左上角 */
   function pictureBox(): { left: number, top: number, width: number, height: number } | null {
     const v = video as HTMLVideoElement
     const rect = video.getBoundingClientRect()
@@ -175,7 +229,7 @@ export function installTouchInput(): void {
     const vh = v.videoHeight
     if (!vw || !vh || !rect.width || !rect.height)
       return null
-    const scale = Math.min(rect.width / vw, rect.height / vh)
+    const scale = contentScale(rect, vw, vh)
     const cw = vw * scale
     const ch = vh * scale
     if (!cw || !ch)
@@ -211,13 +265,13 @@ export function installTouchInput(): void {
     }
   }
 
-  /** 手指位移（屏幕像素）→ 指针相对移动同样的屏幕距离；返回指针是否真的动了 */
+  /** 手指位移（屏幕像素）→ 指针相对移动（按鼠标灵敏度倍率换算）；返回指针是否真的动了 */
   function movePointerBy(dx: number, dy: number): boolean {
     const box = pictureBox()
     if (!box)
       return false
-    const nx = clamp(pointerNorm.x + dx / box.width, 0, 1)
-    const ny = clamp(pointerNorm.y + dy / box.height, 0, 1)
+    const nx = clamp(pointerNorm.x + (dx * pointerSensitivity) / box.width, 0, 1)
+    const ny = clamp(pointerNorm.y + (dy * pointerSensitivity) / box.height, 0, 1)
     if (nx === pointerNorm.x && ny === pointerNorm.y)
       return false
     pointerNorm = { x: nx, y: ny }
@@ -264,21 +318,113 @@ export function installTouchInput(): void {
     const pt = normToClient(pointerNorm)
     if (!pt)
       return
-    let detail = 1
-    if (button === 0) {
-      const now = Date.now()
-      clickCount = now - lastClickAt < DOUBLE_CLICK_MS
-        ? clickCount + 1
-        : 1
-      lastClickAt = now
-      detail = Math.min(3, clickCount)
-    }
     dispatchMouseAt(video, 'mousedown', pt, button === 0
       ? 1
-      : 2, button, detail)
-    dispatchMouseAt(video, 'mouseup', pt, 0, button, detail)
+      : 2, button, 1)
+    dispatchMouseAt(video, 'mouseup', pt, 0, button, 1)
     flashClick()
   }
+
+  /** 合成 wheel 事件：作用在当前指针位置（viewer.js 按事件坐标检查是否在画面内并转发 wh） */
+  function dispatchWheel(dx: number, dy: number): void {
+    if (!streaming())
+      return
+    const pt = normToClient(pointerNorm)
+    if (!pt)
+      return
+    video.dispatchEvent(new WheelEvent('wheel', {
+      bubbles: true,
+      cancelable: true,
+      clientX: pt.x,
+      clientY: pt.y,
+      deltaX: dx,
+      deltaY: dy,
+      deltaMode: 0,
+    }))
+  }
+
+  function openScrollPad(p: Point): void {
+    if (!streaming())
+      return
+    const margin = SCROLL_PAD_MARGIN
+    const minLeft = safeInset('--safe-left') + margin
+    const maxLeft = Math.max(minLeft, window.innerWidth - safeInset('--safe-right') - SCROLL_PAD_WIDTH - margin)
+    const minTop = safeInset('--safe-top') + margin
+    const maxTop = Math.max(minTop, window.innerHeight - safeInset('--safe-bottom') - SCROLL_PAD_HEIGHT - margin)
+    scrollPad.style.left = `${Math.round(clamp(p.x - SCROLL_PAD_WIDTH / 2, minLeft, maxLeft))}px`
+    scrollPad.style.top = `${Math.round(clamp(p.y - SCROLL_PAD_HEIGHT / 2, minTop, maxTop))}px`
+    scrollPad.classList.add('show')
+    scrollPadOpen = true
+    scrollPadTouchId = null
+    scrollPadLast = null
+    wheelAccumX = 0
+    wheelAccumY = 0
+    lastTapAt = 0
+    lastTapPoint = null
+  }
+
+  function closeScrollPad(): void {
+    if (!scrollPadOpen)
+      return
+    scrollPadOpen = false
+    scrollPadTouchId = null
+    scrollPadLast = null
+    wheelAccumX = 0
+    wheelAccumY = 0
+    scrollPad.classList.remove('show', 'active')
+    lastTapAt = 0
+    lastTapPoint = null
+  }
+
+  scrollPad.addEventListener('touchstart', (e) => {
+    if (!streaming() || e.touches.length !== 1)
+      return
+    e.preventDefault()
+    e.stopPropagation()
+    const t = e.touches[0]
+    scrollPadTouchId = t.identifier
+    scrollPadLast = touchPoint(t)
+    wheelAccumX = 0
+    wheelAccumY = 0
+    scrollPad.classList.add('active')
+  }, { passive: false })
+
+  scrollPad.addEventListener('touchmove', (e) => {
+    if (!scrollPadOpen || scrollPadTouchId === null)
+      return
+    e.preventDefault()
+    e.stopPropagation()
+    const t = findTouch(e.touches, scrollPadTouchId)
+    if (!t)
+      return
+    const p = touchPoint(t)
+    const last = scrollPadLast
+    scrollPadLast = p
+    if (!last)
+      return
+    // 手指上滑 = 页面向上滚（deltaY 为负）；横向同理
+    wheelAccumX += (p.x - last.x) * WHEEL_SENSITIVITY
+    wheelAccumY += (p.y - last.y) * WHEEL_SENSITIVITY
+    const dx = Math.trunc(wheelAccumX)
+    const dy = Math.trunc(wheelAccumY)
+    if (dx || dy) {
+      wheelAccumX -= dx
+      wheelAccumY -= dy
+      dispatchWheel(dx, dy)
+    }
+  }, { passive: false })
+
+  const onScrollPadTouchEnd = (e: TouchEvent): void => {
+    if (scrollPadTouchId === null || findTouch(e.touches, scrollPadTouchId))
+      return
+    e.preventDefault()
+    e.stopPropagation()
+    scrollPadTouchId = null
+    scrollPadLast = null
+    scrollPad.classList.remove('active')
+  }
+  scrollPad.addEventListener('touchend', onScrollPadTouchEnd, { passive: false })
+  scrollPad.addEventListener('touchcancel', onScrollPadTouchEnd, { passive: false })
 
   /** 远端自己移动鼠标（上游 #remote-cursor 更新了 transform）：把独立指针同步过去 */
   function syncRemoteCursor(): void {
@@ -360,6 +506,8 @@ export function installTouchInput(): void {
     ghost = false
     ghostStart = null
     pendingRightTap = false
+    lastTapAt = 0
+    lastTapPoint = null
     const a = e.touches[0]
     const b = e.touches[1]
     const rect = video.getBoundingClientRect()
@@ -406,28 +554,50 @@ export function installTouchInput(): void {
         return
       single.moved = true
       window.clearTimeout(single.holdTimer)
+      lastTapAt = 0
+      lastTapPoint = null
       moveAndNotify(p.x - single.start.x, p.y - single.start.y, single.down)
       return
     }
     moveAndNotify(dx, dy, single.down)
   }
 
-  /** 结束单指：拖动中抬手松开左键；短按在当前指针位置点击；划过（moved）什么都不点 */
+  /** 结束单指：拖动中抬手松开左键；短按在当前指针位置点击；同一位置二次短按打开滚动区；划过（moved）什么都不点 */
   function singleOff(doClick: boolean): void {
     if (!single)
       return
     const s = single
     single = null
     window.clearTimeout(s.holdTimer)
-    if (s.down)
+    if (s.down) {
       releasePointer(0)
-    else if (doClick && !s.moved && streaming())
-      clickPointer(0)
+      lastTapAt = 0
+      lastTapPoint = null
+    }
+    else if (doClick && !s.moved && streaming()) {
+      const now = Date.now()
+      const tap = s.start
+      if (lastTapPoint
+        && now - lastTapAt <= DOUBLE_TAP_MS
+        && Math.hypot(tap.x - lastTapPoint.x, tap.y - lastTapPoint.y) <= DOUBLE_TAP_DIST_PX) {
+        openScrollPad(tap)
+      }
+      else {
+        lastTapAt = now
+        lastTapPoint = tap
+        clickPointer(0)
+      }
+    }
   }
 
   video.addEventListener('touchstart', (e) => {
     if (!streaming())
       return
+    if (scrollPadOpen) {
+      e.preventDefault()
+      closeScrollPad()
+      return
+    }
     if (e.touches.length >= 2) {
       e.preventDefault()
       if (!pinch)
@@ -548,14 +718,20 @@ export function installTouchInput(): void {
   }
 
   window.addEventListener('resize', () => {
+    closeScrollPad()
     if (Math.abs(zoom - MIN_ZOOM) > 0.001 || tx !== 0 || ty !== 0)
       resetView()
     else
       renderPointer()
   })
+  window.addEventListener('storage', (e) => {
+    if (e.key === POINTER_SENSITIVITY_STORAGE_KEY)
+      pointerSensitivity = storedPointerSensitivity()
+  })
   // 虚拟键盘打开 / 转屏 / 窗口尺寸变化会让 stage 收缩或放大，指针要重新投影并复位缩放
   if ('ResizeObserver' in window) {
     new ResizeObserver(() => {
+      closeScrollPad()
       if (Math.abs(zoom - MIN_ZOOM) > 0.001 || tx !== 0 || ty !== 0) {
         resetView()
       }
@@ -573,6 +749,9 @@ export function installTouchInput(): void {
       ghost = false
       pendingRightTap = false
       ghostStart = null
+      lastTapAt = 0
+      lastTapPoint = null
+      closeScrollPad()
       cursorEl.classList.remove('pressed', 'clicked')
       if (Math.abs(zoom - MIN_ZOOM) > 0.001 || tx !== 0 || ty !== 0)
         resetView()
@@ -582,6 +761,8 @@ export function installTouchInput(): void {
     else if (!wasStreaming) {
       pointerNorm = { x: 0.5, y: 0.5 }
     }
+    if (document.body.classList.contains('osk-open'))
+      closeScrollPad()
     wasStreaming = now
     renderPointer()
   })

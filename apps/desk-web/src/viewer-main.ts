@@ -4,6 +4,8 @@
  */
 
 import { createBridge, notifyNetChanged } from './bridge'
+import { applyCursorScale, storedCursorScale } from './cursor-size'
+import { installFillScreen } from './fill-screen'
 import { installVirtualKeyboard } from './keyboard'
 import { DEFAULT_SERVER, RemoteSession } from './session'
 import { applyTheme, readTheme } from './theme'
@@ -21,8 +23,81 @@ function detectViewerPlatform(): string {
   return 'android'
 }
 
+interface RtcFitApi {
+  mapToVideo?: (clientX: number, clientY: number, rect: DOMRectReadOnly, vw: number, vh: number) => { x: number, y: number, inside: boolean } | null
+  videoToElement?: (x: number, y: number, rect: DOMRectReadOnly, vw: number, vh: number) => { left: number, top: number } | null
+  [key: string]: unknown
+}
+
+/**
+ * 铺满模式（body.fill-screen）下 `#video` 改用 `object-fit: cover`，上游的 contain 坐标换算会错位；
+ * 这里在 viewer.js 加载前用带覆盖逻辑的新对象替换 `window.EDRtc`（上游对象被 Object.freeze，不能直接改属性），
+ * 按当前模式选 min（contain）或 max（cover）缩放。
+ */
+function installFillMapping(): void {
+  const holder = window as unknown as { EDRtc?: RtcFitApi }
+  const api = holder.EDRtc
+  const originalMap = api?.mapToVideo
+  const originalVideoToElement = api?.videoToElement
+  if (!api || !originalMap || !originalVideoToElement)
+    return
+  const isFill = (): boolean => document.body.classList.contains('fill-screen')
+  holder.EDRtc = {
+    ...api,
+    mapToVideo: (clientX, clientY, rect, vw, vh) => {
+      if (!isFill())
+        return originalMap(clientX, clientY, rect, vw, vh)
+      if (!vw || !vh || !rect || !rect.width || !rect.height)
+        return null
+      const scale = Math.max(rect.width / vw, rect.height / vh)
+      const cw = vw * scale
+      const ch = vh * scale
+      const left = rect.left + (rect.width - cw) / 2
+      const top = rect.top + (rect.height - ch) / 2
+      const x = (clientX - left) / cw
+      const y = (clientY - top) / ch
+      return { x, y, inside: x >= 0 && x <= 1 && y >= 0 && y <= 1 }
+    },
+    videoToElement: (x, y, rect, vw, vh) => {
+      if (!isFill())
+        return originalVideoToElement(x, y, rect, vw, vh)
+      if (!vw || !vh || !rect || !rect.width || !rect.height || !Number.isFinite(x) || !Number.isFinite(y))
+        return null
+      const scale = Math.max(rect.width / vw, rect.height / vh)
+      const cw = vw * scale
+      const ch = vh * scale
+      return {
+        left: (rect.width - cw) / 2 + x * cw,
+        top: (rect.height - ch) / 2 + y * ch,
+      }
+    },
+  }
+}
+
+/** 顶栏线路胶囊不显示 IPv4 / IPv6（只保留中转 / ⚠；协议族仍在悬停详情 #net-pop 里） */
+function installToolbarPathCleanup(): void {
+  const el = document.getElementById('st-path')
+  if (!el)
+    return
+  const clean = (): void => {
+    const text = el.textContent || ''
+    const next = text
+      .replace(/\bIPv[46]\b/g, '')
+      .replace(/\s{2,}/g, ' ')
+      .replace(/\s*·\s*·\s*/g, ' · ')
+      .replace(/^[\s·]+|[\s·]+$/g, '')
+      .trim()
+    if (next !== text)
+      el.textContent = next
+  }
+  new MutationObserver(clean).observe(el, { childList: true, characterData: true, subtree: true })
+  clean()
+}
+
 async function main(): Promise<void> {
   applyTheme(readTheme(window.location.search))
+  applyCursorScale(storedCursorScale())
+  installFillScreen()
   const params = new URLSearchParams(window.location.search)
   const peerId = (params.get('peerId') || '').replace(/\D/g, '')
   if (!/^\d{9}$/.test(peerId)) {
@@ -71,6 +146,7 @@ async function main(): Promise<void> {
   await import('@viewer/i18n.js')
   // @ts-expect-error 上游普通脚本
   await import('@viewer/rtc-common.js')
+  installFillMapping()
 
   ;(window as unknown as { ppdesk?: unknown }).ppdesk = createBridge(session, platform, appName)
 
@@ -86,6 +162,7 @@ async function main(): Promise<void> {
   // @ts-expect-error 上游普通脚本
   await import('@viewer/viewer.js')
 
+  installToolbarPathCleanup()
   installTouchInput()
   installVirtualKeyboard()
   session.start()

@@ -4,16 +4,21 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <title>Workbench 远程 · 网页控制端</title>
-  <script>
-    // 首帧前先套主题，避免浅色下闪一下深色；与 src/theme.ts 同一份规则（地址参数 > 本机存储 > 深色）
-    (function () {
-      try {
-        var q = new URLSearchParams(location.search).get('theme')
-        var t = (q === 'light' || q === 'dark') ? q : localStorage.getItem('desk-web.theme')
-        if (t === 'light') document.documentElement.dataset.theme = 'light'
-      } catch (e) { /* ignore */ }
-    })()
-  </script>
+      <script>
+        // 首帧前先套主题，避免闪一下默认样式；与 src/theme.ts 同一份规则（地址参数 > 本机存储 > 浅色）
+        (function () {
+          try {
+            var q = new URLSearchParams(location.search).get('theme')
+            var t = (q === 'light' || q === 'dark') ? q : localStorage.getItem('desk-web.theme')
+            if (t !== 'dark') document.documentElement.dataset.theme = 'light'
+            var v = parseFloat(localStorage.getItem('desk-web.cursorSize'))
+            if (isFinite(v)) {
+              v = Math.min(1.5, Math.max(0.5, Math.round(v * 10) / 10))
+              document.documentElement.style.setProperty('--cursor-scale', String(v))
+            }
+          } catch (e) { /* ignore */ }
+        })()
+      </script>
 </head>
 <body>
   <main class="landing">
@@ -81,9 +86,31 @@
               <span>深色 / 浅色</span>
             </div>
             <div class="segmented" role="group" aria-label="外观主题">
-              <button type="button" data-theme-choice="dark" aria-pressed="true">深色</button>
-              <button type="button" data-theme-choice="light" aria-pressed="false">浅色</button>
+              <button type="button" data-theme-choice="dark" aria-pressed="false">深色</button>
+              <button type="button" data-theme-choice="light" aria-pressed="true">浅色</button>
             </div>
+          </div>
+          <div class="field">
+            <div class="field-head">
+              <label for="cursor-size">鼠标大小</label>
+              <span id="cursor-size-value">小</span>
+            </div>
+            <div class="cursor-preview" aria-hidden="true">
+              <div class="cursor-preview-stage">
+                <svg class="cursor-preview-arrow" viewBox="0 0 16 22"><path d="M1 1v17l4.2-4.1 2.9 6.6 2.6-1.1-2.9-6.5H14z"/></svg>
+              </div>
+              <span class="cursor-preview-hint" id="cursor-preview-hint">拖动下方滑块可预览实际大小</span>
+            </div>
+            <input id="cursor-size" class="cursor-range" type="range" min="0.5" max="1.5" step="0.1" value="0.5" aria-label="鼠标大小">
+            <div class="cursor-range-marks" aria-hidden="true"><span>小</span><span>中等</span><span>最大</span></div>
+          </div>
+          <div class="field">
+            <div class="field-head">
+              <label for="pointer-sensitivity">鼠标灵敏度</label>
+              <span id="pointer-sensitivity-value">快</span>
+            </div>
+            <input id="pointer-sensitivity" class="cursor-range" type="range" min="0.5" max="2" step="0.1" value="2" aria-label="鼠标灵敏度">
+            <div class="cursor-range-marks" aria-hidden="true"><span>慢</span><span>标准</span><span>快</span></div>
           </div>
           <div class="field">
             <div class="field-head">

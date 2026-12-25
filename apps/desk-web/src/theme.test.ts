@@ -60,9 +60,10 @@ describe('readTheme', () => {
     expect(readTheme('?theme=light', memoryStorage({ [THEME_STORAGE_KEY]: 'dark' }))).toBe('light')
   })
 
-  it('无地址参数时取本机存储，最后回落深色', () => {
+  it('无地址参数时取本机存储，最后回落浅色', () => {
     expect(readTheme('', memoryStorage({ [THEME_STORAGE_KEY]: 'light' }))).toBe('light')
-    expect(readTheme('', memoryStorage())).toBe('dark')
+    expect(readTheme('', memoryStorage({ [THEME_STORAGE_KEY]: 'dark' }))).toBe('dark')
+    expect(readTheme('', memoryStorage())).toBe('light')
     expect(readTheme('?theme=auto', memoryStorage({ [THEME_STORAGE_KEY]: 'light' }))).toBe('light')
   })
 })

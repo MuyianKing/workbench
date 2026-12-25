@@ -8,6 +8,23 @@
 
 * { box-sizing: border-box; }
 
+/* 铺满屏幕（右侧工具栏切换）：裁切覆盖整屏，映射由 viewer-main.ts / touch.ts 按 max 缩放计算 */
+body.fill-screen #video { object-fit: cover; }
+
+/* 会话页竖屏显示系统栏时：顶部 / 底部系统栏区域铺黑色（会话页固定深色主题），图标由壳层切成浅色 */
+html.viewer-themed-bars::before,
+html.viewer-themed-bars::after {
+  content: '';
+  position: fixed;
+  left: 0;
+  right: 0;
+  z-index: 1000;
+  background: #000;
+  pointer-events: none;
+}
+html.viewer-themed-bars::before { top: 0; height: var(--safe-top); }
+html.viewer-themed-bars::after { bottom: 0; height: var(--safe-bottom); }
+
 /* 安全区：Android 壳把挖孔安全边距写成 --safe-*；手机浏览器走 env() 回退（见 theme.css） */
 
 /* ================================================================ 流程卡片（连接 / 验证 / 等待 / 结束） */
@@ -328,17 +345,14 @@ svg.mascot { width: 108px; height: 108px; }
   top: calc(8px + var(--safe-top));
   left: 0;
   right: 0;
-  padding: 0 calc(8px + var(--safe-right)) 0 calc(8px + var(--safe-left));
+  padding: 0 calc(8px + max(var(--safe-left), var(--safe-right)));
 }
 #toolbar-wrap.collapsed { top: var(--safe-top); }
 
 #toolbar {
-  display: grid;
-  grid-template-columns: auto auto auto minmax(8px, 1fr) auto auto auto auto;
-  grid-template-rows: 30px 32px;
+  display: flex;
   align-items: center;
-  gap: 2px 1px;
-  flex-wrap: nowrap;
+  gap: 0;
   width: min(374px, 100%);
   max-width: 100%;
   margin-top: 0;
@@ -354,16 +368,7 @@ svg.mascot { width: 108px; height: 108px; }
   overflow: visible;
 }
 
-#tb-peer { grid-row: 1; grid-column: 1; justify-self: start; }
-#tb-stats { grid-row: 1; grid-column: 2; justify-self: start; }
-#btn-collapse { grid-row: 1; grid-column: 8; justify-self: end; }
-#menu-quality { grid-row: 2; grid-column: 1; justify-self: start; }
-#menu-res { grid-row: 2; grid-column: 2; justify-self: start; }
-#menu-display { grid-row: 2; grid-column: 3; justify-self: start; }
-#btn-fullscreen { grid-row: 2; grid-column: 5; justify-self: end; }
-#btn-file { grid-row: 2; grid-column: 6; justify-self: end; }
-#menu-more { grid-row: 2; grid-column: 7; justify-self: end; }
-#btn-disconnect { grid-row: 2; grid-column: 8; justify-self: end; }
+#btn-fullscreen { display: none; }
 
 #toolbar > .tb-sep { display: none; }
 #toolbar .tb-item.open > .tb-btn { background: var(--hover-strong); }
@@ -404,6 +409,7 @@ svg.mascot { width: 108px; height: 108px; }
 .tb-stats .path.direct { color: var(--ok); }
 .tb-stats .path.relay { color: var(--warn); }
 .tb-stats .path:empty { display: none; }
+.tb-stats .path:empty + .st-sep { display: none; }
 .tb-stats .st-sep { display: inline; color: var(--ink-3); }
 .tb-stats .st-dot { color: var(--ink-3); }
 .tb-stats .good { color: var(--ok); }
@@ -438,18 +444,41 @@ svg.mascot { width: 108px; height: 108px; }
 .tb-btn.danger:hover { background: var(--danger-soft); }
 .tb-btn.active { color: var(--accent); }
 
-#btn-file { width: 30px; padding: 0; }
-#btn-file > span { display: none; }
-#menu-more > .tb-btn { width: 30px; padding: 0; }
-#menu-more > .tb-btn > span,
+#btn-file { width: auto; }
+#btn-file > span { display: inline; }
+#menu-more > .tb-btn { width: auto; }
+#menu-more > .tb-btn > span { display: inline; }
 #menu-more > .tb-btn > .caret { display: none; }
 #btn-collapse { width: 30px; padding: 0; margin-left: 0; border: 0; border-radius: 8px; background: transparent; box-shadow: none; color: var(--ink); }
 #btn-collapse > span { display: none; }
 #btn-collapse:hover { background: var(--hover); color: var(--ink); }
 
-#menu-display > .tb-btn { width: 30px; padding: 0; }
-#menu-display > .tb-btn > span,
-#menu-display > .tb-btn > .caret { display: none; }
+/* 竖屏两行：
+   第 1 行绝对定位在顶部：对方设备名 + 状态胶囊靠左，可选显示器 + 收起靠右；
+   第 2 行保持 flex 流（画质 / 分辨率 / 发送 / 更多 / 断开），space-between 让相邻按钮间隙完全相等，
+   首尾与工具栏左右内边距齐平（与左侧设备名、右侧收起按钮对齐） */
+@media (max-width: 599px) {
+  #toolbar {
+    position: relative;
+    justify-content: space-between;
+    height: 72px;
+    padding: 36px 4px 4px;
+  }
+  #tb-peer { position: absolute; left: 4px; top: 4px; height: 30px; max-width: 28%; }
+  /* 不能 overflow:hidden：.net-pop 绝对定位在 #tb-stats 里面，裁切会把线路详情整个裁没 */
+  #tb-stats { position: absolute; left: 32%; top: 7px; width: max-content; max-width: 34%; }
+  #tb-stats #st-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  #menu-display { position: absolute; right: 38px; top: 4px; }
+  /* 竖屏显示器按钮靠右，菜单改为右对齐向左展开，避免右侧被屏幕裁掉 */
+  #menu-display > .menu { left: auto; right: 0; }
+  #btn-collapse { position: absolute; right: 4px; top: 4px; }
+
+  /* 竖屏菜单项收紧内边距 / 字号，显示器按钮显示名称并隐藏箭头 */
+  #menu-quality > .tb-btn,
+  #menu-res > .tb-btn { gap: 2px; padding: 0 3px; font-size: 11px; }
+  #menu-display > .tb-btn { gap: 3px; padding: 0 4px; font-size: 11px; }
+  #menu-display > .tb-btn > .caret { display: none; }
+}
 
 #btn-fullscreen .ic-exit { display: none; }
 body.fullscreen #btn-fullscreen .ic-exit { display: block; }
@@ -494,7 +523,6 @@ body.fullscreen #btn-fullscreen .ic-enter { display: none; }
   #menu-display { order: 4; }
   #menu-quality { order: 5; }
   #menu-res { order: 6; }
-  #btn-fullscreen { order: 7; }
   #btn-file { order: 8; }
   #menu-more { order: 9; }
   #btn-disconnect { order: 20; }
@@ -669,7 +697,7 @@ body.fullscreen #btn-fullscreen .ic-enter { display: none; }
 
 #side-toolbar {
   position: fixed;
-  top: 50%;
+  top: 0;
   right: calc(8px + var(--safe-right));
   z-index: 28;
   display: none;
@@ -682,7 +710,12 @@ body.fullscreen #btn-fullscreen .ic-enter { display: none; }
   background: var(--panel-solid);
   box-shadow: var(--stack-shadow);
   color: var(--ink);
-  transform: translateY(-50%);
+  /* 位置由 JS 用 transform 驱动（避免拖动时改 top 触发整页布局）；竖滑不被浏览器当成滚动 / 手势 */
+  transform: translate3d(0, calc(50vh - 50%), 0);
+  will-change: transform;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
 body.state-streaming #side-toolbar { display: flex; }
 
@@ -703,6 +736,12 @@ body.state-streaming #side-toolbar { display: flex; }
 .side-btn:active,
 .side-btn.active { background: var(--accent-soft); color: var(--accent); }
 .side-btn svg { width: 18px; height: 18px; flex: none; }
+#btn-fill-screen .ic-fill { display: none; }
+#btn-fill-screen.active .ic-fill { display: block; }
+#btn-fill-screen.active .ic-fit { display: none; }
+#btn-orient-lock .ic-lock { display: none; }
+#btn-orient-lock.active .ic-unlock { display: none; }
+#btn-orient-lock.active .ic-lock { display: block; }
 
 .side-toggle { height: 24px; border-radius: 7px; background: var(--hover); }
 .side-toggle svg { width: 13px; height: 13px; transition: transform 0.15s; }
@@ -732,14 +771,14 @@ body.state-streaming #side-toolbar { display: flex; }
 
 #osk {
   position: fixed;
-  left: var(--safe-left);
-  right: var(--safe-right);
+  left: 0;
+  right: 0;
   bottom: 0;
   z-index: 26;
   display: none;
   flex-direction: column;
   gap: 8px;
-  padding: 7px 12px calc(10px + var(--safe-bottom));
+  padding: 7px 10px calc(10px + var(--safe-bottom));
   border-top: 1px solid var(--line-strong);
   border-radius: 18px 18px 0 0;
   background: var(--panel-solid);
@@ -995,8 +1034,8 @@ body.touch-input #remote-cursor { display: none !important; }
 
 #touch-cursor svg {
   display: block;
-  width: 24px;
-  height: 34px;
+  width: calc(24px * var(--cursor-scale, 0.5));
+  height: calc(34px * var(--cursor-scale, 0.5));
   fill: #fff;
   stroke: #0a1220;
   stroke-width: 1.4;
@@ -1004,8 +1043,66 @@ body.touch-input #remote-cursor { display: none !important; }
   transform-origin: 2px 2px;
   transition: transform 0.08s;
 }
+#remote-cursor svg {
+  width: calc(16px * var(--cursor-scale, 0.5));
+  height: calc(22px * var(--cursor-scale, 0.5));
+}
 #touch-cursor.pressed svg,
 #touch-cursor.clicked svg { transform: scale(0.82); }
+
+/* 双击画面弹出的滚动区：视觉 30×200，外层 44×200 为触摸命中区（尺寸与 touch.ts 常量一致） */
+#touch-scroll-pad {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 27;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 200px;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+#touch-scroll-pad.show { display: flex; }
+body:not(.state-streaming) #touch-scroll-pad { display: none; }
+.scroll-pad-visual {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  width: 30px;
+  height: 200px;
+  padding: 7px 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--panel-solid);
+  box-shadow: var(--soft-shadow);
+  color: var(--panel-ink);
+  transition: background 0.12s, border-color 0.12s, color 0.12s;
+}
+#touch-scroll-pad.active .scroll-pad-visual {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.scroll-pad-visual svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.scroll-pad-grip {
+  width: 6px;
+  height: 48px;
+  border-radius: 3px;
+  background: currentColor;
+  opacity: 0.35;
+}
 
 
 /* 宽屏修正：上面「宽屏 / 横屏」段排在菜单、线路详情、重连胶囊等基础规则之前，

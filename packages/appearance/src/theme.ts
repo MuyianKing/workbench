@@ -223,11 +223,11 @@ export const THEME_VERSION = 4
 
 /**
  * 卡片间距的可配区间（px）。
- * 下限 0 允许卡片紧贴（想要一整面连排时用），上限 40 再大就只剩缝了；默认 5 为按当前布局固化。
+ * 下限 0 允许卡片紧贴（想要一整面连排时用），上限 40 再大就只剩缝了；默认 8 为按当前布局固化。
  */
 export const CARD_GAP_MIN = 0
 export const CARD_GAP_MAX = 40
-export const CARD_GAP_DEFAULT = 5
+export const CARD_GAP_DEFAULT = 8
 
 /**
  * 栏宽区间（只对固定宽度的栏有效）。
@@ -325,18 +325,17 @@ export function clampWidth(field: WidthField, value: unknown): number {
 }
 
 /**
- * 默认布局（按用户日常调好的那份首页布局固化：2026-10 从安装版的 theme.json 逐字段抄过来的，
+ * 默认布局（按用户日常调好的那份首页布局固化：2026-12 从安装版的 theme.json 逐字段抄过来的，
  * 数值本身没有别的讲究 —— 以后调出更喜欢的样子，照样抄一遍换掉就是）。
  *
- * 第一栏（左，441 固定）自上而下是活跃度、快捷启动、系统状态、快捷操作、命令五张定高卡，
- * 最底下是吃剩余高度的今日完成（条目数不确定，在卡内自己滚）；第二栏（中，自适应）整栏留给
- * 我的项目 —— 那张里排的是整张项目卡，宽度富余时读起来最舒服；第三栏（右，413 固定）上面是
- * 吃剩余高度的 Coding 用量，下面是固定高度的 AI 热点（名单卡，条目多了在卡内滚）与本地服务
- * （MySQL / Redis 一行一个，启停就在行上）。
+ * 第一栏（左，441 固定）自上而下是活跃度、快捷启动、系统状态、本地服务、快捷操作、命令六张定高卡
+ * （命令默认关着），最底下是吃剩余高度的今日完成（条目数不确定，在卡内自己滚）；第二栏（中，自适应）
+ * 整栏留给我的项目 —— 那张里排的是整张项目卡，宽度富余时读起来最舒服；第三栏（右，413 固定）上面是
+ * 吃剩余高度的 Coding 用量，下面是固定高度的 AI 热点（名单卡，条目多了在卡内滚）。
  *
  * **行 id 是顺次编号的（row-1 … row-10），不是随手起的**：认不出的老文件整份回默认布局，
  * 而那条路要先按「一张卡片一行」把老布局翻一遍（见 migrateLegacyLayout），翻出来的行 id
- * 就是这个顺序 —— 它是**按栏、再按行**顺次下来的（左栏六行、中栏一行、右栏三行）。
+ * 就是这个顺序 —— 它是**按栏、再按行**顺次下来的（左栏七行、中栏一行、右栏两行）。
  * 两边对不上，`sanitizeTheme(null)` 就不再等于这一份默认布局了（sanitizeTheme 那条用例盯着这件事）。
  */
 export const DEFAULT_THEME: ThemeConfig = {
@@ -349,11 +348,13 @@ export const DEFAULT_THEME: ThemeConfig = {
       rows: [
         { id: 'row-1', mode: 'fixed', height: 183 },
         { id: 'row-2', mode: 'fixed', height: 103 },
-        { id: 'row-3', mode: 'fixed', height: 132 },
-        { id: 'row-4', mode: 'fixed', height: 198 },
-        { id: 'row-5', mode: 'fixed', height: 128 },
+        { id: 'row-3', mode: 'fixed', height: 134 },
+        // 本地服务：MySQL / Redis 各一行，固定高度（两行服务用不完，多出的空间不撑卡）
+        { id: 'row-4', mode: 'fixed', height: 136 },
+        { id: 'row-5', mode: 'fixed', height: 198 },
+        { id: 'row-6', mode: 'fixed', height: 128 },
         // 今日完成：条目数不确定，让它吃掉这一栏剩下的高度、在里面自己滚
-        { id: 'row-6', mode: 'flex', height: 727 },
+        { id: 'row-7', mode: 'flex', height: 727 },
       ],
     },
     {
@@ -362,18 +363,16 @@ export const DEFAULT_THEME: ThemeConfig = {
       rows: [
         /* 我的项目：一张项目卡 155px + 一条卡片间距，再露出下一张小半张 —— 「下面还有」
            这件事得看得见，否则用户不会想到去滚它（排几张由用户在项目上勾，见 Project.home） */
-        { id: 'row-7', mode: 'flex', height: 157 },
+        { id: 'row-8', mode: 'flex', height: 157 },
       ],
     },
     {
       id: 'col-3',
       width: 413,
       rows: [
-        { id: 'row-8', mode: 'flex', height: 727 },
+        { id: 'row-9', mode: 'flex', height: 727 },
         // AI 热点：名单卡，固定高度（条目多了在卡内滚）
-        { id: 'row-9', mode: 'fixed', height: 345 },
-        // 本地服务：MySQL / Redis 各一行，固定高度（两行服务用不完，多出的空间不撑卡）
-        { id: 'row-10', mode: 'fixed', height: 160 },
+        { id: 'row-10', mode: 'fixed', height: 345 },
       ],
     },
   ],
@@ -397,13 +396,13 @@ export const DEFAULT_THEME: ThemeConfig = {
     activity: { row: 'row-1', order: 0, hidden: false },
     quick: { row: 'row-2', order: 0, hidden: false },
     system: { row: 'row-3', order: 0, hidden: false },
-    actions: { row: 'row-4', order: 0, hidden: false },
-    commands: { row: 'row-5', order: 0, hidden: false },
-    work: { row: 'row-6', order: 0, hidden: false },
-    recent: { row: 'row-7', order: 0, hidden: false },
-    token: { row: 'row-8', order: 0, hidden: false },
-    news: { row: 'row-9', order: 0, hidden: false },
-    services: { row: 'row-10', order: 0, hidden: false },
+    services: { row: 'row-4', order: 0, hidden: false },
+    actions: { row: 'row-5', order: 0, hidden: false },
+    commands: { row: 'row-6', order: 0, hidden: true },
+    work: { row: 'row-7', order: 0, hidden: false },
+    recent: { row: 'row-8', order: 0, hidden: false },
+    token: { row: 'row-9', order: 0, hidden: false },
+    news: { row: 'row-10', order: 0, hidden: false },
   },
   // 外观的默认值只有一处口径（数据文件那份设置的默认值，见 appearance.ts）
   appearance: DEFAULT_APPEARANCE,
@@ -830,8 +829,11 @@ export function sanitizeCardPlacement(
   return {
     row: pickRow(columns, input.row, id, keepDefaultRow),
     order: Math.round(finiteOr(input.order, fallback.order)),
-    // 关掉的状态只在明确写了 true 时才认（老主题文件里没有这个字段 = 开着）
-    hidden: input.hidden === true,
+    // 整块卡片缺省时跟默认布局的开关走；文件里已有这块卡片时，只在明确写了 true 时才认
+    // （老主题文件里没有 hidden 字段 = 开着）
+    hidden: value === undefined || value === null
+      ? fallback.hidden
+      : input.hidden === true,
   }
 }
 
@@ -912,7 +914,7 @@ function legacyCards(raw: unknown): Record<string, Record<string, unknown>> {
  * 于是「整份认不出来」与「只缺一块」走的是同一条路：空对象翻出来就是默认布局。
  *
  * 返回的是**还没收敛**的原始数据（宽度、高度可能是任何东西），交给下面同一条收敛路径。
- * 行 id 顺着列出来（左栏六行、中栏一行、右栏两行 …… 见 DEFAULT_THEME 的注释）。
+ * 行 id 顺着列出来（左栏七行、中栏一行、右栏两行 …… 见 DEFAULT_THEME 的注释）。
  */
 function migrateLegacyLayout(input: Record<string, unknown>): Record<string, unknown> {
   // 只取栏骨架：老文件里本来就没有「行」这一层，那些行接下来按一卡一行现铺
@@ -934,7 +936,10 @@ function migrateLegacyLayout(input: Record<string, unknown>): Record<string, unk
           : columns[0].id,
       // 老文件里写过 order 的用它，没提到的按它在默认布局那一栏里排第几（见 defaultRankOf）
       order: Math.round(finiteOr(placement.order, defaultRankOf(id))),
-      hidden: placement.hidden === true,
+      // 老文件里没这块卡片时跟默认布局的开关走；已有这块卡片时缺 hidden 当开着
+      hidden: cards[id] === undefined
+        ? DEFAULT_THEME.cards[id].hidden
+        : placement.hidden === true,
       mode: sanitizeCardMode(placement.mode, defaultRowOf(id).mode),
       height: finiteOr(placement.height, defaultRowOf(id).height),
     }

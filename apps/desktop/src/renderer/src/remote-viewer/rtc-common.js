@@ -626,19 +626,81 @@
   }
 
   /**
+   * IPv6 地址拆成 8 组 16 位整数；认不出来返回 null。
+   * 支持压缩写法（`::`）、IPv4 结尾（`::ffff:192.168.1.1`）与 `%zone` 后缀。
+   */
+  function ipv6Groups(addr) {
+    var s = String(addr || '').trim().toLowerCase().split('%')[0];
+    if (!s || s.indexOf(':') < 0) return null;
+    var halves = s.split('::');
+    if (halves.length > 2) return null;
+
+    function parsePart(part) {
+      if (!part) return [];
+      var items = part.split(':');
+      var out = [];
+      for (var i = 0; i < items.length; i++) {
+        var item = items[i];
+        if (!item) return null;
+        if (item.indexOf('.') >= 0) {
+          var p = ipv4(item);
+          if (!p || i !== items.length - 1) return null;
+          out.push((p[0] << 8) | p[1], (p[2] << 8) | p[3]);
+        } else if (/^[0-9a-f]{1,4}$/.test(item)) {
+          out.push(parseInt(item, 16));
+        } else {
+          return null;
+        }
+      }
+      return out;
+    }
+
+    var head = parsePart(halves[0]);
+    var tail = halves.length === 2 ? parsePart(halves[1]) : [];
+    if (!head || !tail) return null;
+    if (halves.length === 2) {
+      // `::` 至少顶掉一组
+      if (head.length + tail.length > 7) return null;
+      var missing = 8 - head.length - tail.length;
+      var gap = [];
+      for (var n = 0; n < missing; n++) gap.push(0);
+      return head.concat(gap, tail);
+    }
+    return head.length === 8 ? head : null;
+  }
+
+  /** 公网单播 IPv6（2000::/3）的前 64 位前缀；其它类型/认不出来返回 null */
+  function globalIpv6Prefix64(addr) {
+    var groups = ipv6Groups(addr);
+    if (!groups || groups.length !== 8) return null;
+    if ((groups[0] & 0xe000) !== 0x2000) return null;
+    return groups.slice(0, 4)
+      .map(function (n) { return ('0000' + n.toString(16)).slice(-4); })
+      .join(':');
+  }
+
+  /**
    * 选中候选对的网络范围：'lan'（局域网）/ 'internet'（互联网）/ ''（还没选中候选对）。
-   * 走中转一律算互联网；直连时只有两端都是 host 候选且地址都是本地可达类型（私网 IPv4 / 私网或链路本地 IPv6 /
-   * mDNS / 回环）才算局域网，公网、CGNAT、代理 TUN、任一端是 srflx/prflx 都算互联网。
+   * 走中转一律算互联网；直连时只有两端都是 host 候选且地址都是本地可达类型（私网 IPv4 /
+   * 私网或链路本地 IPv6 / mDNS / 回环 / 同一 /64 前缀的公网单播 IPv6）才算局域网，
+   * 公网 IPv4、不同前缀的公网 IPv6、CGNAT、代理 TUN、任一端是 srflx/prflx 都算互联网。
+   * 公网 IPv6 在同一个 WiFi 下很常见（路由器按 SLAAC 分配的 2409:… 等，两端共享一个 /64），
+   * WebRTC 会优先选它直连，把它一律当成互联网会让同网段连接误报成「互联网」。
    */
   function netScope(sum) {
     var sel = sum && sum.selected;
     if (!sel || !sel.local || !sel.remote) return '';
     if (sum.path && sum.path.relay) return 'internet';
-    var localHost = function (c) {
-      if (c.type !== 'host') return false;
+    var host = function (c) { return c && c.type === 'host'; };
+    if (!host(sel.local) || !host(sel.remote)) return 'internet';
+    var localKind = function (c) {
       return /^(lan|ipv6-lan|linklocal|mdns|loopback)$/.test(String(c.kind || ''));
     };
-    return localHost(sel.local) && localHost(sel.remote) ? 'lan' : 'internet';
+    if (localKind(sel.local) && localKind(sel.remote)) return 'lan';
+    var lp = globalIpv6Prefix64(sel.local._addr);
+    var rp = globalIpv6Prefix64(sel.remote._addr);
+    if (lp && rp && lp === rp) return 'lan';
+    return 'internet';
   }
 
   /**

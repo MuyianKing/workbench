@@ -59,8 +59,9 @@
 - 延迟悬停面板的「视频编码」显示当前流是 H.265 还是 H.264：原生控制端取 inbound-rtp 的 `ppdeskNative.codec`
   （`session.rs` 的 `merge_inbound` 按 `sh.codec` 写入），浏览器回退读 codec 统计的 mimeType；取不到就不显示这一行。
 - 延迟悬停面板的「网络类型」显示 `局域网` / `互联网`（`rtc-common.js` 的 `netScope`）：走中转一律算互联网；
-  直连时只有选中候选对两端都是 host 候选且地址都是本地可达类型（私网 IPv4 / 私网或链路本地 IPv6 / mDNS / 回环）
-  才算局域网，公网、CGNAT（100.64/10）、代理 TUN（198.18/15）或任一端是 srflx/prflx 都算互联网。
+  直连时只有选中候选对两端都是 host 候选且地址都是本地可达类型（私网 IPv4 / 私网或链路本地 IPv6 / mDNS / 回环 /
+  **共享同一 /64 前缀的公网单播 IPv6**，同 WiFi 下 SLAAC 地址两端共享 /64，WebRTC 常优先选它）才算局域网，
+  公网 IPv4、不同前缀的公网 IPv6、CGNAT（100.64/10）、代理 TUN（198.18/15）或任一端是 srflx/prflx 都算互联网。
 - 控制端 Rust 原生会话收到被控端的 ctrl `ping` **直接在 Rust 回 pong**，不转给页面（旧版浏览器的 JS 回 pong 路径保留兼容）；
   被控端据此观测自己的控制通道往返。
 - **日志要能回传到控制端本机**：被控端新日志经既有 `host-log` 同步写进控制端 `ppdesk.log`；

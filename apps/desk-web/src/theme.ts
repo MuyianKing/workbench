@@ -1,10 +1,10 @@
 /**
  * 网页控制端的深色 / 浅色主题（入口页与会话页共用）。
  *
- * - 选定结果存 `localStorage` 的 `desk-web.theme`（`dark` / `light`，默认深色）；
+ * - 选定结果存 `localStorage` 的 `desk-web.theme`（`dark` / `light`，默认浅色）；
  * - 页面地址带 `?theme=light` / `?theme=dark` 时以地址为准（便于预览与分享链接）；
  * - 由 `applyTheme` 把结果写到 `<html data-theme="light">`，`theme.css` 的语义令牌随属性切换；
- *   深色时移除该属性，回到默认令牌。
+ *   深色时移除该属性，回到 `:root` 的深色令牌。
  */
 
 export type ThemeName = 'dark' | 'light'
@@ -62,9 +62,9 @@ export function storedTheme(storage?: ThemeStorage | null): ThemeName | null {
   }
 }
 
-/** 最终生效的主题：地址参数 > 本机存储 > 深色 */
+/** 最终生效的主题：地址参数 > 本机存储 > 浅色 */
 export function readTheme(search = '', storage?: ThemeStorage | null): ThemeName {
-  return themeFromSearch(search) ?? storedTheme(storage) ?? 'dark'
+  return themeFromSearch(search) ?? storedTheme(storage) ?? 'light'
 }
 
 export function applyTheme(theme: ThemeName, root?: ThemeRoot | null): void {
@@ -75,6 +75,16 @@ export function applyTheme(theme: ThemeName, root?: ThemeRoot | null): void {
     el.dataset.theme = 'light'
   else
     delete el.dataset.theme
+  // Android 壳首页显示系统状态栏 / 导航栏，按网页主题同步图标明暗
+  try {
+    const native = (globalThis as unknown as {
+      DeskNative?: { setSystemBarTheme?: (value: string) => void }
+    }).DeskNative
+    native?.setSystemBarTheme?.(theme)
+  }
+  catch {
+    // 浏览器环境没有原生桥
+  }
 }
 
 /** 切换并记住主题 */
