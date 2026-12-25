@@ -18,6 +18,8 @@ const DEFAULT_SERVER = 'wss://www.muyian.top'
 const STORE_DEVICE_ID = 'desk-web.deviceId'
 const STORE_DEVICE_KEY = 'desk-web.deviceKey'
 const PING_INTERVAL_MS = 10_000
+const RECONNECT_MIN_MS = 1_000
+const RECONNECT_MAX_MS = 10_000
 const MAX_SIGNAL_QUEUE = 100
 const MAX_ICE_SERVERS = 16
 const VERSION = '0.6.6'
@@ -27,6 +29,8 @@ export interface RemoteSessionOptions {
   peerId: string
   platform: string
   deviceName: string
+  /** 通话中信令 WebSocket 断了（不是自己主动结束时）：网页版靠它触发整条会话自动重连 */
+  onSignalLost?: () => void
 }
 
 export interface ViewerSessionInfo {
@@ -126,6 +130,9 @@ export class RemoteSession {
   private recvChain: Promise<void> = Promise.resolve()
   private pingTimer: ReturnType<typeof setInterval> | undefined
   private iceTimer: ReturnType<typeof setTimeout> | undefined
+  private reconnectTimer: ReturnType<typeof setTimeout> | undefined
+  private reconnectDelay = RECONNECT_MIN_MS
+  private signalLost = false
 
   constructor(opts: RemoteSessionOptions) {
     this.opts = opts
@@ -148,20 +155,31 @@ export class RemoteSession {
     if (this.ws)
       return
     this.state = 'connecting'
+    this.openSocket()
+  }
+
+  /** 打开（或重开）信令 WebSocket：通话中掉线会退避重连，带着同一份 deviceId / deviceKey 重新注册 */
+  private openSocket(): void {
     let ws: WebSocket
     try {
       ws = new WebSocket(this.opts.serverUrl || DEFAULT_SERVER)
     }
     catch (err) {
       console.warn('[desk-web] 无法创建 WebSocket', err)
-      this.endFromPeer('connect-error', 'server-offline')
+      if (this.state === 'active')
+        this.scheduleReconnect()
+      else
+        this.endFromPeer('connect-error', 'server-offline')
       return
     }
     this.ws = ws
     ws.onopen = () => {
       if (this.ws !== ws)
         return
+      this.reconnectDelay = RECONNECT_MIN_MS
       this.sendRaw(this.registerMessage())
+      if (this.pingTimer)
+        clearInterval(this.pingTimer)
       this.pingTimer = setInterval(() => {
         if (this.ws === ws && ws.readyState === WebSocket.OPEN)
           this.sendRaw({ type: 'ping' })
@@ -188,10 +206,35 @@ export class RemoteSession {
       this.clearTimers()
       if (this.finished || this.closed)
         return
-      if (this.state !== 'active')
+      if (this.state !== 'active') {
         this.endFromPeer('connect-error', 'server-offline')
-      else console.warn('[desk-web] 信令连接已断开，媒体连接保持')
+        return
+      }
+      console.warn('[desk-web] 信令连接已断开，媒体连接保持，稍后重连信令')
+      if (!this.signalLost) {
+        this.signalLost = true
+        // 通知页面走断线重连提示；信令恢复后还能接上被控端 ICE 重启的 offer，恢复不了再由页面整条重连
+        try {
+          this.opts.onSignalLost?.()
+        }
+        catch {
+          // ignore
+        }
+      }
+      this.scheduleReconnect()
     }
+  }
+
+  private scheduleReconnect(): void {
+    if (this.finished || this.closed || this.reconnectTimer)
+      return
+    const delay = this.reconnectDelay
+    this.reconnectDelay = Math.min(RECONNECT_MAX_MS, Math.round(this.reconnectDelay * 1.8))
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = undefined
+      if (!this.finished && !this.closed && !this.ws)
+        this.openSocket()
+    }, delay)
   }
 
   private registerMessage(): Record<string, unknown> {
@@ -285,9 +328,14 @@ export class RemoteSession {
             save(STORE_DEVICE_KEY, key)
         }
         this.setIce(msg)
+        this.signalLost = false
         if (!this.connectSent && !this.finished && !this.closed) {
           this.connectSent = true
           this.sendRaw({ type: 'connect', targetId: this.opts.peerId, connId: this.connId })
+        }
+        else if (this.state === 'active') {
+          // 信令掉线后重连：告诉服务器这条已建立的会话还在（与被控端 / 桌面控制端信令重连时一致）
+          this.sendRaw({ type: 'session-active', connId: this.connId })
         }
         break
       }
@@ -572,6 +620,10 @@ export class RemoteSession {
 
   private closeSocket(): void {
     this.clearTimers()
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer)
+      this.reconnectTimer = undefined
+    }
     const ws = this.ws
     this.ws = null
     if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {

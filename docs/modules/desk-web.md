@@ -49,6 +49,14 @@ WebCrypto SPAKE2 / `fmac` + 浏览器原生 `RTCPeerConnection` 连 Workbench �
     `session-relay`；`hangup` / `ice` / `renegotiate` / `punch` 按 active 门槛转发。
   - `submitCode` 用 `spake2.ts` 的 `viewerRespond` 计算 `xs` / `tags` 后发 `auth`；`ended` 发 `bye` 保留
     「已结束」页面（`重新连接` 重载本页）；`close` 发 `bye` 后回入口页。
+  - 通话中信令 WebSocket 掉线按 1s → 10s 指数退避自动重连（带已保存的 `deviceId` / `deviceKey` 重新注册，
+    已建立的会话再发 `session-active`），首次断开经 `onSignalLost` 通知页面；非 active 阶段掉线照旧按
+    `server-offline` 结束。桌面版的信令重连由 Rust 信号客户端负责，这里只补网页版。
+- 断线重连（浏览器没有桌面原生版的本机地址变化通知）：`viewer-main.ts` 用 `online` / `offline` 与
+  `visibilitychange`（回到前台，含锁屏解锁、切回应用）派发与原生同形的 `ppdesk-net-changed`，
+  `viewer.js` 据此显示「网络中断，正在重新连接…」/ 本机无网卡片。网页版（`backToMainOnEnd === false`）
+  断线超过 `AUTO_RECONNECT_MS`（20s）仍在线就整条会话重载重连（同「重新连接」按钮，10 分钟内最多 2 次），
+  桌面版仍只在本机网络确实变过时做；网页版不存密码，重载后仍要重新输入验证码 / 密码。
 - `src/bridge.ts`：`window.ppdesk`（`ED`）的浏览器实现：`getSession` / `submitCode` / `sendSignal` /
   `onSignal` / `close` / `ended` / `setTitle` / `rememberDevice` / `setFullScreen` / `isFullScreen` /
   `onWindowFocus` / `readClipboard` / `writeClipboard` / `fileRecv*`（内存收集后触发浏览器下载）。

@@ -39,6 +39,21 @@ export interface DeskBridge {
 
 const RECENT_DEVICE_KEY = 'desk-web.recentDevice'
 
+/**
+ * 通知上游 `viewer.js` 本机网络变化（与桌面原生版 `native:net-changed` 推出的事件同形）：
+ * 它据此显示「本机网络已切换 / 无可用网络」并触发断线自动重连。
+ */
+export function notifyNetChanged(online: boolean): void {
+  try {
+    window.dispatchEvent(new CustomEvent('ppdesk-net-changed', {
+      detail: { online },
+    }))
+  }
+  catch {
+    // ignore
+  }
+}
+
 export function createBridge(session: RemoteSession, platform: string, appName = 'Workbench Web'): DeskBridge {
   const files = new Map<string, PendingFile>()
 

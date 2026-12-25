@@ -117,8 +117,11 @@
     clarity: 'orig'         // 传输清晰度（rtc-common CLARITY）：默认原画
   };
 
-  // 连上后断开的重连状态：lostAt 断开时刻（0 = 没在重连）；online/offlineSince/changedAt 来自原生「本机网络变化」事件（只有 Rust 版有）
+  // 连上后断开的重连状态：lostAt 断开时刻（0 = 没在重连）；online/offlineSince/changedAt 来自「本机网络变化」事件
+  // （桌面版由 Rust 报地址变化；网页版由浏览器 online/offline / 回到前台 / 信令断开事件喂，没有原生地址变化通知）
   var rc = { lostAt: 0, online: true, offlineSince: 0, changedAt: 0 };
+  // 网页控制端（desk-web 桥的 backToMainOnEnd 为 false）：没有系统级「本机地址变了」信号，断线后超时直接整条重连
+  var IS_WEB = !!(ED && ED.backToMainOnEnd === false);
 
   // ================================================================ 工具
 
@@ -707,7 +710,8 @@
     if (!rc.online) return 'offline';
     var localChanged = rc.changedAt && rc.changedAt >= rc.lostAt - LOCAL_RECENT_MS;
     var stableFor = Date.now() - Math.max(rc.lostAt, localChanged ? rc.changedAt : 0);
-    if (stableFor >= PEER_SUSPECT_MS) return 'peer';
+    // 网页版分辨不出是谁断的：统一按「网络中断，正在重新连接」提示，不写成对方的锅
+    if (stableFor >= PEER_SUSPECT_MS) return IS_WEB ? 'net' : 'peer';
     return localChanged ? 'local' : 'net';
   }
 
@@ -756,18 +760,21 @@
   }
 
   /**
-   * 本机网络切换后 ICE 重启迟迟恢复不了：自动重连（同「重新连接」按钮，整条会话重建）。
-   * 只在本机网络确实变过、现在有网时做；对方的网络问题仍按原来的方式等被控端恢复。返回 true = 已开始重连
+   * 断线后迟迟恢复不了：自动重连（同「重新连接」按钮，整条会话重建）。
+   * 桌面版只在本机网络确实变过、现在有网时做（对方的网络问题仍等被控端重启 ICE）；
+   * 网页版没有原生地址变化通知，断线超过 AUTO_RECONNECT_MS 仍在线就整条会话重连。返回 true = 已开始重连
    */
   function maybeAutoReconnect(now) {
-    if (!rc.lostAt || !rc.online || !rc.changedAt || st.phase === 'ended') return false;
-    if (rc.changedAt < rc.lostAt - LOCAL_RECENT_MS) return false;
-    if (now - Math.max(rc.lostAt, rc.changedAt) < AUTO_RECONNECT_MS) return false;
+    if (!rc.lostAt || !rc.online || st.phase === 'ended') return false;
+    var localChanged = rc.changedAt && rc.changedAt >= rc.lostAt - LOCAL_RECENT_MS;
+    if (!localChanged && !IS_WEB) return false;
+    var from = Math.max(rc.lostAt, localChanged ? rc.changedAt : 0);
+    if (now - from < AUTO_RECONNECT_MS) return false;
     var log = autoReconnectLog(now);
     if (log.length >= AUTO_RECONNECT_MAX) return false;
     log.push(now);
     try { sessionStorage.setItem('ppdesk-auto-reconnect', JSON.stringify(log)); } catch (e) { /* ignore */ }
-    vlog('本机网络切换后迟迟没恢复，自动重新连接', since(), '第 ' + log.length + ' 次'); // i18n-ignore
+    vlog(IS_WEB ? '断线后迟迟没恢复，自动重新连接' : '本机网络切换后迟迟没恢复，自动重新连接', since(), '第 ' + log.length + ' 次'); // i18n-ignore
     $('rc-text').textContent = t('正在重新建立连接…');
     clearTimer('rc-tick');
     setTimeout(reconnect, 300);

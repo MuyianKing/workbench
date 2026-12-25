@@ -3,11 +3,13 @@
  * 只在这里把 `window.ppdesk` 桥接到浏览器实现（WebSocket 信令 + WebCrypto SPAKE2 + 浏览器 RTCPeerConnection）。
  */
 
-import { createBridge } from './bridge'
+import { createBridge, notifyNetChanged } from './bridge'
 import { DEFAULT_SERVER, RemoteSession } from './session'
 import { installTouchInput } from './touch'
 import '@viewer/viewer.css'
 import './viewer-extra.css'
+
+const isOnline = (): boolean => navigator.onLine !== false
 
 function detectViewerPlatform(): string {
   const ua = navigator.userAgent || ''
@@ -48,6 +50,9 @@ async function main(): Promise<void> {
     peerId,
     platform,
     deviceName: appName,
+    // 信令 WebSocket 在通话中断开：桌面版由原生信令客户端自己重连；网页版没有原生信令客户端，
+    // 交给 viewer.js 按本机网络变化处理（断线重连提示 / 超时整条重连）
+    onSignalLost: () => notifyNetChanged(isOnline()),
   })
 
   ;(window as unknown as { __PPDESK_BOOT__?: unknown }).__PPDESK_BOOT__ = Object.freeze({
@@ -64,6 +69,15 @@ async function main(): Promise<void> {
   await import('@viewer/rtc-common.js')
 
   ;(window as unknown as { ppdesk?: unknown }).ppdesk = createBridge(session, platform, appName)
+
+  // 浏览器没有桌面版的原生「本机网络变化」通知：用 online / offline 与回到前台（锁屏解锁、切回应用）
+  // 补上，喂给 viewer.js 的断线重连提示与自动重连
+  window.addEventListener('online', () => notifyNetChanged(true))
+  window.addEventListener('offline', () => notifyNetChanged(false))
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible')
+      notifyNetChanged(isOnline())
+  })
 
   // @ts-expect-error 上游普通脚本
   await import('@viewer/viewer.js')
