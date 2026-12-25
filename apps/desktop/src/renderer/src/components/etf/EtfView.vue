@@ -183,10 +183,12 @@ onActivated(() => {
       <EtfSummaryCards :totals="overview.totals" />
       <EtfFlowPanel :days="flowDays" />
       <EtfScalePanel :days="overview.days" :scale-series="overview.scaleSeries" />
-      <!-- 按指数归集放在分品种前面：先看汇总再看明细 -->
-      <EtfCategoryPanel :categories="overview.categories" />
-      <!-- 分品种表行数最多，让它弹性长满剩余高度：内容不满一屏时页面不剩大片空白 -->
-      <EtfHoldingsPanel class="etf-grow" :etfs="overview.etfs" />
+      <!-- 按指数归集在左、分品种在右：并排一行，先看汇总再看明细；
+           这组是页里唯一的弹性块，两张表各自在面板里吃满高度、表内滚动 -->
+      <div class="etf-pair etf-grow">
+        <EtfCategoryPanel :categories="overview.categories" />
+        <EtfHoldingsPanel :etfs="overview.etfs" />
+      </div>
       <EtfMatrixPanel :days="overview.days" :categories="overview.categories" />
     </template>
   </section>
@@ -211,6 +213,28 @@ onActivated(() => {
 .etf > .etf-grow {
   flex: 1 1 auto;
   min-height: 560px;
+}
+
+/* 归集与分品种并排一行：两栏平分宽度；
+ * 两张面板各自吃满同行高度，表格在各自面板里滚动 */
+.etf-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: minmax(0, 1fr);
+  gap: var(--sp-2);
+  min-height: 0;
+}
+
+/* 窄窗并排放不下：回落成上下两块，各给一档确定高度让表内滚动照常成立 */
+@media (max-width: 1100px) {
+  .etf-pair {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+  }
+
+  .etf-pair > .panel {
+    height: 560px;
+  }
 }
 
 /* 页首一条带子：不画卡片（与网关用量页的 head 同一处理），贴着画布边。

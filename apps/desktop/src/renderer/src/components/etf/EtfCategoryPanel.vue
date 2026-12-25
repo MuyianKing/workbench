@@ -75,7 +75,7 @@ function rowClass({ row }: { row: CategoryRow }): string {
       v-if="rows.length > 1"
       :data="rows"
       row-key="category"
-      max-height="500"
+      height="100%"
       flat
       :row-class-name="rowClass"
       :default-sort="{ prop: 'monthYi', order: 'descending' }"
@@ -116,6 +116,12 @@ function rowClass({ row }: { row: CategoryRow }): string {
 </template>
 
 <style scoped>
+/* 与分品种表并排一行、同高：表格吃满面板剩余高度、表内滚动（表头钉住） */
+:deep(.gw-table) {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
 .dim {
   font-size: var(--fs-meta);
   color: var(--ink-3);
