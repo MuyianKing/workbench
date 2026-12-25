@@ -1760,9 +1760,9 @@
 
   // 鼠标侧键（后退/前进）会让页面导航，屏蔽
   window.addEventListener('auxclick', function (e) { if (st.phase === 'streaming') e.preventDefault(); });
-  // 只在远程画面阶段屏蔽右键菜单（验证码输入框需要右键粘贴）
+  // 只在远程画面阶段屏蔽右键菜单（验证码 / 输入面板的输入框需要右键 / 长按粘贴）
   window.addEventListener('contextmenu', function (e) {
-    if (st.phase === 'streaming' || !(e.target && e.target.closest && e.target.closest('input'))) e.preventDefault();
+    if (!(e.target && e.target.closest && e.target.closest('input, textarea'))) e.preventDefault();
   });
 
   video.addEventListener('wheel', function (e) {
@@ -1784,8 +1784,14 @@
     return st.phase === 'streaming';
   }
 
+  // 焦点在输入框 / 文本域里（网页版手机输入面板）：按键留给本机输入框，不转发给远端
+  function editableTarget(e) {
+    var t = e.target;
+    return !!(t && t.closest && t.closest('input, textarea, [contenteditable="true"]'));
+  }
+
   window.addEventListener('keydown', function (e) {
-    if (!capturingKeys()) return;
+    if (!capturingKeys() || editableTarget(e)) return;
     e.preventDefault();
     e.stopPropagation();
     if (!e.code || e.code === 'Unidentified') return;
@@ -1811,7 +1817,7 @@
   }
 
   window.addEventListener('keyup', function (e) {
-    if (!capturingKeys()) return;
+    if (!capturingKeys() || editableTarget(e)) return;
     e.preventDefault();
     e.stopPropagation();
     if (!e.code || e.code === 'Unidentified') return;

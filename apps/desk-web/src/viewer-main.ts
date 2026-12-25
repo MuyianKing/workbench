@@ -4,6 +4,7 @@
  */
 
 import { createBridge, notifyNetChanged } from './bridge'
+import { installVirtualKeyboard } from './keyboard'
 import { DEFAULT_SERVER, RemoteSession } from './session'
 import { installTouchInput } from './touch'
 import '@viewer/viewer.css'
@@ -83,6 +84,7 @@ async function main(): Promise<void> {
   await import('@viewer/viewer.js')
 
   installTouchInput()
+  installVirtualKeyboard()
   session.start()
 }
 

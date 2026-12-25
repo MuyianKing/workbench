@@ -41,6 +41,9 @@
   必须等控制端在 `net-caps` 里报 `cursorDc: true` 后才切过去；没报 / 通道未开 / 发送失败时回退 ctrl（兼容旧控制端）。
 - 控制端鼠标移动：**不按着键和拖动过程都走 `input` 通道**（无序、不可靠）；只在停下 `MOVE_SETTLE_MS` 后、按下 / 抬起鼠标键前、
   滚轮前经 ctrl 可靠补发最终位置（`sendMove` / `settleMoveNow` / `flushMoveNow`）。退路仍是 ctrl（旧被控端没有 input 通道时）。
+- 控制端键盘捕获（`viewer.js` 的 `keydown` / `keyup`）对焦点在 `input` / `textarea` / `contenteditable` 里的按键直接放行，
+  右键菜单同样放行 `input` / `textarea`：网页版手机输入面板要用本机输入法编辑文字；合成到 `window` 上的键盘事件
+  （手机面板的远端控制键 / Ctrl+V）目标不是输入框，照常转发；其它控制端行为不变。
 - 延迟口径分三个数，不要混着看：
   - 工具栏「延迟」= 控制端页面 ctrl ping/pong 往返（最近 3 次中位数，含页面与 SCTP 重传）；
   - 「网络往返」= ICE 选中候选对的 RTT；
