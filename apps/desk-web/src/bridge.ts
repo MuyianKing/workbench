@@ -6,6 +6,7 @@
  */
 
 import type { RemoteSession, ViewerSessionInfo } from './session'
+import { recordConnection } from './history'
 
 interface PendingFile {
   name: string
@@ -37,8 +38,6 @@ export interface DeskBridge {
   fileRecvCancel: (id: string) => Promise<void>
 }
 
-const RECENT_DEVICE_KEY = 'desk-web.recentDevice'
-
 /**
  * 通知上游 `viewer.js` 本机网络变化（与桌面原生版 `native:net-changed` 推出的事件同形）：
  * 它据此显示「本机网络已切换 / 无可用网络」并触发断线自动重连。
@@ -47,6 +46,28 @@ export function notifyNetChanged(online: boolean): void {
   try {
     window.dispatchEvent(new CustomEvent('ppdesk-net-changed', {
       detail: { online },
+    }))
+  }
+  catch {
+    // ignore
+  }
+}
+
+interface DeskNative {
+  getClipboardText?: () => string
+  setClipboardText?: (text: string) => void
+}
+
+function deskNative(): DeskNative | null {
+  const w = window as unknown as { DeskNative?: DeskNative }
+  return w.DeskNative ?? null
+}
+
+/** 通知虚拟键盘面板：viewer.js 刚读过本机剪贴板（准备同步给被控端），可以安排粘贴了 */
+function notifyClipboardRead(ok: boolean, text = ''): void {
+  try {
+    window.dispatchEvent(new CustomEvent('desk-web:clipboard-read', {
+      detail: { ok, text },
     }))
   }
   catch {
@@ -63,8 +84,8 @@ export function createBridge(session: RemoteSession, platform: string, appName =
     // 没有 desktop 主界面；对端结束时留在「已结束」卡片上，点「重新连接」重载本页
     backToMainOnEnd: false,
     getSession: () => session.getSession(),
-    submitCode: (code: string, _remember: boolean) => {
-      void session.submitCode(code)
+    submitCode: (code: string, remember: boolean) => {
+      void session.submitCode(code, remember)
     },
     sendSignal: (data: unknown) => {
       session.sendSignal(data)
@@ -91,13 +112,10 @@ export function createBridge(session: RemoteSession, platform: string, appName =
       }
     },
     rememberDevice: (dev: unknown) => {
-      try {
-        if (dev && typeof dev === 'object')
-          localStorage.setItem(RECENT_DEVICE_KEY, JSON.stringify(dev))
-      }
-      catch {
-        // ignore
-      }
+      if (!dev || typeof dev !== 'object' || Array.isArray(dev))
+        return
+      const d = dev as Record<string, unknown>
+      recordConnection({ id: d.id, name: d.name, platform: d.platform })
     },
     setCaptureKeys: (_v: boolean) => {},
     setFullScreen: (v: boolean) => {
@@ -120,17 +138,47 @@ export function createBridge(session: RemoteSession, platform: string, appName =
       window.addEventListener('blur', () => cb(false))
     },
     readClipboard: () => {
+      const native = deskNative()
+      if (native && typeof native.getClipboardText === 'function') {
+        let text = ''
+        let ok = true
+        try {
+          text = String(native.getClipboardText() ?? '')
+        }
+        catch {
+          ok = false
+        }
+        notifyClipboardRead(ok, text)
+        return Promise.resolve(text)
+      }
       try {
         if (navigator.clipboard && typeof navigator.clipboard.readText === 'function') {
-          return navigator.clipboard.readText().catch(() => '')
+          return navigator.clipboard.readText().then((text) => {
+            notifyClipboardRead(true, String(text ?? ''))
+            return String(text ?? '')
+          }, () => {
+            notifyClipboardRead(false)
+            return ''
+          })
         }
       }
       catch {
         // ignore
       }
+      notifyClipboardRead(false)
       return Promise.resolve('')
     },
     writeClipboard: (text: string) => {
+      const native = deskNative()
+      if (native && typeof native.setClipboardText === 'function') {
+        try {
+          native.setClipboardText(String(text))
+          return Promise.resolve()
+        }
+        catch {
+          // ignore
+        }
+      }
       try {
         if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
           return navigator.clipboard.writeText(String(text)).catch(() => {})
