@@ -163,24 +163,44 @@ export function poolStatusTone(account: PoolAccountShape): string {
     : 'is-ok'
 }
 
-/** 额度用完时状态下面那行小字：整号只写恢复时间，按模型的写「模型 + 时间」，还有别的模型就用个数收尾 */
-export function poolQuotaHint(account: PoolAccountShape): string {
+/** 额度恢复提示：`text` 是卡面那行小字，`lines` 是悬停展开的全部恢复模型（每行一个） */
+export interface PoolQuotaHint {
+  text: string
+  lines: string[]
+}
+
+/** 额度用完时状态下面那行小字：整号只写恢复时间，按模型的写「模型 + 时间」，还有别的模型就用个数收尾；悬停时列出所有模型 */
+export function poolQuotaHint(account: PoolAccountShape): PoolQuotaHint {
   if (!account.enabled || !account.ready)
-    return ''
-  if (account.authFailed)
-    return '点「查余额」或「刷新积分」续期后恢复'
+    return { text: '', lines: [] }
+  if (account.authFailed) {
+    const text = '点「查余额」或「刷新积分」续期后恢复'
+    return {
+      text,
+      lines: [text],
+    }
+  }
   if (poolQuotaActive(account)) {
-    return account.quotaResetsAt
+    const text = account.quotaResetsAt
       ? `${formatTimestamp(account.quotaResetsAt * 1000)} 恢复`
       : ''
+    return {
+      text,
+      lines: text
+        ? [text]
+        : [],
+    }
   }
   if (!account.modelQuotas.length)
-    return ''
-  const [first, ...rest] = account.modelQuotas
-  const head = `${first.model} ${formatTimestamp(first.resetsAt * 1000)} 恢复`
-  return rest.length
-    ? `${head}（另 ${rest.length} 个模型）`
-    : head
+    return { text: '', lines: [] }
+  const lines = account.modelQuotas.map(item => `${item.model} ${formatTimestamp(item.resetsAt * 1000)} 恢复`)
+  const [head, ...rest] = lines
+  return {
+    text: rest.length
+      ? `${head}（共 ${lines.length} 个模型）`
+      : head,
+    lines,
+  }
 }
 
 /** 临期提示读的快照形状 */

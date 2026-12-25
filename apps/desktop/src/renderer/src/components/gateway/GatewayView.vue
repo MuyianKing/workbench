@@ -175,6 +175,7 @@ function statusText(account: GatewayAccount): string {
 /** 账号卡的数据：两页共用 AccountCards，这里只把 TBuddy 的账号映射成卡片视图 */
 const accountCards = computed<AccountCardView[]>(() => accounts.value.map((account) => {
   const item = usageOf(account.uid)
+  const quota = quotaHint(account)
   return {
     uid: account.uid,
     label: account.label,
@@ -182,7 +183,7 @@ const accountCards = computed<AccountCardView[]>(() => accounts.value.map((accou
     priority: account.priority,
     tone: statusClass(account),
     status: statusText(account),
-    quota: quotaHint(account),
+    quota: quota.text ? quota : null,
     credits: credits.value[account.uid] ?? null,
     expiry: expiryHint(account),
     usage: item

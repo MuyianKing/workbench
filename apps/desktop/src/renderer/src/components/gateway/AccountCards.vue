@@ -33,8 +33,8 @@ export interface AccountCardView {
   status: string
   /** 状态标签的 title（失败原因；没有就不给） */
   statusTitle?: string
-  /** 额度恢复提示（`poolQuotaHint` 的结果），空串表示没有 */
-  quota: string
+  /** 额度恢复提示（`poolQuotaHint` 的结果）；没有时 null */
+  quota: { text: string, lines: string[] } | null
   /** 余额快照（没查过是 null） */
   credits: PoolCreditsShape | null
   /** 临期提示（`poolExpiryHint` 的结果） */
@@ -114,11 +114,22 @@ function railTone(tone: string): CardTone {
         <!-- 额度恢复提示（多数账号平时没有）与优先级并作一排：提示在左、优先级在右，
              省下单独一行；行高由优先级输入框兜着，提示空着（隐藏但占位）也不影响同排卡片对齐 -->
         <div class="acct__meta">
-          <span
-            class="acct__sub truncate"
-            :class="{ 'is-empty': !account.quota }"
-            :title="account.quota || undefined"
-          >{{ account.quota || '—' }}</span>
+          <el-tooltip
+            placement="top"
+            effect="light"
+            :show-after="80"
+            :disabled="!account.quota || account.quota.lines.length <= 1"
+          >
+            <template #content>
+              <div class="acct__quota-tip">
+                <span v-for="line in account.quota?.lines ?? []" :key="line">{{ line }}</span>
+              </div>
+            </template>
+            <span
+              class="acct__sub truncate"
+              :class="{ 'is-empty': !account.quota }"
+            >{{ account.quota?.text || '—' }}</span>
+          </el-tooltip>
           <span class="acct__priority">
             <span class="acct__dim">优先级</span>
             <el-input-number
@@ -322,7 +333,7 @@ function railTone(tone: string): CardTone {
 
 /* 与优先级同一排的那行小字（目前只有额度恢复时间）。
    空着时也**隐藏而不是删掉**：这一排的高度由优先级输入框兜着，
-   它占住左边的位子，同排卡片的积分条与三格才对得齐；太长时截断，完整内容在 title 里。 */
+   它占住左边的位子，同排卡片的积分条与三格才对得齐；太长时截断，完整内容在悬停提示里。 */
 .acct__sub {
   font-size: var(--gw-fs-micro);
   color: var(--ink-3);
@@ -330,6 +341,17 @@ function railTone(tone: string): CardTone {
 
 .acct__sub.is-empty {
   visibility: hidden;
+}
+
+/* 悬停展开的全部恢复模型：每行一个模型 + 恢复时间，等宽数字与卡面同一口径 */
+.acct__quota-tip {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--ink);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .acct__credits {
