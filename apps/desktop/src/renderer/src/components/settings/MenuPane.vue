@@ -252,8 +252,12 @@ function beginViewDrag(event: PointerEvent, id: ViewId): void {
 }
 
 .pick__name {
+  min-width: 0;
+  overflow: hidden;
   font-size: var(--fs-meta);
   color: var(--ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* 提示行：标题与清单之间的那道间距由标题自己的下边距给，这里不再叠一层 */
@@ -290,10 +294,11 @@ function beginViewDrag(event: PointerEvent, id: ViewId): void {
 }
 
 /**
- * 首页那一页下面的那层卡片：子项缩进 + 一条竖线，父子关系不用读文字就看得出；
- * 一行一项，整段树形与上面的清单同一个宽度。
+ * 首页那一页下面的那层卡片：子项缩进 + 一条竖线，父子关系不用读文字就看得出。
+ * 卡片不参与拖动排序，所以不占单列：按宽度自动排成一行三到四个，省高度。
  */
 .picks--nested {
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
   margin-top: var(--sp-2);
   margin-left: var(--sp-4);
   padding-left: var(--sp-3);
