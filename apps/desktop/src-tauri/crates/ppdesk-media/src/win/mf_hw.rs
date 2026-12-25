@@ -1,6 +1,7 @@
 //! Windows 显卡硬件编码：Media Foundation **异步**硬件编码 MFT（NVENC / QSV / AMF 等）。
 //!
-//! 支持 H.265（Main 8-bit，有硬件 HEVC 编码器时优先）与 H.264（Constrained Baseline，不支持退 Baseline）：
+//! 支持 H.265（Main 8-bit，有硬件 HEVC 编码器时优先）与 H.264（High，不支持时依次退 Constrained Baseline / Baseline，
+//! 见 [`super::mf::H264_PROFILES`]）：
 //! 低延迟 CBR、无 B 帧、GOP 60 秒、按需 ForceKeyFrame 出 IDR、输出 Annex-B（关键帧前带 VPS/SPS/PPS 或 SPS/PPS）。
 //!
 //! 输入走 **系统内存 NV12**：抓屏的 GPU 纹理帧先经 [`super::gpu::GpuFrame::download`] 读回（复用缓冲），
@@ -49,6 +50,8 @@ pub struct HwMfEncoder {
     name: String,
     /// 下载 GPU 帧用的复用 NV12 缓冲（GpuFrame::download 写入）
     cpu_buf: Vec<u8>,
+    /// 实际建起来的 H.264 档位（`eAVEncH264VProfile`；H.265 为 0）：建编码器时写进日志，测试据此核对码流 SPS
+    profile: u32,
 }
 
 fn pack(hi: u32, lo: u32) -> u64 {
@@ -161,6 +164,8 @@ struct Parts {
     out_size: u32,
     seq: Vec<u8>,
     gen: IMFMediaEventGenerator,
+    /// 实际建起来的 H.264 档位（`eAVEncH264VProfile`；H.265 为 0），日志与测试用
+    profile: u32,
 }
 
 impl HwMfEncoder {
@@ -186,15 +191,7 @@ impl HwMfEncoder {
             };
             match Self::configure(&t, &cfg) {
                 Ok(p) => {
-                    log::info!(
-                        "[encoder] Media Foundation（硬件）：{fname} {}x{} {}bps {}fps（{}）",
-                        cfg.width,
-                        cfg.height,
-                        cfg.bitrate,
-                        cfg.fps,
-                        cfg.codec.name()
-                    );
-                    return Ok(HwMfEncoder {
+                    let enc = HwMfEncoder {
                         t,
                         gen: p.gen,
                         codec: p.codec,
@@ -206,7 +203,21 @@ impl HwMfEncoder {
                         seq_header: p.seq,
                         name: format!("MediaFoundationHW({fname})"),
                         cpu_buf: vec![],
-                    });
+                        profile: p.profile,
+                    };
+                    // H.264 带上实际档位：编码器不支持 High 时会退回 Constrained Baseline / Baseline，日志里看得出
+                    let what = match cfg.codec {
+                        VideoCodec::H264 => format!("H264 {}", super::mf::h264_profile_name(enc.profile)),
+                        VideoCodec::H265 => "H265".to_string(),
+                    };
+                    log::info!(
+                        "[encoder] Media Foundation（硬件）：{fname} {}x{} {}bps {}fps（{what}）",
+                        cfg.width,
+                        cfg.height,
+                        cfg.bitrate,
+                        cfg.fps
+                    );
+                    return Ok(enc);
                 }
                 Err(e) => {
                     log::warn!("[encoder] 硬件编码器 {fname} 不可用：{e}");
@@ -217,23 +228,25 @@ impl HwMfEncoder {
         Err(last_err)
     }
 
-    /// 配置输出 / 输入媒体类型并开始流；成功返回输出样本选项与事件发生器
-    unsafe fn configure_types(t: &IMFTransform, cfg: &EncoderConfig) -> Result<(bool, u32, Vec<u8>, IMFMediaEventGenerator), String> {
+    /// 配置输出 / 输入媒体类型并开始流；成功返回输出样本选项、事件发生器与实际采用的 H.264 档位
+    unsafe fn configure_types(t: &IMFTransform, cfg: &EncoderConfig) -> Result<(bool, u32, Vec<u8>, IMFMediaEventGenerator, u32), String> {
         // SAFETY: 标准 MF 调用；返回值都经过检查
         unsafe {
             let profiles: &[u32] = match cfg.codec {
-                VideoCodec::H264 => &[eAVEncH264VProfile_ConstrainedBase.0 as u32, eAVEncH264VProfile_Base.0 as u32],
+                VideoCodec::H264 => &super::mf::H264_PROFILES,
                 VideoCodec::H265 => &[eAVEncH265VProfile_Main_420_8.0 as u32],
             };
             let mut out_ok = false;
+            let mut profile = 0u32;
             let mut last = format!("SetOutputType({}) 失败", cfg.codec.name());
-            for &profile in profiles {
+            for &p in profiles {
                 // 先带色彩属性，MFT 不认就退回不带（不让新属性挡住建编码器）
                 for color in [true, false] {
-                    let m = output_type(cfg, profile, color)?;
+                    let m = output_type(cfg, p, color)?;
                     match t.SetOutputType(0, &m, 0) {
                         Ok(()) => {
                             out_ok = true;
+                            profile = p;
                             break;
                         }
                         Err(e) => last = format!("SetOutputType({})：{e}", cfg.codec.name()),
@@ -251,10 +264,16 @@ impl HwMfEncoder {
             let info = t.GetOutputStreamInfo(0).map_err(|e| format!("GetOutputStreamInfo：{e}"))?;
             let provides = info.dwFlags & MFT_OUTPUT_STREAM_PROVIDES_SAMPLES.0 as u32 != 0;
             let seq = sequence_header(t);
+            // CABAC 是静态编码参数，要在开始流之前设（仅 High / Main 生效，其余档位 MFT 忽略）
+            if cfg.codec == VideoCodec::H264 {
+                if let Ok(c) = t.cast::<ICodecAPI>() {
+                    super::mf::set_cabac(&c);
+                }
+            }
             t.ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0).map_err(|e| format!("BEGIN_STREAMING：{e}"))?;
             t.ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0).map_err(|e| format!("START_OF_STREAM：{e}"))?;
             let gen: IMFMediaEventGenerator = t.cast().map_err(|e| format!("IMFMediaEventGenerator：{e}"))?;
-            Ok((provides, info.cbSize.max(cfg.width * cfg.height * 3 / 2), seq, gen))
+            Ok((provides, info.cbSize.max(cfg.width * cfg.height * 3 / 2), seq, gen, profile))
         }
     }
 
@@ -275,8 +294,8 @@ impl HwMfEncoder {
                 super::mf::set_bt709_codec(c);
             }
         }
-        let (provides, out_size, seq, gen) = unsafe { Self::configure_types(t, cfg) }?;
-        Ok(Parts { codec, provides, out_size, seq, gen })
+        let (provides, out_size, seq, gen, profile) = unsafe { Self::configure_types(t, cfg) }?;
+        Ok(Parts { codec, provides, out_size, seq, gen, profile })
     }
 
     fn set_sample_time(&self, s: &IMFSample, ts: Instant) -> Result<(), String> {
@@ -493,6 +512,7 @@ impl Encoder for HwMfEncoder {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::annexb::split_annexb;
     use crate::FrameData;
     use std::sync::{Arc, Mutex};
 
@@ -528,6 +548,12 @@ mod tests {
         assert!(out.iter().any(|f| f.key), "应有 IDR");
         let key = out.iter().find(|f| f.key).expect("IDR");
         assert!(nal_types(&key.data).contains(&7), "IDR 前应有 SPS");
+        // 码流 SPS 的 profile_idc 要与建起来的档位一致（High = 100，Constrained Baseline / Baseline = 66）：
+        // offer 里声明的是 High，编码器退回低档时流必须是 High 的子集
+        let sps = split_annexb(&key.data).into_iter().find(|n| n[0] & 0x1f == 7).expect("SPS");
+        let want = if enc.profile == eAVEncH264VProfile_High.0 as u32 { 100 } else { 66 };
+        println!("H.264 档位：{}", super::super::mf::h264_profile_name(enc.profile));
+        assert_eq!(sps[1], want, "SPS 的 profile_idc 应与编码器档位一致");
     }
 
     /// 有硬件编码器 + D3D11 设备时，GPU 帧经 download 读回系统内存后也能出 IDR / P 帧；不支持时跳过

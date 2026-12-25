@@ -270,6 +270,28 @@ fn rs_to_rs_full_auth_and_fmac() {
     assert_ne!(a.sm.store.data.temp_code, "LR7BWUPQ");
 }
 
+/// 控制端在 auth 里声明能收 H.265：被控端启动会话时带上 peer_h265（旧控制端不带时默认 false）
+#[test]
+fn auth_carries_h265_capability_to_host() {
+    let clock = Arc::new(FakeClock(AtomicU64::new(1_000_000)));
+    let mut a = node("111111111", "A", &clock);
+    let mut b = node("222222222", "B", &clock);
+    let mut srv = Server::default();
+    let label = open(&mut srv, &mut a, &mut b);
+    b.sm.viewer_submit_code(&label, "LR7BWUPQ", false);
+    {
+        let mut out = b.tr.out.lock().unwrap();
+        let auth = out.iter_mut().find(|m| m["data"]["kind"] == "auth").expect("控制端发 auth");
+        auth["data"]["h265"] = json!(true);
+    }
+    srv.pump(&mut [&mut a, &mut b]);
+    let peer_h265 = a.fx.iter().find_map(|e| match e {
+        Effect::HostStart { peer_h265, .. } => Some(*peer_h265),
+        _ => None,
+    });
+    assert_eq!(peer_h265, Some(true), "HostStart 应带上控制端声明的 H.265 能力");
+}
+
 #[test]
 fn five_wrong_attempts_end_session() {
     let clock = Arc::new(FakeClock(AtomicU64::new(1_000_000)));

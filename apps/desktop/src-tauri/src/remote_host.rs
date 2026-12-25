@@ -179,6 +179,13 @@ fn fake_panic_mode() -> ppdesk_host::FakePanic {
         .unwrap_or(ppdesk_host::FakePanic::None)
 }
 
+/// 启动被控会话所需的对端信息（对端 ID、平台与 H.265 能力）
+pub struct HostPeer {
+    pub id: String,
+    pub platform: String,
+    pub h265: bool,
+}
+
 #[derive(Default)]
 pub struct HostManager {
     sessions: Mutex<HashMap<String, HostSession>>,
@@ -198,15 +205,15 @@ impl HostManager {
         &self,
         core: &Core,
         conn_id: String,
-        peer_id: String,
-        peer_platform: String,
+        peer: HostPeer,
         ice_servers: Value,
         quality: String,
     ) {
         let cfg = HostConfig {
             conn_id: conn_id.clone(),
-            peer_id,
-            peer_platform,
+            peer_id: peer.id,
+            peer_platform: peer.platform,
+            peer_h265: peer.h265,
             ice_servers,
             quality,
             host_platform: ppdesk_core::platform_name().into(),
@@ -282,10 +289,17 @@ impl Ui for HeadlessUi {
                 conn_id,
                 peer_id,
                 peer_platform,
+                peer_h265,
                 ice_servers,
                 quality,
             } => {
-                self.manager.start(core, conn_id, peer_id, peer_platform, ice_servers, quality);
+                self.manager.start(
+                    core,
+                    conn_id,
+                    HostPeer { id: peer_id, platform: peer_platform, h265: peer_h265 },
+                    ice_servers,
+                    quality,
+                );
             }
             Effect::HostSignal { conn_id, data } => self.manager.signal(&conn_id, data),
             Effect::HostStop { conn_id } => {

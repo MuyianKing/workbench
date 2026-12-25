@@ -27,22 +27,37 @@ pub fn quality(level: &str) -> Option<Quality> {
 pub const MOBILE_MAX_WIDTH: u32 = 1600;
 pub const MOBILE_MAX_BITRATE: u32 = 3_000_000;
 pub const MOBILE_MAX_FPS: u32 = 30;
+/// 手机控制端的放宽上限（只在会话走 H.265 且控制端屏幕够大时用，见 [`for_mobile_wide`]）：1080p 级手机横屏按 1:1 显示
+/// 16:9 画面要 1920 宽，固定 1600 会被浏览器放大 1.2 倍、文字发虚；HEVC 硬解 1080p30 对手机不构成负担，
+/// 码率按 1920×1088 的桌面内容给。H.264 兜底时不放宽（同码率下清晰度不够，流量也压不住）
+pub const MOBILE_H265_MAX_WIDTH: u32 = 1920;
+pub const MOBILE_H265_MAX_BITRATE: u32 = 6_000_000;
 
 /// 档位按控制端类型封顶（桌面控制端原样返回）
 pub fn for_client(q: Quality, mobile: bool) -> Quality {
     if !mobile {
         return q;
     }
+    capped(q, MOBILE_MAX_WIDTH, MOBILE_MAX_BITRATE, MOBILE_MAX_FPS)
+}
+
+/// 手机控制端的放宽上限：只在会话走 H.265、且控制端报的视口横屏 1:1 显示当前画面要的宽度超过 [`MOBILE_MAX_WIDTH`]
+/// （见 [`viewport_display_width`]）时用，其余手机会话仍是 [`for_client`] 的常规上限；帧率上限不变
+pub fn for_mobile_wide(q: Quality) -> Quality {
+    capped(q, MOBILE_H265_MAX_WIDTH, MOBILE_H265_MAX_BITRATE, MOBILE_MAX_FPS)
+}
+
+fn capped(q: Quality, max_width: u32, max_bitrate: u32, max_fps: u32) -> Quality {
     Quality {
         level: q.level,
-        max_bitrate: q.max_bitrate.min(MOBILE_MAX_BITRATE),
-        max_fps: q.max_fps.min(MOBILE_MAX_FPS),
-        max_width: if q.max_width == 0 { MOBILE_MAX_WIDTH } else { q.max_width.min(MOBILE_MAX_WIDTH) },
+        max_bitrate: q.max_bitrate.min(max_bitrate),
+        max_fps: q.max_fps.min(max_fps),
+        max_width: if q.max_width == 0 { max_width } else { q.max_width.min(max_width) },
     }
 }
 
 /// 高清档（桌面控制端、不限宽）按编码像素数抬码率上限：1080p 基准 12Mbps，按像素数线性放大，封顶 30Mbps
-/// （Workbench 侧补充；Electron 版仍按固定 12Mbps）。其它档位与手机控制端（max_width 被压到 1600）不抬。
+/// （Workbench 侧补充；Electron 版仍按固定 12Mbps）。其它档位与手机控制端（max_width 被压到手机上限）不抬。
 pub const HD_MAX_BITRATE_CAP: u32 = 30_000_000;
 
 pub fn bitrate_for_capture(q: Quality, w: u32, h: u32) -> u32 {
@@ -102,6 +117,19 @@ pub fn capture_max_width(q: &Quality, c: Clarity, mobile: bool, w: u32, h: u32) 
     } else {
         mw
     }
+}
+
+/// 控制端视口（CSS 像素 `vw×vh`、设备像素比 `dpr`）横屏按 object-fit: contain 显示 `w×h` 画面时的显示宽度（物理像素）：
+/// 画面比屏幕宽时受屏幕长边限制，否则受短边限制。横屏 = 长短边里长的当宽（会话页默认锁横屏，转屏前后报的都算）。
+/// 三个值缺一个或明显不合理（不是真实视口）返回 None，按没报处理
+pub fn viewport_display_width(vw: Option<f64>, vh: Option<f64>, dpr: Option<f64>, w: u32, h: u32) -> Option<f64> {
+    let (vw, vh, dpr) = (vw?, vh?, dpr?);
+    let sane = |v: f64, lo: f64, hi: f64| v.is_finite() && (lo..=hi).contains(&v);
+    if !sane(vw, 200.0, 20_000.0) || !sane(vh, 200.0, 20_000.0) || !sane(dpr, 0.5, 8.0) || w == 0 || h == 0 {
+        return None;
+    }
+    let (long, short) = (vw.max(vh) * dpr, vw.min(vh) * dpr);
+    Some(long.min(short * w as f64 / h as f64))
 }
 
 /// 一个采样间隔（2s）里控制端要了这么多次关键帧（PLI/FIR）算「频繁」：说明它一直解码不了（丢包 / 帧太大 / 解码器出错），
@@ -386,6 +414,45 @@ mod tests {
         let h = for_client(HD, true);
         assert_eq!((h.max_bitrate, h.max_fps, h.max_width), (3_000_000, 30, 1600), "高清不限宽也要封顶");
         assert_eq!(for_client(SMOOTH, true), SMOOTH, "流畅本来就在上限内");
+    }
+
+    #[test]
+    fn mobile_wide_caps() {
+        let h = for_mobile_wide(HD);
+        assert_eq!((h.max_bitrate, h.max_fps, h.max_width), (6_000_000, 30, 1920), "高清档放宽到 1920 / 6Mbps，帧率不变");
+        let b = for_mobile_wide(BALANCED);
+        assert_eq!((b.max_bitrate, b.max_fps, b.max_width), (5_000_000, 30, 1920), "均衡档宽度本来就在放宽上限内");
+        assert_eq!(for_mobile_wide(SMOOTH), SMOOTH, "流畅档不变");
+        // 放宽后原画同样被压到放宽上限；源本来就不超过上限的不缩
+        assert_eq!(capture_max_width(&h, Clarity::Orig, true, 2560, 1440), MOBILE_H265_MAX_WIDTH);
+        assert_eq!(scaled_capture(2560, 1440, &h, Clarity::Orig, true), (1920, 1088));
+        assert_eq!(capture_max_width(&h, Clarity::Orig, true, 1600, 900), MOBILE_H265_MAX_WIDTH);
+        assert_eq!(capture_max_width(&h, clarity("720").unwrap(), true, 2560, 1440), 1280, "选了 720 仍按清晰度缩");
+    }
+
+    fn scaled_capture(w: u32, h: u32, q: &Quality, c: Clarity, mobile: bool) -> (u32, u32) {
+        ppdesk_media::scaled_size(w, h, capture_max_width(q, c, mobile, w, h))
+    }
+
+    #[test]
+    fn viewport_display_width_rules() {
+        let near = |a: Option<f64>, b: f64| assert!((a.unwrap() - b).abs() < 1e-6, "{a:?} ≠ {b}");
+        // 1080p 级手机（物理 1080×2400，DPR 3、CSS 360×800）：16:9 画面受高度限制 → 1920，超过常规上限才放宽
+        near(viewport_display_width(Some(360.0), Some(800.0), Some(3.0), 1920, 1080), 1920.0);
+        // 同一部手机在转屏前报的竖屏视口（CSS 800×360）：同样按横屏算
+        near(viewport_display_width(Some(800.0), Some(360.0), Some(3.0), 1920, 1080), 1920.0);
+        // 1440p 级手机（物理 1440×3200，DPR 4）：16:9 画面受高度限制 → 2560；超过放宽上限，实际由 for_mobile_wide 封在 1920
+        near(viewport_display_width(Some(360.0), Some(800.0), Some(4.0), 2560, 1440), 2560.0);
+        // 720p 级手机（物理 900×1600）：16:9 画面刚好 1600，不超过常规上限，不放宽
+        near(viewport_display_width(Some(360.0), Some(640.0), Some(2.5), 1920, 1080), 1600.0);
+        // 画面比屏幕更宽（21:9 源）：受屏幕长边限制
+        near(viewport_display_width(Some(360.0), Some(800.0), Some(3.0), 3440, 1440), 2400.0);
+        // 缺字段 / 不合理的值按没报
+        assert_eq!(viewport_display_width(None, Some(800.0), Some(3.0), 1920, 1080), None);
+        assert_eq!(viewport_display_width(Some(0.0), Some(800.0), Some(3.0), 1920, 1080), None);
+        assert_eq!(viewport_display_width(Some(f64::NAN), Some(800.0), Some(3.0), 1920, 1080), None);
+        assert_eq!(viewport_display_width(Some(360.0), Some(800.0), Some(99.0), 1920, 1080), None);
+        assert_eq!(viewport_display_width(Some(360.0), Some(800.0), Some(3.0), 0, 0), None);
     }
 
     #[test]

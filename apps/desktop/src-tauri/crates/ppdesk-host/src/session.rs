@@ -13,7 +13,7 @@ use crate::video::{send_loop, RtpPacketizer, SendState, VideoPipeline};
 use crate::{Cmd, FakePanic, HostConfig, HostEnv, HostSendFile};
 use ppdesk_input::{InputConfig, InputEvent, InputSession, Target};
 use ppdesk_media::cursor::CursorSample;
-use ppdesk_media::{CaptureParams, DisplayInfo, EncodedFrame};
+use ppdesk_media::{CaptureParams, DisplayInfo, EncodedFrame, VideoCodec};
 use rtc::data_channel::RTCDataChannelInit;
 use rtc::media_stream::{MediaStreamId, MediaStreamTrack, MediaStreamTrackId};
 use rtc::rtp_transceiver::rtp_sender::{RTCRtpCodingParameters, RTCRtpEncodingParameters, RtpCodecKind};
@@ -204,8 +204,12 @@ struct Session {
     current: DisplayInfo,
     /// 当前档位（已按控制端类型封顶，见 abr::for_client；码率上限按编码尺寸见 effective_quality）
     quality: Quality,
+    /// 本会话的视频编码格式（建会话时选定，见 `select_video_codec`）
+    codec: VideoCodec,
     /// 控制端是手机（ctrl `client`）
     mobile: bool,
+    /// 手机控制端用放宽的上限（abr::for_mobile_wide）：会话走 H.265 且控制端屏幕 1:1 显示要的宽度超过常规上限
+    mobile_wide: bool,
     /// 控制端选的传输清晰度（ctrl `clarity`）
     clarity: Clarity,
     /// 正在修改对方分辨率（res-set / res-reset 还没结果）
@@ -370,14 +374,13 @@ impl Session {
         let ab = AbrState::new(eff.max_bitrate);
         let params = capture_params(&quality, Clarity::Auto, false, &current);
         // H.265 优先：有硬件 HEVC 编码器就发 H.265，没有（老显卡）才退回 H.264（硬件优先、不行再软件）。
-        // 手机 / 浏览器控制端（platform 为 android / ios，或对方平台未知）不保证能解 H.265
-        // （浏览器 WebRTC 基本不支持），固定用 H.264 兜底。
-        let mobile_peer = matches!(cfg.peer_platform.as_str(), "android" | "ios") || cfg.peer_platform.is_empty();
-        let codec = if !mobile_peer && ppdesk_media::hardware_encode_available(ppdesk_media::VideoCodec::H265) {
-            ppdesk_media::VideoCodec::H265
-        } else {
-            ppdesk_media::VideoCodec::H264
-        };
+        // 手机 / 浏览器控制端（platform 为 android / ios，或对方平台未知）默认不保证能解 H.265，
+        // 只有控制端在 auth 里明确声明 `h265: true`（如较新 Android WebView 的 WebRTC）才用 H.265。
+        let codec = select_video_codec(
+            &cfg.peer_platform,
+            cfg.peer_h265,
+            ppdesk_media::hardware_encode_available(ppdesk_media::VideoCodec::H265),
+        );
         let mut video = VideoPipeline::with_fake_panic(ab.bitrate, quality.max_fps, codec, enc_tx, cfg.fake_panic);
         let size = video.capture(&current, params).map_err(|e| ("capture-failed", e))?;
         log::info!(
@@ -510,7 +513,9 @@ impl Session {
             displays,
             current,
             quality,
+            codec,
             mobile: false,
+            mobile_wide: false,
             clarity: Clarity::Auto,
             res_busy: false,
             pli_count: 0,
@@ -624,6 +629,7 @@ impl Session {
                     _ => String::new(),
                 };
                 let fec = sdp.to_ascii_lowercase().contains("flexfec-03/");
+                let codec_lines = answer_codec_lines(&sdp);
                 let desc = match RTCSessionDescription::answer(sdp) {
                     Ok(d) => d,
                     Err(e) if restart => return log::warn!("[host] 重启的 answer 无效 {e}"),
@@ -653,7 +659,7 @@ impl Session {
                 if restart {
                     log::info!("[host] 已设置重启的 answer {}", self.cfg.conn_id);
                 } else {
-                    log::info!("[host] 已设置 answer {}（FlexFEC {}）", self.cfg.conn_id, if fec { "开" } else { "关" });
+                    log::info!("[host] 已设置 answer {}（FlexFEC {}） {}", self.cfg.conn_id, if fec { "开" } else { "关" }, codec_lines);
                 }
             }
             "ice" => {
@@ -1109,6 +1115,18 @@ impl Session {
     fn apply_rate(&self) {
         self.video.set_rate(self.abr.bitrate, self.quality.max_fps);
         self.send.bitrate.store(self.abr.bitrate, Ordering::Relaxed);
+    }
+
+    /// 档位按控制端类型封顶：桌面控制端原样返回；手机控制端按 `mobile_wide` 选常规上限（abr::for_client）或放宽上限
+    /// （abr::for_mobile_wide）。`base` 是没封顶的档位（self.quality 是封过顶的，从它的 level 取回原档位）
+    fn client_quality(&self, base: Quality) -> Quality {
+        if !self.mobile {
+            base
+        } else if self.mobile_wide {
+            abr::for_mobile_wide(base)
+        } else {
+            abr::for_client(base, true)
+        }
     }
 
     /// 编码尺寸变了（切屏 / 换显示器分辨率）：按新像素数重算码率上限，变了返回 true
@@ -2128,14 +2146,29 @@ impl Session {
             }
             "client" => {
                 // 手机控制端（新版控制端在 quality 之前发）：分辨率 / 码率封顶
-                if msg.get("mobile").and_then(|m| m.as_bool()) == Some(true) && !self.mobile {
-                    self.mobile = true;
-                    let q = abr::for_client(self.quality, true);
-                    log::info!("[host] 控制端是手机：上限 {}px {} {}fps", q.max_width, abr::format_bitrate(q.max_bitrate), q.max_fps);
-                    if q != self.quality {
-                        self.abr = AbrState::new(q.max_bitrate);
-                        self.apply_quality(q).await;
-                    }
+                if msg.get("mobile").and_then(|m| m.as_bool()) != Some(true) {
+                    return;
+                }
+                // 放宽上限：会话走 H.265，且控制端报的视口横屏 1:1 显示当前画面要的宽度超过常规上限
+                // （可选字段 vw / vh / dpr，旧控制端不带 → 不放宽）
+                let num = |k: &str| msg.get(k).and_then(Value::as_f64);
+                let wide = mobile_wide_cap(self.codec, (num("vw"), num("vh"), num("dpr")), (self.current.width, self.current.height));
+                if self.mobile && wide == self.mobile_wide {
+                    return;
+                }
+                self.mobile = true;
+                self.mobile_wide = wide;
+                let q = self.client_quality(abr::quality(self.quality.level).unwrap_or(abr::BALANCED));
+                log::info!(
+                    "[host] 控制端是手机：上限 {}px {} {}fps{}",
+                    q.max_width,
+                    abr::format_bitrate(q.max_bitrate),
+                    q.max_fps,
+                    if wide { "（H.265 放宽）" } else { "" }
+                );
+                if q != self.quality {
+                    self.abr = AbrState::new(q.max_bitrate);
+                    self.apply_quality(q).await;
                 }
             }
             "vdiag" => {
@@ -2157,8 +2190,8 @@ impl Session {
                 }
             }
             "quality" => {
-                let Some(q) = msg.get("level").and_then(|l| l.as_str()).and_then(abr::quality) else { return };
-                let q = abr::for_client(q, self.mobile);
+                let Some(base) = msg.get("level").and_then(|l| l.as_str()).and_then(abr::quality) else { return };
+                let q = self.client_quality(base);
                 // 用户重新选档：从新档位上限开始自适应
                 let was_auto = self.abr.auto();
                 self.abr = AbrState::new(q.max_bitrate);
@@ -2297,6 +2330,24 @@ pub fn vstat_rates(prev: (Instant, u64, u64, u64), cur: (Instant, u64, u64, u64)
     (r(prev.1, cur.1), r(prev.2, cur.2), r(prev.3, cur.3))
 }
 
+/// 被控端视频编码选择：桌面端有硬件 HEVC 编码器就用 H.265（保持旧行为）；
+/// 手机 / 浏览器 / 平台未知只在控制端明确声明能收 H.265 时才用 H.265，否则 H.264 兜底。
+fn select_video_codec(peer_platform: &str, peer_h265: bool, h265_available: bool) -> ppdesk_media::VideoCodec {
+    let mobile_peer = matches!(peer_platform, "android" | "ios" | "");
+    if h265_available && (!mobile_peer || peer_h265) {
+        ppdesk_media::VideoCodec::H265
+    } else {
+        ppdesk_media::VideoCodec::H264
+    }
+}
+
+/// 手机控制端要不要用放宽的上限（abr::for_mobile_wide）：会话走 H.265，且控制端报的视口 `(vw, vh, dpr)`
+/// 横屏 1:1 显示当前显示器 `disp` 画面要的宽度超过常规上限。H.264 兜底、屏幕小、没报视口都不放宽
+fn mobile_wide_cap(codec: VideoCodec, viewport: (Option<f64>, Option<f64>, Option<f64>), disp: (u32, u32)) -> bool {
+    codec == VideoCodec::H265
+        && abr::viewport_display_width(viewport.0, viewport.1, viewport.2, disp.0, disp.1).is_some_and(|w| w > abr::MOBILE_MAX_WIDTH as f64)
+}
+
 /// 档位 → 抓屏参数；测试画面固定 30fps（与 Electron 版 captureStream(30) 相同）
 fn capture_params(q: &Quality, clarity: Clarity, mobile: bool, d: &DisplayInfo) -> CaptureParams {
     let max_width = abr::capture_max_width(q, clarity, mobile, d.width, d.height);
@@ -2324,12 +2375,26 @@ fn rand_u32() -> u32 {
     u32::from_be_bytes([b[0], b[1], b[2], b[3]])
 }
 
-/// 本机候选里 ICE IPv4 套接字的端口：srflx 取 rport，IPv4 host 候选取端口本身
 /// SDP 里的 a=ice-ufrag（ICE 重启后会换新的）
 fn sdp_ufrag(sdp: &str) -> Option<String> {
     sdp.lines().find_map(|l| l.trim().strip_prefix("a=ice-ufrag:")).map(|u| u.trim().to_string())
 }
 
+/// 做日志用：answer 里视频 m 行与编解码映射 / fmtp（排查协商格式不一致，不打印整份 SDP 的密钥与候选）
+fn answer_codec_lines(sdp: &str) -> String {
+    let mut parts = Vec::new();
+    for line in sdp.lines().map(str::trim) {
+        if line.starts_with("m=video") || line.starts_with("a=rtpmap:") || line.starts_with("a=fmtp:") {
+            parts.push(line.to_string());
+            if parts.len() >= 16 {
+                break;
+            }
+        }
+    }
+    parts.join(" | ")
+}
+
+/// 本机候选里 ICE IPv4 套接字的端口：srflx 取 rport，IPv4 host 候选取端口本身
 fn ipv4_candidate_port(cand: &str) -> Option<u16> {
     let f: Vec<&str> = cand.split_whitespace().collect();
     let typ = f.iter().position(|x| *x == "typ").and_then(|i| f.get(i + 1)).copied()?;
@@ -2403,6 +2468,37 @@ mod tests {
         assert!(accept_move_seq(&mut seq, &json!({"t": "mm", "x": 0.1, "y": 0.1})), "旧版控制端不带 q");
         assert!(accept_move_seq(&mut seq, &mm(json!("x"))), "q 不是数字时忽略");
         assert_eq!(seq, 3.0);
+    }
+
+    #[test]
+    fn select_video_codec_按控制端能力与硬件选择() {
+        use ppdesk_media::VideoCodec::{H264, H265};
+        // 手机 / 浏览器 / 平台未知：没有声明 H.265 就继续 H.264
+        assert_eq!(select_video_codec("android", false, true), H264);
+        assert_eq!(select_video_codec("ios", false, true), H264);
+        assert_eq!(select_video_codec("", false, true), H264);
+        // 声明了且本机有硬件 HEVC 编码器才用 H.265
+        assert_eq!(select_video_codec("android", true, true), H265);
+        assert_eq!(select_video_codec("ios", true, true), H265);
+        assert_eq!(select_video_codec("", true, true), H265);
+        // 本机没有硬件 HEVC 编码器时仍回退 H.264
+        assert_eq!(select_video_codec("android", true, false), H264);
+        // 桌面控制端保持旧行为：有硬件编码器就用 H.265
+        assert_eq!(select_video_codec("win", false, true), H265);
+        assert_eq!(select_video_codec("mac", false, true), H265);
+        assert_eq!(select_video_codec("win", true, false), H264);
+    }
+
+    #[test]
+    fn mobile_wide_cap_按编码与视口判定() {
+        use ppdesk_media::VideoCodec::{H264, H265};
+        // 1080p 级手机（物理 1080×2400）：16:9 画面按 1:1 显示要 1920；720p 级手机刚好 1600
+        let phone = (Some(360.0), Some(800.0), Some(3.0));
+        let small = (Some(360.0), Some(640.0), Some(2.5));
+        assert!(mobile_wide_cap(H265, phone, (1920, 1080)));
+        assert!(!mobile_wide_cap(H264, phone, (1920, 1080)), "H.264 兜底不放宽");
+        assert!(!mobile_wide_cap(H265, small, (1920, 1080)), "屏幕不够大不放宽");
+        assert!(!mobile_wide_cap(H265, (None, Some(800.0), Some(3.0)), (1920, 1080)), "旧控制端不带视口不放宽");
     }
 
     #[test]

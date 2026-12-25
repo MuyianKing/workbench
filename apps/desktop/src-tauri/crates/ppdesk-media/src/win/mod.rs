@@ -1,10 +1,12 @@
-//! Windows：显示器枚举、DXGI Desktop Duplication 抓屏（失败回退 GDI）、Media Foundation H.264 编码。
+//! Windows：显示器枚举、DXGI Desktop Duplication 抓屏（失败回退 GDI）、Media Foundation H.264 / H.265 编码。
 //!
-//! 抓屏转换（Video Processor）输出 GPU 常驻 NV12 纹理（[`gpu`]），编码线程再经 `GpuFrame::download`
-//! 读回系统内存 NV12 交给编码器（纹理不直接喂硬件编码 MFT，见 [`mf_hw`]）。GDI / 测试画面本来就是系统内存 NV12。
+//! 抓屏转换（[`convert`]：Video Processor 转颜色，缩小走 [`downscale`] 的着色器）输出 GPU 常驻 NV12 纹理（[`gpu`]），
+//! 编码线程再经 `GpuFrame::download` 读回系统内存 NV12 交给编码器（纹理不直接喂硬件编码 MFT，见 [`mf_hw`]）。
+//! GDI / 测试画面本来就是系统内存 NV12。
 
 pub mod convert;
 pub mod display;
+pub mod downscale;
 pub mod dxgi;
 pub mod gpu;
 pub mod mf;

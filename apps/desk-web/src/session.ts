@@ -12,6 +12,7 @@
  */
 
 import type { Ctx, ViewerResponse } from './spake2'
+import { detectH265Support } from './h265'
 import { clearSavedPassword, getSavedPassword, rememberDecision, saveSavedPassword } from './passwords'
 import { fingerprintMac, verifyFingerprintMac, viewerFinish, viewerRespond } from './spake2'
 
@@ -139,6 +140,8 @@ export class RemoteSession {
   private autoAuth = false
   private rememberPw = false
   private pendingPassword: string | null = null
+  /** 当前 WebRTC 能收 H.265：认证消息里上报 h265:true，被控端据此选编码（旧内核保持 H.264） */
+  private readonly h265 = detectH265Support()
 
   constructor(opts: RemoteSessionOptions) {
     this.opts = opts
@@ -593,10 +596,13 @@ export class RemoteSession {
       ? r.tags
       : {}
     this.enqueueSend(() => {
+      const data: Record<string, unknown> = { kind: 'auth', xs, tags }
+      if (this.h265)
+        data.h265 = true
       this.sendRaw({
         type: 'signal',
         connId: this.connId,
-        data: { kind: 'auth', xs, tags },
+        data,
       })
     })
   }

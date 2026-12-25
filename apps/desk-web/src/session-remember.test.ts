@@ -129,6 +129,7 @@ describe('remoteSession 手动记住密码', () => {
   afterEach(() => {
     delete (globalThis as { localStorage?: unknown }).localStorage
     delete (globalThis as { WebSocket?: unknown }).WebSocket
+    delete (globalThis as { RTCRtpReceiver?: unknown }).RTCRtpReceiver
   })
 
   it('勾选记住密码且固定密码认证成功时保存，返回 pwSaved', async () => {
@@ -166,5 +167,34 @@ describe('remoteSession 手动记住密码', () => {
       matched: 'temp',
     })
     expect(getSavedPassword('111111111', storage)).toBe('')
+  })
+
+  it('webRTC 能力支持 H.265 时认证消息带 h265:true，不支持时不带', async () => {
+    ;(globalThis as unknown as { RTCRtpReceiver?: unknown }).RTCRtpReceiver = {
+      getCapabilities: () => ({
+        codecs: [
+          { mimeType: 'video/H265', sdpFmtpLine: 'profile-id=1;level-id=150' },
+        ],
+      }),
+    }
+    const withH265 = await openSession('111111111', '222222222', storage)
+    await withH265.challenge({
+      temp: 'f'.repeat(512),
+    })
+    await withH265.session.submitCode('TEMPCODE', false)
+    await waitFor(() => withH265.ws.sent.some(m => (m.data as Record<string, unknown> | undefined)?.kind === 'auth'))
+    const authWithH265 = withH265.ws.sent.find(m => (m.data as Record<string, unknown> | undefined)?.kind === 'auth')
+    expect((authWithH265?.data as Record<string, unknown>).h265).toBe(true)
+
+    delete (globalThis as { RTCRtpReceiver?: unknown }).RTCRtpReceiver
+    FakeSocket.instances = []
+    const withoutH265 = await openSession('111111111', '222222222', storage)
+    await withoutH265.challenge({
+      temp: 'f'.repeat(512),
+    })
+    await withoutH265.session.submitCode('TEMPCODE', false)
+    await waitFor(() => withoutH265.ws.sent.some(m => (m.data as Record<string, unknown> | undefined)?.kind === 'auth'))
+    const authWithoutH265 = withoutH265.ws.sent.find(m => (m.data as Record<string, unknown> | undefined)?.kind === 'auth')
+    expect((authWithoutH265?.data as Record<string, unknown>).h265).toBeUndefined()
   })
 })

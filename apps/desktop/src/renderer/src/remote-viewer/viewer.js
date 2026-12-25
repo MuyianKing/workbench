@@ -844,8 +844,12 @@
     clearTimer('ctrlClosed');
     ch.onopen = function () {
       clearTimer('ctrlClosed');
-      // 手机控制端：告诉被控端（新版据此限制分辨率 / 码率；旧版被控端不认识，忽略）。要在 quality 之前发
-      if (R.isMobilePlatform(myPlatform)) sendCtrl({ t: 'client', mobile: true });
+      // 手机控制端：告诉被控端（新版据此限制分辨率 / 码率；旧版被控端不认识，忽略）。要在 quality 之前发。
+      // 带上视口尺寸（CSS 像素）与设备像素比：新版被控端据此判断屏幕够不够大（横屏 1:1 显示要的宽度超过 1600），
+      // 会话走 H.265 时把上限放宽到 1920；旧版被控端忽略这几个字段
+      if (R.isMobilePlatform(myPlatform)) {
+        sendCtrl({ t: 'client', mobile: true, vw: window.innerWidth, vh: window.innerHeight, dpr: window.devicePixelRatio || 1 });
+      }
       sendCtrl({ t: 'quality', level: st.quality });
       if (st.clarity !== 'auto') sendCtrl({ t: 'clarity', v: st.clarity });
       setTimer('resOld', function () {

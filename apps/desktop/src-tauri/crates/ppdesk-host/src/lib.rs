@@ -73,6 +73,8 @@ pub struct HostConfig {
     pub peer_id: String,
     /// 控制端系统：'mac' | 'win' | 'linux' | ''
     pub peer_platform: String,
+    /// 控制端在 auth 消息里声明自己的 WebRTC 能收 H.265（较新手机 WebView / 浏览器）
+    pub peer_h265: bool,
     /// 信令服务器下发的 iceServers（RTCIceServer 数组）
     pub ice_servers: Value,
     /// 默认画质档位（config 的 defaultQuality）

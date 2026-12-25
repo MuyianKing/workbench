@@ -602,7 +602,9 @@ mod tests {
     fn register_only_with_both_id_and_key() {
         let mut info = RegisterInfo { name: "n".into(), platform: "mac".into(), version: "0.2.0".into(), ..Default::default() };
         let m = register_message(&info);
-        assert_eq!(m.to_string(), r#"{"type":"register","name":"n","platform":"mac","version":"0.2.0"}"#);
+        // 按结构比：register 是发给服务器的 JSON，键序无所谓；serde_json 的键序取决于依赖图里
+        // 有没有别的 crate 启用 preserve_order（整包构建里有、单独测这个 crate 时没有）
+        assert_eq!(m, json!({ "type": "register", "name": "n", "platform": "mac", "version": "0.2.0" }));
         info.device_id = Some("123456789".into());
         assert!(register_message(&info).get("deviceId").is_none());
         info.device_key = Some("ab".repeat(16));

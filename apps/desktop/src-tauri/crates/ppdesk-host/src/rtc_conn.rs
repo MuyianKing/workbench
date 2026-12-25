@@ -1,5 +1,5 @@
-//! webrtc-rs 连接的搭建（SPEC-RS §4.5）：按会话选定的格式注册 H.265（video/H265，RFC 7798）或 H.264（PT 102，42e01f，
-//! packetization-mode=1）；只 offer 一种编码（被控端只编这一种）。
+//! webrtc-rs 连接的搭建（SPEC-RS §4.5）：按会话选定的格式注册 H.265（video/H265，RFC 7798）或 H.264（PT 102，High 档
+//! 64001f，packetization-mode=1）；只 offer 一种编码（被控端只编这一种）。
 //! NACK 响应（发送缓冲 [`NACK_BUFFER`] 包）、FlexFEC-03 修复流（[`FLEXFEC_PT`]，对方 answer 不带就不发）、RTCP 报告、TWCC 拦截器 + 把 PLI/FIR 交给应用的拦截器；ICE 服务器只用 stun: 和 UDP 的 turn:
 //! （webrtc-rs 不支持 TURN over TCP/TLS）；本机所有网卡的 UDP 候选，mDNS 只查询（能解析浏览器的 .local 候选）。
 
@@ -26,9 +26,19 @@ use webrtc::peer_connection::{
 pub const H264_PT: u8 = 102;
 /// H.265 也用 102：offer 里只注册一种编码（看被控端有没有硬件 HEVC 编码器）
 pub const H265_PT: u8 = 102;
-pub const H264_FMTP: &str = "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f";
-/// H.265 的 fmtp：Main profile、8-bit、level 5.1（4K60 封顶；解码端不按 level 拒绝）
-pub const H265_FMTP: &str = "profile-id=1;tier-flag=0;level-id=153";
+/// H.264 的 fmtp：High 档（profile_idc 100，约束位全 0）、level 3.1。High 比 Constrained Baseline 多 CABAC 与 8×8 变换，同码率更清晰。
+/// 约束位必须全 0：浏览器 / WebView（libwebrtc）接收列表里 High 是 `64001f`，比对 profile_idc、约束字节与 packetization-mode
+/// （level 可不对称），发 Constrained High 的 `640c1f` / `640c34` 会被整段拒掉（answer `m=video 0`，实测 Edge 159）。
+/// 只发这一个档位，控制端必须能收 High（原生控制端按 offer 原样注册，浏览器与 WebView 都列了 `64001f`）；编码器不支持 High 时
+/// 退回的 CBP / Baseline 流、以及 SPS 里自带约束位的 Constrained High 流，都是 High 的子集，照样能解。
+/// level 只管协商，流内 SPS 仍是编码器给的值
+pub const H264_FMTP: &str = "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=64001f";
+/// H.265 的 fmtp：Main profile、8-bit、level 5.0、`tx-mode=SRST`。
+/// 必须与 Chrome / Android WebView 应答里的 H.265 fmtp 完全一致：webrtc-rs 对非 H264 走 GenericFmtp
+/// 精确匹配，Chrome 应答会把 level-id 规范成 150 再回写；fmtp 不一致时 H.265 落进 partial 匹配，
+/// 而同一 offer 里的 FlexFEC 是 exact 匹配，negotiated video codecs 就只剩 FEC、视频 RTP 全被丢弃
+/// （`unsupported codec type by this transceiver`）。解码端不按 SDP level 拒绝，流内 SPS 仍是硬件编码器给的值。
+pub const H265_FMTP: &str = "level-id=150;profile-id=1;tier-flag=0;tx-mode=SRST";
 pub use ppdesk_rtc::{ice_servers, sdp_summary, MAX_ICE_SERVERS, MAX_MESSAGE_SIZE};
 /// NACK 响应的发送缓冲（包数，须为 2 的幂）：默认 1024 包在 12Mbps 时不到 1 秒，大 IDR 之后的 NACK 可能已找不到包；
 /// 4096 包约 3 秒（SPEC-RS §18.6）
@@ -327,8 +337,8 @@ mod tests {
         use webrtc::media_stream::track_local::static_rtp::TrackLocalStaticRTP;
         use webrtc::media_stream::track_local::TrackLocal;
         for (codec, want, not) in [
-            (VideoCodec::H265, vec!["H265/90000", "profile-id=1"], "H264/90000"),
-            (VideoCodec::H264, vec!["H264/90000", "profile-level-id=42e01f"], "H265/90000"),
+            (VideoCodec::H265, vec!["H265/90000", "level-id=150", "profile-id=1", "tx-mode=SRST"], "H264/90000"),
+            (VideoCodec::H264, vec!["H264/90000", "level-asymmetry-allowed=1", "profile-level-id=64001f"], "H265/90000"),
         ] {
             let (tx, _rx) = mpsc::unbounded_channel();
             let pc = build(&serde_json::json!([]), 0.0, codec, tx).await.expect("建连接");

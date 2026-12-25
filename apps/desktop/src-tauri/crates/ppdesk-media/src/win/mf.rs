@@ -1,7 +1,7 @@
 //! Windows H.264 编码：Media Foundation 同步 H.264 编码 MFT（系统自带的 Microsoft H.264 Encoder，NV12 输入）。
 //!
 //! 只在没有硬件编码器时作为回退使用（硬件异步 MFT 见 [`super::mf_hw`]）。
-//! - 低延迟模式（一进一出）、CBR、Constrained Baseline（不支持时退 Baseline）、无 B 帧；GOP 设为 60 秒，
+//! - 低延迟模式（一进一出）、CBR、High（不支持时依次退 Constrained Baseline / Baseline，见 [`H264_PROFILES`]）、无 B 帧；GOP 设为 60 秒，
 //!   IDR 主要靠 CODECAPI_AVEncVideoForceKeyFrame 按需产生。
 //! - 输出是 Annex-B；关键帧前若没有 SPS/PPS，从输出类型的 MF_MT_MPEG_SEQUENCE_HEADER 补上。
 //! - 码率可以随时改（CODECAPI_AVEncCommonMeanBitRate）；分辨率变化时重建编码器。
@@ -16,9 +16,10 @@ use std::sync::Once;
 use std::time::{Duration, Instant};
 use windows::core::{Interface, PWSTR};
 use windows::Win32::Media::MediaFoundation::{
-    eAVEncCommonRateControlMode_CBR, eAVEncH264VProfile_Base, eAVEncH264VProfile_ConstrainedBase,
-    eAVEncVideoColorNominalRange_16_235, eAVEncVideoColorPrimaries_BT709, eAVEncVideoColorTransferFunction_22_709,
-    eAVEncVideoColorTransferMatrix_BT709, CODECAPI_AVEncCommonMeanBitRate, CODECAPI_AVEncCommonQualityVsSpeed,
+    eAVEncCommonRateControlMode_CBR, eAVEncH264VProfile_Base, eAVEncH264VProfile_ConstrainedBase, eAVEncH264VProfile_High,
+    eAVEncH264VProfile_Main, eAVEncVideoColorNominalRange_16_235, eAVEncVideoColorPrimaries_BT709, eAVEncVideoColorTransferFunction_22_709,
+    eAVEncVideoColorTransferMatrix_BT709, CODECAPI_AVEncH264CABACEnable, CODECAPI_AVEncCommonMeanBitRate,
+    CODECAPI_AVEncCommonQualityVsSpeed,
     CODECAPI_AVEncCommonRateControlMode, CODECAPI_AVEncMPVDefaultBPictureCount, CODECAPI_AVEncMPVGOPSize,
     CODECAPI_AVEncVideoForceKeyFrame, CODECAPI_AVEncVideoOutputColorNominalRange, CODECAPI_AVEncVideoOutputColorPrimaries,
     CODECAPI_AVEncVideoOutputColorTransferFunction, CODECAPI_AVEncVideoOutputColorTransferMatrix, CODECAPI_AVLowLatencyMode,
@@ -68,6 +69,30 @@ pub(super) unsafe fn set_bt709_codec(c: &ICodecAPI) {
     let _ =
         c.SetValue(&CODECAPI_AVEncVideoOutputColorTransferFunction, &VARIANT::from(eAVEncVideoColorTransferFunction_22_709.0 as u32));
     let _ = c.SetValue(&CODECAPI_AVEncVideoOutputColorNominalRange, &VARIANT::from(eAVEncVideoColorNominalRange_16_235.0 as u32));
+}
+
+/// H.264 编码档位，依次尝试（硬件 / 软件编码器共用）。High 有 CABAC 与 8×8 变换，同码率下比 Constrained Baseline 清晰；
+/// offer 里固定声明 High、约束位全 0（ppdesk-host 的 `H264_FMTP`）：不支持 High 的编码器退回的 Baseline / CBP 流、
+/// 以及 SPS 自带约束位的 Constrained High 流都是 High 的子集，控制端按 High 选的解码器照样能解，
+/// 反过来（声明 Baseline、发 High 流）才可能解不了。mac 版 VideoToolbox 仍是 CBP
+pub(super) const H264_PROFILES: [u32; 3] =
+    [eAVEncH264VProfile_High.0 as u32, eAVEncH264VProfile_ConstrainedBase.0 as u32, eAVEncH264VProfile_Base.0 as u32];
+
+/// H.264 档位名（日志用）
+pub(super) fn h264_profile_name(profile: u32) -> &'static str {
+    match profile {
+        x if x == eAVEncH264VProfile_High.0 as u32 => "High",
+        x if x == eAVEncH264VProfile_ConstrainedBase.0 as u32 => "Constrained Baseline",
+        x if x == eAVEncH264VProfile_Base.0 as u32 => "Baseline",
+        x if x == eAVEncH264VProfile_Main.0 as u32 => "Main",
+        _ => "未知",
+    }
+}
+
+/// High / Main 档位开 CABAC（上下文自适应的熵编码，比 CAVLC 省码率；Baseline 档位不支持，MFT 会忽略）。
+/// 静态编码参数：要在开始流（`MFT_MESSAGE_NOTIFY_BEGIN_STREAMING`）之前设
+pub(super) unsafe fn set_cabac(c: &ICodecAPI) {
+    let _ = c.SetValue(&CODECAPI_AVEncH264CABACEnable, &VARIANT::from(true));
 }
 
 fn pack(hi: u32, lo: u32) -> u64 {
@@ -153,8 +178,15 @@ impl MfEncoder {
                     "H.264 MFT".into()
                 };
                 match a.ActivateObject::<IMFTransform>().map_err(|e| e.to_string()).and_then(|t| Self::configure(t, cfg, &fname)) {
-                    Ok((t, codec, provides_samples, out_size, seq_header)) => {
-                        log::info!("[encoder] Media Foundation：{fname} {}x{} {}bps {}fps", cfg.width, cfg.height, cfg.bitrate, cfg.fps);
+                    Ok((t, codec, provides_samples, out_size, seq_header, profile)) => {
+                        log::info!(
+                            "[encoder] Media Foundation（软件）：{fname} {}x{} {}bps {}fps（H264 {}）",
+                            cfg.width,
+                            cfg.height,
+                            cfg.bitrate,
+                            cfg.fps,
+                            h264_profile_name(profile)
+                        );
                         return Ok(MfEncoder {
                             t,
                             codec,
@@ -183,7 +215,7 @@ impl MfEncoder {
         t: IMFTransform,
         cfg: EncoderConfig,
         _name: &str,
-    ) -> Result<(IMFTransform, Option<ICodecAPI>, bool, u32, Vec<u8>), String> {
+    ) -> Result<(IMFTransform, Option<ICodecAPI>, bool, u32, Vec<u8>, u32), String> {
         let e = |what: &str| {
             let what = what.to_string();
             move |err: windows::core::Error| format!("{what}：{err}")
@@ -219,13 +251,15 @@ impl MfEncoder {
             };
             let mut set_ok = false;
             let mut last_err = String::new();
-            'profiles: for profile in [eAVEncH264VProfile_ConstrainedBase.0 as u32, eAVEncH264VProfile_Base.0 as u32] {
+            let mut profile = 0u32;
+            'profiles: for p in H264_PROFILES {
                 // 先带色彩属性，MFT 不认就退回不带（不让新属性挡住建编码器）
                 for color in [true, false] {
-                    let m = out_type(profile, color)?;
+                    let m = out_type(p, color)?;
                     match t.SetOutputType(0, &m, 0) {
                         Ok(()) => {
                             set_ok = true;
+                            profile = p;
                             break 'profiles;
                         }
                         Err(e) => last_err = e.to_string(),
@@ -246,9 +280,12 @@ impl MfEncoder {
             let info = t.GetOutputStreamInfo(0).map_err(e("GetOutputStreamInfo"))?;
             let provides = info.dwFlags & MFT_OUTPUT_STREAM_PROVIDES_SAMPLES.0 as u32 != 0;
             let seq = Self::sequence_header(&t);
+            if let Some(c) = codec.as_ref() {
+                set_cabac(c);
+            }
             t.ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0).map_err(e("BEGIN_STREAMING"))?;
             t.ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0).map_err(e("START_OF_STREAM"))?;
-            Ok((t, codec, provides, info.cbSize.max(cfg.width * cfg.height * 3 / 2), seq))
+            Ok((t, codec, provides, info.cbSize.max(cfg.width * cfg.height * 3 / 2), seq, profile))
         }
     }
 
@@ -416,6 +453,7 @@ impl Encoder for MfEncoder {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::annexb::split_annexb;
     use std::sync::{Arc, Mutex};
 
     #[test]
@@ -453,5 +491,19 @@ mod tests {
         assert!(out[0].key, "第一帧应为 IDR");
         assert!(nal_types(&out[0].data).contains(&7), "IDR 前应有 SPS");
         assert!(out.iter().filter(|f| f.key).count() >= 2, "请求的第二个 IDR");
+        // 软件编码器同样先试 High：SPS 的 profile_idc 是 100（High）或 66（这台机器的 MFT 不支持 High，退回了 CBP / Baseline）
+        let sps = split_annexb(&out[0].data).into_iter().find(|n| n[0] & 0x1f == 7).expect("SPS");
+        println!("软件编码器 SPS profile_idc {}", sps[1]);
+        assert!(sps[1] == 100 || sps[1] == 66, "profile_idc {}", sps[1]);
+    }
+
+    #[test]
+    fn h264_profile_order_prefers_high() {
+        // High 排第一（CABAC + 8×8 变换），之后才是兼容面最大的 Constrained Baseline、Baseline
+        assert_eq!(H264_PROFILES, [100, 256, 66]);
+        assert_eq!(h264_profile_name(100), "High");
+        assert_eq!(h264_profile_name(256), "Constrained Baseline");
+        assert_eq!(h264_profile_name(66), "Baseline");
+        assert_eq!(h264_profile_name(0), "未知");
     }
 }

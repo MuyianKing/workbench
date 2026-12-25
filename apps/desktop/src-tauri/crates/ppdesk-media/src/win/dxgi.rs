@@ -1,6 +1,7 @@
 //! Windows 抓屏：DXGI Desktop Duplication（每个显示器一个 IDXGIOutputDuplication），失败时回退 GDI BitBlt。
 //!
-//! - 画面在 GPU 上用 Video Processor 缩放并转成 NV12 纹理（[`GpuConvert::blit`]），作为 [`FrameData::Gpu`]
+//! - 画面在 GPU 上转成 NV12 纹理（[`GpuConvert::blit`]）：按画质档限宽时先用着色器做双三次缩小
+//!   （[`super::downscale`]），再由 Video Processor 1:1 转颜色；作为 [`FrameData::Gpu`]
 //!   交给编码线程（经 `download` 读回系统内存 NV12 再进编码器）；GPU 转换建不起来才把 BGRA 读回 CPU 走原来的 CPU 转换。DXGI 本身不带光标，
 //!   **也不再合成光标**（GDI 路径同样不画）：光标位置和形状由 [`crate::cursor`] 单独取、经 ctrl 的 `cur` 消息同步，
 //!   控制端用本机系统光标显示（SPEC-RS §18.9）。只动鼠标时 DXGI 返回的帧没有画面更新（LastPresentTime 为 0），不出新帧。
@@ -80,8 +81,12 @@ impl Drop for WinCapture {
     }
 }
 
+/// 缩放着色器只在进程里预编译一次（见 [`super::downscale::precompile`]）
+static SHADER_WARMUP: std::sync::Once = std::sync::Once::new();
+
 pub fn start(display: &DisplayInfo, params: CaptureParams, sink: FrameSink) -> Result<Box<dyn CaptureStream>, String> {
     let size = scaled_size(display.width, display.height, params.max_width);
+    SHADER_WARMUP.call_once(super::downscale::precompile);
     let stop = Arc::new(AtomicBool::new(false));
     let st = stop.clone();
     let d = display.clone();

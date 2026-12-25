@@ -31,8 +31,10 @@ WebCrypto SPAKE2 / `fmac` + 浏览器原生 `RTCPeerConnection` 连 Workbench �
 - **网页版只走公网信令**：浏览器拿不到 UDP 43789 局域网发现与原始 TCP，局域网直连不在本应用范围；
   没有局域网发现列表，入口页只支持手输 9 位设备 ID 或点连接历史直接连接。
 - **默认以手机 / 浏览器身份注册**（`platform` 为 `android` / `ios`；UA 不是 iOS 时默认 `android`），
-  这样被控端会触发移动端码率上限（`client mobile:true`）并固定用 H.264 兜底（见
-  [remote-desk.md](remote-desk.md)）。可用 `?platform=` 覆盖。
+  这样被控端会触发移动端码率上限（`client mobile:true`）；视频编码按认证消息里上报的 H.265 能力决定
+  （见 [remote-desk.md](remote-desk.md)）。`client` 消息同时带视口 `vw` / `vh`（CSS 像素）与 `dpr`
+  （`window.innerWidth` / `innerHeight` / `devicePixelRatio`，旧版被控端忽略）：被控端在 H.265 会话且屏幕够大时
+  把上限从 1600 / 3 Mbps 放宽到 1920 / 6 Mbps。可用 `?platform=` 覆盖。
 - **哈希优先 WebCrypto、无安全上下文退回纯 JS**：`crypto.subtle` 只在安全上下文（`localhost` / `https`）可用；
   局域网 `http://<ip>` 打开时自动退回 `spake2.ts` 内置的纯 JS SHA-256 / SHA-512 / HMAC-SHA-256
   （常量由素数根公式在启动时算出，单测与 `node:crypto` 对拍）。
@@ -149,8 +151,11 @@ WebCrypto SPAKE2 / `fmac` + 浏览器原生 `RTCPeerConnection` 连 Workbench �
     `connect-error` / `relay-full` / `bye` / `kicked` 转成 viewer 的 `kind`。
   - 收 viewer 的 `sendSignal`：`answer` 用 K 计算 `fmac` 后发 `signal`；`relay` 转
     `session-relay`；`ice` / `renegotiate` / `punch` 按 active 门槛转发，`hangup` 不受 active 门禁限制（随时可结束）。
-  - `submitCode(code, remember)` 用 `spake2.ts` 的 `viewerRespond` 计算 `xs` / `tags` 后发 `auth`；`ended` 发
-    `bye` 保留「已结束」页面（`重新连接` 重载本页）；`close` 发 `bye` 后回入口页。
+  - `submitCode(code, remember)` 用 `spake2.ts` 的 `viewerRespond` 计算 `xs` / `tags` 后发 `auth`（支持 H.265 时
+    额外带 `h265: true`，见下）；`ended` 发 `bye` 保留「已结束」页面（`重新连接` 重载本页）；`close` 发 `bye` 后回入口页。
+  - 视频能力：`src/h265.ts` 用 `RTCRtpReceiver.getCapabilities('video')` 检测 WebRTC 是否列出 H.265 Main 8-bit
+    （`video/H265` / `video/HEVC`、`profile-id=1`）；支持时在 `auth` 消息里带 `h265: true`（旧内核 / 不支持时不带），
+    被控端据此在有硬件 HEVC 编码器时选 H.265，否则仍走 H.264。
   - 记住密码 / 自动认证（与桌面控制端同规则）：`challenge` 里若有固定密码份额（`ys.fixed`）、本机存着该设备的
     固定密码且本会话还没自动试过，就先发 `challenge {autoAuth: true}` 给 viewer（界面显示正在用保存的密码连接），
     随即用 `viewerRespond` 只回应 `fixed` 份额；失败 `bad-code` 时清掉保存的密码并在 `auth-result` 带
@@ -177,7 +182,9 @@ WebCrypto SPAKE2 / `fmac` + 浏览器原生 `RTCPeerConnection` 连 Workbench �
   每次 `readClipboard` 结束后派发 `desk-web:clipboard-read`（detail 带 `ok` / `text`），供输入面板在同步发出后
   安排粘贴。
 - 被控端配套：`ppdesk-core` 的 `valid_peer_platform` 与 LAN 解析接受 `android` / `ios`；被控端
-  `Session::start` 在控制端平台是 `android` / `ios`（或未知空平台）时固定选 H.264 兜底。
+  `Session::start` 在控制端平台是 `android` / `ios`（或未知空平台）时默认选 H.264 兜底，只有控制端在 `auth`
+  里带上 `h265: true` 且本机有硬件 HEVC 编码器时才用 H.265；收到 `client` 的视口后按 `abr::viewport_display_width`
+  算横屏 1:1 显示要的宽度，H.265 会话且超过 1600 时用 `abr::for_mobile_wide` 的放宽上限。
 
 ## Android 打包（WebView 壳）
 
@@ -238,14 +245,15 @@ WebCrypto SPAKE2 / `fmac` + 浏览器原生 `RTCPeerConnection` 连 Workbench �
   `rememberDecision` 与固定密码存取；`src/theme.test.ts` 覆盖主题解析 / 地址参数优先 / 存储读写 / 异常回退
   与 `data-theme` 切换；`src/fill-screen.test.ts` 覆盖铺满模式解析（auto 横屏铺满 / 竖屏适应、显式覆盖）；
   `src/session.test.ts` / `src/session-remember.test.ts` 覆盖自动认证只发 fixed 份额、
-  失败清除且不重试与手动勾选保存 / 不勾清除）；根 `pnpm test` 也会带上这个工程。
+  失败清除且不重试与手动勾选保存 / 不勾清除；`src/h265.test.ts` 覆盖 H.265 能力识别与缺失 / 异常回退，
+  `session-remember.test.ts` 验证认证消息按能力带 / 不带 `h265: true`）；根 `pnpm test` 也会带上这个工程。
 
 ## 涉及文件
 
 - `apps/desk-web/index.html`、`viewer.html`
 - `apps/desk-web/src/main.ts`、`viewer-main.ts`、`session.ts`、`session.test.ts`、`session-remember.test.ts`、
   `bridge.ts`、`history.ts`、`history.test.ts`、`passwords.ts`、`passwords.test.ts`、`touch.ts`、`keyboard.ts`、
-  `fill-screen.ts`、`fill-screen.test.ts`、
+  `fill-screen.ts`、`fill-screen.test.ts`、`h265.ts`、`h265.test.ts`、
   `spake2.ts`、`spake2.test.ts`、`theme.ts`、`theme.test.ts`、`theme.css`、`viewer-extra.css`、`landing.css`
 - `apps/desk-web/vite.config.ts`、`vitest.config.ts`、`package.json`
 - `apps/desk-web/android/settings.gradle`、`build.gradle`、`gradle.properties`、`app/build.gradle`、
@@ -255,7 +263,9 @@ WebCrypto SPAKE2 / `fmac` + 浏览器原生 `RTCPeerConnection` 连 Workbench �
 - 复用：`apps/desktop/src/renderer/src/remote-viewer/{viewer.js,rtc-common.js,i18n.js,viewer.css}`；其中
   `viewer.js` 的键盘捕获在原子上加了一条：焦点在 `input` / `textarea` / `contenteditable` 时按键留给本机输入框
   （手机输入面板要用），右键菜单放行 `input` / `textarea`；另加 `ppdesk-type-text` 事件监听（手机输入面板「发送」→ ctrl `type`）
-  与 `input-caps` 能力处理。
-- 被控端配套：`apps/desktop/src-tauri/crates/ppdesk-core/src/session.rs`（`valid_peer_platform`）、
-  `apps/desktop/src-tauri/crates/ppdesk-core/src/lan.rs`（平台字段）、
-  `apps/desktop/src-tauri/crates/ppdesk-host/src/session.rs`（移动 / 浏览器控制端 H.264 兜底）
+  与 `input-caps` 能力处理；`client` 消息带视口 `vw` / `vh` / `dpr`。
+- 被控端配套：`apps/desktop/src-tauri/crates/ppdesk-core/src/session.rs`（`valid_peer_platform`、
+  `Host` 记录 auth 的 `h265` 并随 `HostStart` 下发）、`apps/desktop/src-tauri/crates/ppdesk-core/src/lan.rs`（平台字段）、
+  `apps/desktop/src-tauri/crates/ppdesk-host/src/session.rs`（`select_video_codec`：默认 H.264 兜底，声明能力且有硬件 HEVC 才 H.265；
+  `client` 的视口经 `mobile_wide_cap` 判定是否放宽上限）、`apps/desktop/src-tauri/crates/ppdesk-host/src/abr.rs`
+  （`viewport_display_width`、`for_mobile_wide`）

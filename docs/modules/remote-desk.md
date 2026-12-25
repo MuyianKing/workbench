@@ -33,8 +33,35 @@
   与主界面用 `host.pid` / `host.stop` 交接；托盘界面的登录任务仍只管 GUI 自启（见 [float-ball.md](float-ball.md)）。
 - **媒体管线不可妥协**：DXGI / WGC 抓屏 + GPU 转 NV12 + 硬件编码 MFT，H.265 优先、H.264 兜底；D3D11 纹理必须先
   `download` 回系统内存 NV12 再喂编码器（直喂会雪崩）；默认画质 `hd` + 原画 `clarity=orig`；不靠降分辨率 / 帧率 / 码率换流畅。
-  控制端平台为 `android` / `ios`（手机 / 浏览器，见 [desk-web.md](desk-web.md)）或平台未知（空）时固定用 H.264
-  兜底（浏览器 WebRTC 基本不支持 H.265）；`valid_peer_platform` 与局域网解析同样接受这两个平台。
+  控制端平台为 `android` / `ios`（手机 / 浏览器，见 [desk-web.md](desk-web.md)）或平台未知（空）时默认用 H.264
+  兜底；控制端在认证（`auth`）消息里带 `h265: true`（WebRTC 能力列表里有 H.265 Main 8-bit，较新的 Android
+  WebView / Chrome 已支持）且本机有硬件 HEVC 编码器时改用 H.265（`ppdesk-host` 的 `select_video_codec`）。
+  桌面平台保持 H.265 优先；`h265` 是 `auth` 的可选布尔字段（旧控制端不带按 false、旧被控端忽略），不能挪到
+  建连后的 `net-caps`——编码器与 offer 在认证通过时就要定；`valid_peer_platform` 与局域网解析同样接受这两个平台。
+  H.265 的 fmtp 固定用 Chrome / WebView 应答的规范格式 `level-id=150;profile-id=1;tier-flag=0;tx-mode=SRST`：
+  webrtc-rs 对非 H264 走 GenericFmtp 精确匹配，Chrome 会把 level-id 回写成 150；fmtp 不一致时 H.265 落进 partial 匹配，
+  而同 offer 的 FlexFEC 是 exact 匹配，协商后的视频 codec 会被 FlexFEC 顶掉（视频 RTP 报
+  `unsupported codec type by this transceiver`）。
+- **H.264 兜底发 High 档**：offer 的 fmtp 固定 `profile-level-id=64001f`（`rtc_conn.rs` 的 `H264_FMTP`；High 有 CABAC 与
+  8×8 变换，同码率比 Constrained Baseline 清晰），编码器按 High → Constrained Baseline → Baseline 依次试
+  （`ppdesk-media` 的 `H264_PROFILES`，硬件 / 软件共用），High / Main 在开始流之前开 CABAC。只发这一个档位，控制端必须能收 High：
+  原生控制端按 offer 原样注册；浏览器 / WebView（libwebrtc）接收列表里 High 只有约束位全 0 的 `64001f`，比对 profile_idc、
+  约束字节与 packetization-mode（level 可不对称），发 Constrained High 的 `640c1f` / `640c34` 会被整段拒掉
+  （answer `m=video 0`，实测 Edge 159），answer 不回 `64001f` 就协商不上、没有画面。
+  编码器退回低档、或 SPS 自带约束位时流都是 High 的子集、控制端照样能解，反过来（声明 Baseline、发 High 流）才可能解不了，
+  所以 offer 不跟着编码器实际档位改。mac 版 VideoToolbox 仍是 Constrained Baseline。
+- **抓屏缩小走两趟双三次着色器**（`ppdesk-media` 的 `win/downscale.rs`）：非 1:1 的会话（手机上限、均衡 / 流畅档、
+  720 / 1080 清晰度）先由着色器按缩小比放大核支撑，横向、纵向各一趟 Catmull-Rom 缩小（核与控制端呈现着色器同一个，
+  负瓣自带轻锐化），再由 Video Processor 做 1:1 颜色转换；Video Processor 自带的缩小滤波由驱动决定（iGPU 上接近双线性），文字发虚。
+  着色器编译或中间纹理建不起来时回退 Video Processor 直接缩放并开边缘增强（原行为）；桌面纹理不让直接建着色器资源视图时
+  先整幅拷贝再缩，仍留在 GPU 上。着色器用 `D3DCompile` 编译一次、进程内缓存，`dxgi::start` 在后台预编译，不占抓屏线程。
+  输出像素坐标取像素着色器 `SV_Position`（像素中心）的整数部分，不经插值 uv：不被滤波的那条轴上采样位置恰好是整数，
+  按 uv 取 floor 会被浮点误差带偏一格（实测整幅横移 1 像素、画面下部逐行错位；WARP 上不复现，只有硬件驱动会）；
+  `untouched_axis_is_copied_exactly` 守这一条，`impulse_stays_centered` 守被滤波轴的像素中心对齐。
+- **手机控制端的上限按编码格式分两档**（`ppdesk-host` 的 `abr`）：常规 ≤1600 宽 / 3 Mbps / 30fps；会话走 H.265 且控制端报的
+  视口横屏按 1:1 显示当前画面要的宽度超过 1600（1080p 级手机看 16:9 画面要 1920，固定 1600 会被浏览器放大 1.2 倍）时
+  放宽到 ≤1920 宽 / 6 Mbps（`for_mobile_wide`）。视口由控制端在 ctrl `client` 消息里带可选字段 `vw` / `vh`（CSS 像素）与
+  `dpr`，旧控制端不带就不放宽；H.264 兜底不放宽（同码率下清晰度不够）。帧率上限两档都是 30，不靠它换流畅。
 - **锁屏输入**：安全桌面走 SYSTEM 辅助进程（`--ppdesk-input-helper`，`CreateProcessWithTokenW` 拉起，跟随输入桌面并注入；
   `Ctrl+Alt+Del` 经 `SendSAS`）；采集走 WGC（安全桌面）+ 会话合成光标。仅发布版（requireAdministrator）可用。
   安全桌面的鼠标坐标由辅助进程按目标主显示器自身宽高归一化并去掉 `MOUSEEVENTF_VIRTUALDESK`（固定映射到主屏）：
@@ -190,6 +217,7 @@
   - 每 10s（`vstat_tick`）的 `[host] 视频 …` 行追加 `控制往返 … 光标通道 cursor|ctrl`；
   - `host-stats` 增加 `ctrlRtt`、`cursorDc` 字段供控制端诊断行对照。
 - 被控端日志经 `log_tail` 的 `host-log` 每 0.5s 同步到控制端本机日志（控制端在 `net-caps` 报 `hostLog: true`）。
+  单轮最多 80 行（`MAX_LINES`，截短的行也占一行），超出的完整行下一轮接着发，不等日志再增长。
 - SCTP 层（`vendor/rtc-sctp`）：T3 重传超时记 WARN `[sctp] T3 重传超时 side=… n_rtos=… srtt=… rto=… inflight=… cwnd=…`；
   会话关闭记 INFO `[sctp] close stats side=… nDATAs=… nSACKs=… nT3Timeouts=… nAckTimeouts=… nFastRetrans=…`。
 - `ppdesk-core` 的 `FileLogger` 每次写入前核对日志路径：文件在运行中被删除或截断就丢掉旧句柄并重新创建
@@ -269,6 +297,11 @@
 - `apps/desktop/src-tauri/crates/ppdesk-host/src/session.rs`
 - `apps/desktop/src-tauri/crates/ppdesk-host/src/outgoing.rs`（被控端 → 控制端文件发送）
 - `apps/desktop/src-tauri/crates/ppdesk-host/src/lib.rs`
+- `apps/desktop/src-tauri/crates/ppdesk-host/src/rtc_conn.rs`（offer 的编码注册与 fmtp、NACK / FlexFEC / 关键帧请求拦截器）
+- `apps/desktop/src-tauri/crates/ppdesk-host/src/abr.rs`（画质档位、手机上限、自适应码率）
+- `apps/desktop/src-tauri/crates/ppdesk-media/src/win/downscale.rs`（抓屏缩小的着色器）
+- `apps/desktop/src-tauri/crates/ppdesk-media/src/win/convert.rs`（BGRA → NV12 的 GPU 转换：缩小走着色器，颜色转换走 Video Processor）
+- `apps/desktop/src-tauri/crates/ppdesk-media/src/win/mf_hw.rs`、`mf.rs`（硬件 / 软件编码 MFT，H.264 档位顺序与 CABAC）
 - `apps/desktop/src-tauri/crates/ppdesk-viewer/src/session.rs`
 - `apps/desktop/src/renderer/src/components/RemoteView.vue`（主界面页，不放传输入口）
 - `apps/desktop/src/renderer/src/remote-viewer/viewer.js`

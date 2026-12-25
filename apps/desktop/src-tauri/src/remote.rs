@@ -506,7 +506,7 @@ impl ViewerRecv {
 }
 
 // 被控端会话管理与宿主目录见 remote_host.rs（主界面与开机服务拉起的无界面宿主共用）
-use crate::remote_host::{dev_flag, HostManager};
+use crate::remote_host::{dev_flag, HostManager, HostPeer};
 
 // ---------------------------------------------------------------- 会话状态机 → Tauri
 
@@ -670,14 +670,14 @@ impl Ui for WorkbenchUi {
                 conn_id,
                 peer_id,
                 peer_platform,
+                peer_h265,
                 ice_servers,
                 quality,
             } => {
                 self.app.state::<HostManager>().start(
                     core,
                     conn_id,
-                    peer_id,
-                    peer_platform,
+                    HostPeer { id: peer_id, platform: peer_platform, h265: peer_h265 },
                     ice_servers,
                     quality,
                 );

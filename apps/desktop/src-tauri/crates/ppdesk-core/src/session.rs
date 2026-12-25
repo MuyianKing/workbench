@@ -131,6 +131,8 @@ pub enum Effect {
         conn_id: String,
         peer_id: String,
         peer_platform: String,
+        /// 控制端在 auth 里声明自己的 WebRTC 能收 H.265（手机 / 浏览器控制端据此启用 H.265）
+        peer_h265: bool,
         ice_servers: Value,
         quality: String,
     },
@@ -251,6 +253,8 @@ pub struct Host {
     pending: Option<auth::HostVerified>,
     /// incoming 带 relayFull：服务器中转会话已满，这次只试直连
     relay_full: bool,
+    /// 控制端在 auth 消息里声明自己的 WebRTC 能收 H.265（较新的手机 WebView / 浏览器）
+    peer_h265: bool,
     /// 本次会话信令走局域网（incoming 由本机局域网监听投递）
     lan: bool,
 }
@@ -1350,6 +1354,7 @@ impl SessionManager {
             confirm_seq: 0,
             pending: None,
             relay_full: msg.get("relayFull") == Some(&Value::Bool(true)),
+            peer_h265: false,
             lan,
         });
         log::info!("[session] 收到{}连接请求 {conn_id} 来自 {}", if lan { "局域网" } else { "" }, fmt_id(from));
@@ -1475,6 +1480,9 @@ impl SessionManager {
             return;
         };
         let h = &mut self.hosts[i];
+        if data.get("h265") == Some(&Value::Bool(true)) {
+            h.peer_h265 = true;
+        }
         let (Some(nonce), Some(pake)) = (h.nonce.take(), h.pake.take()) else { return };
         h.attempts += 1;
         let attempts = h.attempts;
@@ -1582,7 +1590,8 @@ impl SessionManager {
         h.state = HState::Active;
         h.key = Some(result.key);
         h.started_at = now;
-        let (peer_id, peer_platform, relay_full, lan) = (h.peer_id.clone(), h.peer_platform.clone(), h.relay_full, h.lan);
+        let (peer_id, peer_platform, peer_h265, relay_full, lan) =
+            (h.peer_id.clone(), h.peer_platform.clone(), h.peer_h265, h.relay_full, h.lan);
         self.send_signal(
             conn_id,
             // matched：这次匹配的是固定密码还是临时验证码（控制端只记住固定密码，见 docs/protocol.md）；与 via 相同
@@ -1595,6 +1604,7 @@ impl SessionManager {
             conn_id: conn_id.into(),
             peer_id,
             peer_platform,
+            peer_h265,
             ice_servers: self.ice_for(relay_full, lan),
             quality: self.store.data.default_quality.clone(),
         });
