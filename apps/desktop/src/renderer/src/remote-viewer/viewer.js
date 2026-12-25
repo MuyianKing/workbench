@@ -21,9 +21,13 @@
   var NETDOWN_CARD_MS = 10000;   // 本机断网超过这么久：顶部胶囊换成居中的「本机网络已断开」卡片
   var PEER_SUSPECT_MS = 10000;   // 本机网络稳定、断开超过这么久仍没恢复：多半是对方的网络问题
   var LOCAL_RECENT_MS = 15000;   // 断开前这么久内本机网络变过：算本机网络切换导致的
-  // 本机网络切换导致断开、有网后这么久（约两轮 ICE 重启）还没恢复：自动整条会话重连（新建连接、重新收集候选），
-  // 不再等被控端在旧连接上一轮轮重启 ICE（旧连接可能一直绑在已消失的网卡上）
+  // 断线这么久仍没恢复：自动整条会话重连（新建连接、重新收集候选），不再等被控端在旧连接上一轮轮重启 ICE
+  // （旧连接可能一直绑在已消失的网卡上）。桌面版只在本机网络切换后做（约两轮 ICE 重启）；
+  // 网页版本机网络没变过（分辨不出是谁断的）、或信令还断着（整条重连也到不了服务器）时也等到这个时长
   var AUTO_RECONNECT_MS = 20000;
+  // 网页版本机网络恢复、信令已连上：已请被控端立刻重启 ICE（askRestart），这么久还没连上就整条重连
+  // （固定密码自动认证时整条重连实测 1~5s 连上，比继续等被控端 15s 一次的重启快得多）
+  var WEB_AUTO_RECONNECT_MS = 8000;
   var AUTO_RECONNECT_MAX = 2;          // 这段时间内最多自动重连几次，免得来回循环
   var AUTO_RECONNECT_WINDOW = 600000;
   var PING_INTERVAL = 2000;
@@ -118,8 +122,9 @@
   };
 
   // 连上后断开的重连状态：lostAt 断开时刻（0 = 没在重连）；online/offlineSince/changedAt 来自「本机网络变化」事件
-  // （桌面版由 Rust 报地址变化；网页版由浏览器 online/offline / 回到前台 / 信令断开事件喂，没有原生地址变化通知）
-  var rc = { lostAt: 0, online: true, offlineSince: 0, changedAt: 0 };
+  // （桌面版由 Rust 报地址变化；网页版由浏览器 online/offline / 回到前台 / 信令断开与恢复事件喂，没有原生地址变化通知）；
+  // signaling：信令 WebSocket 当前连着（网页版报；桌面原生事件不带，按连着算）
+  var rc = { lostAt: 0, online: true, offlineSince: 0, changedAt: 0, signaling: true };
   // 网页控制端（desk-web 桥的 backToMainOnEnd 为 false）：没有系统级「本机地址变了」信号，断线后超时直接整条重连
   var IS_WEB = !!(ED && ED.backToMainOnEnd === false);
 
@@ -762,19 +767,22 @@
   /**
    * 断线后迟迟恢复不了：自动重连（同「重新连接」按钮，整条会话重建）。
    * 桌面版只在本机网络确实变过、现在有网时做（对方的网络问题仍等被控端重启 ICE）；
-   * 网页版没有原生地址变化通知，断线超过 AUTO_RECONNECT_MS 仍在线就整条会话重连。返回 true = 已开始重连
+   * 网页版没有原生地址变化通知，本机网络没变过时断线超过 AUTO_RECONNECT_MS 仍在线也整条会话重连。
+   * 网页版本机网络变过且信令连着时只等 WEB_AUTO_RECONNECT_MS（此刻已请被控端重启 ICE，还不通就是重启救不回来）。
+   * 返回 true = 已开始重连
    */
   function maybeAutoReconnect(now) {
     if (!rc.lostAt || !rc.online || st.phase === 'ended') return false;
     var localChanged = rc.changedAt && rc.changedAt >= rc.lostAt - LOCAL_RECENT_MS;
     if (!localChanged && !IS_WEB) return false;
     var from = Math.max(rc.lostAt, localChanged ? rc.changedAt : 0);
-    if (now - from < AUTO_RECONNECT_MS) return false;
+    var quick = IS_WEB && localChanged && rc.signaling;
+    if (now - from < (quick ? WEB_AUTO_RECONNECT_MS : AUTO_RECONNECT_MS)) return false;
     var log = autoReconnectLog(now);
     if (log.length >= AUTO_RECONNECT_MAX) return false;
     log.push(now);
     try { sessionStorage.setItem('ppdesk-auto-reconnect', JSON.stringify(log)); } catch (e) { /* ignore */ }
-    vlog(IS_WEB ? '断线后迟迟没恢复，自动重新连接' : '本机网络切换后迟迟没恢复，自动重新连接', since(), '第 ' + log.length + ' 次'); // i18n-ignore
+    vlog(quick ? '本机网络恢复后重启 ICE 仍没连上，自动重新连接' : '断线后迟迟没恢复，自动重新连接', since(), '第 ' + log.length + ' 次'); // i18n-ignore
     $('rc-text').textContent = t('正在重新建立连接…');
     clearTimer('rc-tick');
     setTimeout(reconnect, 300);
@@ -794,15 +802,30 @@
     if (ok) toast('✓ ' + t('已恢复连接 · 断开 {n} 秒', { n: secs }), 2000);
   }
 
+  /**
+   * 网页版：重连中本机又能通信了（有网、信令重新连上、回到前台）时，主动请被控端立刻重启 ICE。
+   * 被控端自己发现断了要 3s 后才重启、没等到 answer 要 15s 后才重发，而它的 offer 可能正好发在本机信令断开时
+   * （本机网络一变信令必断）；桌面版由 Rust 在本机地址变化时发同一条消息，这里不做
+   */
+  function askRestart() {
+    if (!IS_WEB || !rc.lostAt || st.phase === 'ended') return;
+    vlog('本机已能通信，请被控端重启 ICE', since()); // i18n-ignore
+    try { ED.sendSignal({ kind: 'renegotiate', reason: 'local-network-changed' }); } catch (err) { /* ignore */ }
+  }
+
   // 原生（Rust 版）报告本机网络变化：记下时刻和有没有网，重连中时刷新提示
   window.addEventListener('ppdesk-net-changed', function (e) {
     var d = e && e.detail;
     var online = !(d && d.online === false);
     rc.changedAt = Date.now();
+    // signaling 缺省（桌面原生事件不带）：有网就按连着算
+    rc.signaling = online && !(d && d.signaling === false);
     if (!online && rc.online) rc.offlineSince = rc.changedAt;
     if (online) rc.offlineSince = 0;
     rc.online = online;
     renderReconnect();
+    // 信令断着时消息发不出去，等信令重新连上的事件再发
+    if (rc.signaling) askRestart();
   });
 
   function onReconnectUi(e) {

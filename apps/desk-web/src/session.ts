@@ -31,8 +31,10 @@ export interface RemoteSessionOptions {
   peerId: string
   platform: string
   deviceName: string
-  /** 通话中信令 WebSocket 断了（不是自己主动结束时）：网页版靠它触发整条会话自动重连 */
+  /** 通话中信令 WebSocket 断了（不是自己主动结束时）：网页版靠它显示断线提示、开始计自动重连 */
   onSignalLost?: () => void
+  /** 信令断过又重新注册上（通话中）：这之后才发得出消息，网页版靠它请被控端立刻重启 ICE */
+  onSignalingBack?: () => void
 }
 
 export interface ViewerSessionInfo {
@@ -164,6 +166,23 @@ export class RemoteSession {
     if (this.ws)
       return
     this.state = 'connecting'
+    this.openSocket()
+  }
+
+  /** 信令 WebSocket 当前连着（发得出消息） */
+  get signalingOpen(): boolean {
+    return !!this.ws && this.ws.readyState === WebSocket.OPEN
+  }
+
+  /**
+   * 浏览器报告有网了（`online`）：通话中信令正在退避等待重连的，不等退避、立刻重连。
+   * 退避最长 10s，而被控端的重启 offer 只能经信令送到本机，信令晚回来一秒就可能多丢一个 offer
+   */
+  notifyOnline(): void {
+    if (!this.reconnectTimer || this.finished || this.closed || this.ws)
+      return
+    clearTimeout(this.reconnectTimer)
+    this.reconnectTimer = undefined
     this.openSocket()
   }
 
@@ -337,6 +356,7 @@ export class RemoteSession {
             save(STORE_DEVICE_KEY, key)
         }
         this.setIce(msg)
+        const wasLost = this.signalLost
         this.signalLost = false
         if (!this.connectSent && !this.finished && !this.closed) {
           this.connectSent = true
@@ -345,6 +365,14 @@ export class RemoteSession {
         else if (this.state === 'active') {
           // 信令掉线后重连：告诉服务器这条已建立的会话还在（与被控端 / 桌面控制端信令重连时一致）
           this.sendRaw({ type: 'session-active', connId: this.connId })
+          if (wasLost) {
+            try {
+              this.opts.onSignalingBack?.()
+            }
+            catch {
+              // ignore
+            }
+          }
         }
         break
       }

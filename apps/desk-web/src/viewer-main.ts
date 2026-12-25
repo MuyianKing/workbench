@@ -130,8 +130,10 @@ async function main(): Promise<void> {
     platform,
     deviceName: appName,
     // 信令 WebSocket 在通话中断开：桌面版由原生信令客户端自己重连；网页版没有原生信令客户端，
-    // 交给 viewer.js 按本机网络变化处理（断线重连提示 / 超时整条重连）
-    onSignalLost: () => notifyNetChanged(isOnline()),
+    // 交给 viewer.js 按本机网络变化处理（断线重连提示 / 请被控端重启 ICE / 超时整条重连）
+    onSignalLost: () => notifyNetChanged(isOnline(), false),
+    // 信令重新注册上：只有这之后 renegotiate 才发得出去，viewer.js 据此立刻请被控端重启 ICE
+    onSignalingBack: () => notifyNetChanged(true, true),
   })
 
   ;(window as unknown as { __PPDESK_BOOT__?: unknown }).__PPDESK_BOOT__ = Object.freeze({
@@ -152,11 +154,15 @@ async function main(): Promise<void> {
 
   // 浏览器没有桌面版的原生「本机网络变化」通知：用 online / offline 与回到前台（锁屏解锁、切回应用）
   // 补上，喂给 viewer.js 的断线重连提示与自动重连
-  window.addEventListener('online', () => notifyNetChanged(true))
-  window.addEventListener('offline', () => notifyNetChanged(false))
+  window.addEventListener('online', () => {
+    // 有网了就别再等信令的退避定时器：被控端的重启 offer 只能经信令送到本机
+    session.notifyOnline()
+    notifyNetChanged(true, session.signalingOpen)
+  })
+  window.addEventListener('offline', () => notifyNetChanged(false, false))
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible')
-      notifyNetChanged(isOnline())
+      notifyNetChanged(isOnline(), session.signalingOpen)
   })
 
   // @ts-expect-error 上游普通脚本

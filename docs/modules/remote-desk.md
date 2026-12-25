@@ -145,6 +145,11 @@
 
 ### 断线兜底与超时
 
+- **连上后的断线恢复**（`ppdesk-host` 的 `session.rs`）：`disconnected` / `failed` 后 3s（`RESTART_AFTER_DISCONNECT`，短暂抖动
+  ICE 自己会恢复）发第一次 ICE 重启，没等到 answer 每 15s（`ANSWER_WAIT`）重发，超过 `RECONNECT_WINDOW`（180s）才结束会话；
+  控制端本机网络变化时经信令发 `renegotiate`（`reason: local-network-changed`），被控端立刻重启（两次至少隔
+  `RENEGOTIATE_GAP` 1s）——桌面版由 Rust 在本机地址变化时发，网页版在本机恢复通信时发（见 [desk-web.md](desk-web.md)）。
+  信令断开约 30s 后服务器判对端离线，被控端以 `peer-offline` 结束会话，之后 ICE 重启不可能成功、只能整条重连。
 - **文件传输背压**：被控端 `outgoing.rs` / `clip.rs` 的 `wait_ready` 最长等 60s；控制端 `hostRecv` 失败、取消、
   被新传输打断或断线收尾时（`viewer.js` 的 `hostRecvResume`）必须补发 `file-resume`，被控端 `on_net_lost`、`file`
   通道 `OnClose`、`cleanup` 也会清 `clip.paused` / `clip.out_busy` / `host_out_active` 并置取消标记；断网期间排队

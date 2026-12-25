@@ -165,12 +165,21 @@ WebCrypto SPAKE2 / `fmac` + 浏览器原生 `RTCPeerConnection` 连 Workbench �
     （逐条对齐 Rust `ppdesk_auth::remember_decision`）。
   - 通话中信令 WebSocket 掉线按 1s → 10s 指数退避自动重连（带已保存的 `deviceId` / `deviceKey` 重新注册，
     已建立的会话再发 `session-active`），首次断开经 `onSignalLost` 通知页面；非 active 阶段掉线照旧按
-    `server-offline` 结束。桌面版的信令重连由 Rust 信号客户端负责，这里只补网页版。
+    `server-offline` 结束。浏览器报 `online` 时页面调 `notifyOnline()`：退避定时器还没到点就直接重连，不再等
+    （退避最长 10s，被控端的重启 offer 只能经信令送到本机）；重新注册后经 `onSignalingBack` 通知页面。
+    桌面版的信令重连由 Rust 信号客户端负责，这里只补网页版。
 - 断线重连（浏览器没有桌面原生版的本机地址变化通知）：`viewer-main.ts` 用 `online` / `offline` 与
-  `visibilitychange`（回到前台，含锁屏解锁、切回应用）派发与原生同形的 `ppdesk-net-changed`，
-  `viewer.js` 据此显示「网络中断，正在重新连接…」/ 本机无网卡片。网页版（`backToMainOnEnd === false`）
-  断线超过 `AUTO_RECONNECT_MS`（20s）仍在线就整条会话重载重连（同「重新连接」按钮，10 分钟内最多 2 次），
-  桌面版仍只在本机网络确实变过时做；重载后临时验证码仍要重新输入，记住的固定密码会自动认证。
+  `visibilitychange`（回到前台，含锁屏解锁、切回应用）派发与原生同形的 `ppdesk-net-changed`，信令断开、
+  重新注册也各派发一次；`detail` 比原生多一个 `signaling`（信令 WebSocket 当前是否连着，原生事件不带、按连着算）。
+  `viewer.js` 据此显示「网络中断，正在重新连接…」/ 本机无网卡片，网页版（`backToMainOnEnd === false`）分两步恢复：
+  - 本机又能通信时（有网且信令连着：`online` 时信令没断、信令重新注册、回到前台）主动经信令发 `renegotiate`
+    （`reason: local-network-changed`，与桌面 Rust 在本机地址变化时发的同一条），被控端立刻重启 ICE。被控端自己发现断了
+    要 3s 后才重启、没等到 answer 每 15s 才重发，而它的 offer 可能正好发在本机信令断开时；这一步通了 1~4s 恢复、不用重新认证。
+  - 本机网络变过、信令连着后 `WEB_AUTO_RECONNECT_MS`（8s）仍没连上：整条会话重载重连（同「重新连接」按钮，
+    10 分钟内最多 2 次）。本机网络没变过（多半是对方的问题）或信令还断着（重载也到不了服务器）仍等 `AUTO_RECONNECT_MS`（20s）。
+    判据：此前兜底固定等 20s，实测（本机 `ppdesk.log`）断开到恢复 25~30s，而固定密码自动认证的整条重连 0.7~5s 就连上。
+  - 桌面版不变：只在本机网络确实变过时 20s 后整条重连，`renegotiate` 由 Rust 发。
+  重载后临时验证码仍要重新输入，记住的固定密码会自动认证。
 - `src/bridge.ts`：`window.ppdesk`（`ED`）的浏览器实现：`getSession` / `submitCode` / `sendSignal` /
   `onSignal` / `close` / `ended` / `setTitle` / `setFullScreen` / `isFullScreen` /
   `onWindowFocus` / `readClipboard` / `writeClipboard` / `pickFiles` / `readPickedFile` / `fileRecv*`
@@ -246,13 +255,16 @@ WebCrypto SPAKE2 / `fmac` + 浏览器原生 `RTCPeerConnection` 连 Workbench �
   与 `data-theme` 切换；`src/fill-screen.test.ts` 覆盖铺满模式解析（auto 横屏铺满 / 竖屏适应、显式覆盖）；
   `src/session.test.ts` / `src/session-remember.test.ts` 覆盖自动认证只发 fixed 份额、
   失败清除且不重试与手动勾选保存 / 不勾清除；`src/h265.test.ts` 覆盖 H.265 能力识别与缺失 / 异常回退，
-  `session-remember.test.ts` 验证认证消息按能力带 / 不带 `h265: true`）；根 `pnpm test` 也会带上这个工程。
+  `session-remember.test.ts` 验证认证消息按能力带 / 不带 `h265: true`；`src/session-reconnect.test.ts` 覆盖通话中信令掉线
+  的退避重连（原设备身份重新注册、`session-active`、`onSignalLost` / `onSignalingBack`）与 `notifyOnline` 立刻重连）；
+  根 `pnpm test` 也会带上这个工程。
 
 ## 涉及文件
 
 - `apps/desk-web/index.html`、`viewer.html`
 - `apps/desk-web/src/main.ts`、`viewer-main.ts`、`session.ts`、`session.test.ts`、`session-remember.test.ts`、
-  `bridge.ts`、`history.ts`、`history.test.ts`、`passwords.ts`、`passwords.test.ts`、`touch.ts`、`keyboard.ts`、
+  `session-reconnect.test.ts`、`bridge.ts`、`history.ts`、`history.test.ts`、`passwords.ts`、`passwords.test.ts`、`touch.ts`、
+  `keyboard.ts`、
   `fill-screen.ts`、`fill-screen.test.ts`、`h265.ts`、`h265.test.ts`、
   `spake2.ts`、`spake2.test.ts`、`theme.ts`、`theme.test.ts`、`theme.css`、`viewer-extra.css`、`landing.css`
 - `apps/desk-web/vite.config.ts`、`vitest.config.ts`、`package.json`
