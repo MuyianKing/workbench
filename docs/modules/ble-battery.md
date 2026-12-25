@@ -39,7 +39,7 @@
   - `icon_rgba(percent, light_taskbar)`：32×32 RGBA，3×5 点阵按行存字模，字号按位数自适应
     （1 位一格 5px、2 位 4px；'1' 只占一列，所以 100% 也能用 3px 一格，都在画布内）；≤20% 红、满电绿、其余用墨色，
     三档都按任务栏明暗各配一份深浅色；无电量（或报 255）返回空白图。
-  - `poll_command()`：给渲染层的 Tauri 命令 `ble_batteries`，返回 `BatterySnapshot`。
+  - `poll_command()`：Tauri 命令 `poll_command`，返回 `BatterySnapshot`（渲染层目前没有调用这条命令，托盘刷新由 Rust 线程自己跑）。
 - `apps/desktop/src-tauri/src/main.rs` —— `create_battery_tray()` 建独立托盘图标并起刷新线程（首刷也在该线程）：
   每 5 分钟重读电量，中间每分钟只读一次任务栏明暗，主题切换时按上次快照换色、不额外碰蓝牙；左键单击经 channel 通知刷新线程立刻重读一次，
   读完后 5 分钟周期重新计时（刷新期间连点的合并、不连续打蓝牙）；setup 里调用；命令注册进 `generate_handler!`。

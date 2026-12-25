@@ -17,8 +17,8 @@
 
 选一个项目目录，之后一键装依赖、启动、打包，命令输出在应用内终端里实时可见；按天记工作日志、
 用 Markdown 写笔记、请内置的 AI Agent 到指定目录干活、看几款编程工具的 Token 用量。
-此外还有首页看板、截图与钉图、网速球、邮箱、禅道通知、密码备忘、本地视频、Git 只读浏览、
-ETF 资金流、远程协助等一整排工具页。
+此外还有首页看板、快捷启动、知识库、技能库、样式参考、截图（含本机取字）与钉图、网速球、蓝牙设备电量、
+邮箱、禅道通知、密码备忘、本地视频、Git 只读浏览、ETF 资金流、环境配置、语音识别、远程协助等一整排工具页。
 
 每个功能的实现、边界与数据落在哪儿，见[模块文档](docs/modules/)；
 跨模块的通用事实见[功能与架构](docs/features-and-architecture.md)。
@@ -31,7 +31,7 @@ Rust stable（`x86_64-pc-windows-msvc`）+ MSVC 生成工具 + Windows SDK。
 ```bash
 pnpm install
 pnpm run dev        # 开发态（Rust 后端 + 渲染层热更新）
-pnpm test           # Vitest 单元测试（域包 + 渲染层，一条进程跑全量）
+pnpm test           # Vitest 单元测试（域包 + 桌面渲染层 + 网页控制端，一条进程跑全量）
 pnpm run typecheck  # 类型检查
 pnpm run dist       # 打包出 NSIS 安装包
 ```

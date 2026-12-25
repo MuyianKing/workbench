@@ -7,8 +7,8 @@
 `apps/desktop/src/renderer/src/stores/git.ts`（页面状态）、`apps/desktop/src/renderer/src/components/git/`（页面与组件）。
 跨模块通用事实见 [features-and-architecture.md](../features-and-architecture.md)，红线见 [AGENTS.md](../../AGENTS.md)。
 
-- **只读**：只跑 `rev-parse` / `for-each-ref` / `log` / `ls-tree` / `show` / `diff` / `cat-file -s` / `cat-file -p`（`show <hash>:<path>`
-  读 blob 全文也归在 `show`），绝不 `add` / `commit` /
+- **只读**：只跑 `rev-parse` / `for-each-ref` / `log` / `ls-tree` / `show` / `diff` / `diff-tree` / `cat-file -t` / `cat-file -s`（`show <hash>:<path>`
+  读 blob 全文也归在 `show`；根提交的改动清单与文件列表走 `diff-tree --root --no-commit-id`），绝不 `add` / `commit` /
   `checkout` / `switch` / `push` / `pull` / `fetch` / `gc`。没有暂存、提交、切工作区、推拉这些入口 —— 那是另一件事，别顺手
   加进来（项目卡「⋯」里的 git pull 是**项目页**的入口，走 `project_git.rs`，不属于这一页，见
   [projects.md](projects.md)）。**「切换分支」是只读浏览**：分支下拉只把 `log` / `ls-tree` 的 ref 换成另一条 `refs/heads/*`，
@@ -43,7 +43,7 @@
 
 ## 实现
 
-- 页面登记在 `packages/appearance/src/views.ts`（`git`，排在末尾），导航图标在
+- 页面登记在 `packages/appearance/src/views.ts`（`git`，默认导航顺序第 3 项；新加的页才追加到末尾），导航图标在
   [NavRail.vue](../../apps/desktop/src/renderer/src/components/NavRail.vue) 的 `ICONS`，页面组件在
   [App.vue](../../apps/desktop/src/renderer/src/App.vue) 的 `VIEWS`。上次**打开的那个文件夹**存在设置的 `gitRepo` 里
   （`sanitizeGitRepoRoot` 收敛，**不进 theme.json**、不参与同步）；它是仓库里的子目录也可以（`.git` 可能在外层），页面按它
@@ -69,7 +69,7 @@
   换的分支上没有这个子目录时，宿主回空清单（`cat-file -t` 先判类型），不报读取失败。
 - 三处栏宽都可拖：文件树 / 提交列表 / 右栏里的改动文件清单分别住在 `theme.json` 的 `gitTreeWidth` / `gitHistoryWidth` /
   `gitFilesWidth`（与笔记 / 视频 / 邮箱页同一套：把手是通用的 `PanelResizer`，拖动只改本地跟手，松手才落盘；越界由
-  `clampGit*Width` 收敛）。
+  `clampWidth('gitTreeWidth' | 'gitHistoryWidth' | 'gitFilesWidth', …)` 收敛，字段登记在 `theme.ts` 的 `WIDTH_FIELDS`）。
 - 这一页信息密度高，原先几乎全靠 `--fs-micro` / `--fs-meta` 两档（10.5 / 12px）。字号在 `.git-view` 上整体上调一档
   （`micro` 12 / `meta` 13 / `body` 14），子组件 scoped 样式都取这些令牌，会一起跟着变；两个下拉挂在 body 上，字号在
   global.css 里单独补到 `--fs-meta`。
@@ -135,7 +135,8 @@
 - 分页：提交列表一页 50 条，滚动到底再取下一页；`hasMore` 由宿主多取一条判断。文件历史不分页以外的特殊处理 —— 它是同一套
   列表，只是 `historyPath` 有值。
 - 补丁行模型：`git diff -U3` 由 `parsePatch` 拆成「hunk / 增 / 删 / 上下文 / 说明」的行，并排视图再经 `buildSplitRows` 配对。
-  两张表的列宽都写在 `colgroup` 上：表首行是 `colspan=4` 的 hunk 头，靠 `td` 定宽会被固定布局均分（代码列只剩四分之一宽）。
+  两张表的列宽都写在 `colgroup` 上：表首行通常是 `colspan=4` 的 hunk 头，并排视图带版本表头时首行是两格 `colspan=2` 的
+  版本格，靠 `td` 定宽会被固定布局均分（代码列只剩四分之一宽）。
   没有用 `@workbench/core` 的 `buildDiffRows`：那一份要两侧完整文本（技能对比弹窗的场景），Git 这边只从 git 拿补丁，没有
   理由把上下文之外的几万行也取回来。
 - 二进制文件不取行级差异（`--numstat` 的 `-` 与补丁里的 `Binary files` 两处都判）；单侧超过 1 MB 时宿主直接回 `tooLarge`，
@@ -143,13 +144,13 @@
 - 提交详情走 `git show -s --format=...`（`%B` 是完整说明，`%P` 是父提交）；标题（第一行）与正文都交给
   [MarkdownView](../../apps/desktop/src/renderer/src/components/MarkdownView.vue) 渲染（markdown-it，`html: false`；链接经
   `openExternal` 交给系统浏览器）。正文盒子定高滚动（16em），不把下面的差异挤出去；提交列表里的标题仍是纯文本（单行截断）。
-  改动清单走 `git diff --numstat -z --no-renames` 与 `--name-status -z --no-renames` 两条，状态、增删行数与二进制标记在
-  Rust 侧合并成一份数组。
+  改动清单走 `git diff --numstat -z --no-renames` 与 `--name-status -z --no-renames` 两条（根提交用 `diff-tree --root --no-commit-id -r`
+  同款两条，见 `repo_git.rs`），状态、增删行数与二进制标记在 Rust 侧合并成一份数组。
 - 目录树的 `ls-tree -z -l` 用 NUL 分隔（中文名、带换行的路径都不会被劈开）；目录在前、同层按名字（不区分大小写）排。子模块
   标「子模块」，点击只看它指针变化的提交。
 - 补丁读取前先用 `git cat-file -s <rev>:<path>` 查两侧大小；根提交的 `base` 是空串，此时用
   `git show --format= <hash> -- <path>`，非根用 `git diff <base> <hash> -- <path>`。
-- 页面状态在 `stores/git.ts`：每个异步动作带令牌（打开仓库 / 历史 / 详情 / 对比 / 补丁各一个），连点两个文件或提交时只有
+- 页面状态在 `stores/git.ts`：每个异步动作各带令牌（打开 / 分支 / 作者 / 历史 / 详情 / 对比 / 补丁 / 文件），连点两个文件或提交时只有
   最后一个算数；选中提交或开始对比时会把另一边清掉。
 
 ## 涉及文件
@@ -158,7 +159,7 @@
   src/repo_git.rs        Git 页的只读宿主：仓库信息 / 分支 / 提交作者 / 提交 / 目录树 / 文件历史 / 提交差异 / 补丁 / 文件全文
   src/proc.rs            子进程原语；run_direct_bytes 给补丁按字节收输出
   src/sync.rs            git 管道（全局参数 / 环境 / 超时）与 run_bytes
-  packages/git           回包收敛（parse.ts）、diff 行模型与并排配对（patch.ts）、最近打开清单（repos.ts）、类型（types.ts；含 GitAuthorList / GitFileContent）
+  packages/git           回包收敛（parse.ts）、diff 行模型与并排配对（patch.ts）、全文语法高亮（highlight.ts）、最近打开清单（repos.ts）、类型（types.ts；含 GitAuthorList / GitFileContent）
   workbench/git.ts       通道适配（invoke + parse，失败收敛成 Result）
   stores/git.ts          页面状态：仓库 / 历史来源 / 选中提交 / 对比 / 补丁 / 文件全文
   components/git/        GitView / GitFileTree / GitCommitList / GitDiffPane / GitChangedFiles / GitPatchView / GitRepoMenu（头部与空态共用的换仓库菜单）

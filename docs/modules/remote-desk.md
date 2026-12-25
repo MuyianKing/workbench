@@ -13,7 +13,8 @@
 - **协议与安全逻辑原样复用**：SPAKE2、`fmac` 对 DTLS 指纹签名、SDP 严格检查与远端证书核对都在 `ppdesk-auth` /
   `ppdesk-core` / `ppdesk-host` 里；不要跳过核对或改协议字段，否则无法与 PPDesk 互通、也会破坏中间人防护。
 - **会话与信令住 Rust**：`ppdesk_core::Core` 常驻（`remote::init` 创建），数据目录 `data/remote/`、日志
-  `data/remote/logs/ppdesk.log`；渲染层拿不到会话密钥 K，viewer 只经 `remote_viewer_*` / `remote_session_*` 命令与事件参与。
+  `data/remote/logs/ppdesk.log`；渲染层拿不到会话密钥 K，viewer 经 `remote_viewer_*` / `remote_session_*` / `remote_clip_*` /
+  `remote_log_page` 与 `native_*` 命令及事件参与。
 - **默认信令服务器**是 `wss://www.muyian.top`（`ppdesk-core` 的 `DEFAULT_SERVER`，与 `desk-web` 一致）；
   `config.json` 里存着旧默认（`ws://127.0.0.1:7788` / `wss://desk.prompt2app.dev`）的读入时迁移到新默认，用户改过的地址保留。
 - **连不上时提醒双方连同一个服务器**：viewer 失败页对 `offline` / `timeout` / `server-offline` 以橙色 warning 框显示「请确认双方连接同一个服务器」；
@@ -23,7 +24,7 @@
   界面悬停或键盘焦点落在行上时行尾出编辑 / 删除图标，改名走行内输入（回车 / 失焦保存、Esc 取消），删除先 `confirmAction` 确认；
   会话结束提示「已结束与…的远程控制」只显示设备名（优先备注、没有才用对方主机名，都没有显示「对方」），不带设备 ID；
   控制端窗口标题与工具栏设备名同样优先用备注（`RemoteViewerSession.peerRemark`，由 `viewer_get_session` 从设备存储读出），
-  标题不再带设备 ID。
+  备注与主机名都没有时回落到格式化设备 ID（初始 Rust 建窗标题是 `远程控制 <ID>`）。
 - **窗口与角色隔离**：本机页命令只接受 `main` 窗口，控制端命令只接受 `viewer-*` 窗口；viewer 窗口独立 capability
   `capabilities/remote-viewer.json`，只装适配层、不装 store、不 initState。
 - **局域网直连**：常驻 UDP 43789 广播发现同网段设备；开启「允许他人远程协助」后被控端回报设备信息与随机本机 TCP 信令端口，
@@ -260,7 +261,7 @@
 ### 涉及文件
 
 - `apps/desktop/src-tauri/src/clipboard.rs`
-- `apps/desktop/src-tauri/src/remote.rs`（`ViewerFiles` / `ViewerClip` / `ViewerRecv` / `remote_viewer_*` / `remote_clip_*` / `remote_host_*`）
+- `apps/desktop/src-tauri/src/remote.rs`（`ViewerFiles` / `ViewerClip` / `ViewerRecv` / `remote_viewer_*` / `remote_clip_*` / `remote_log_*`）
 - `apps/desktop/src-tauri/nsis-hooks.nsh`（资源管理器右键「发送到远程」注册与卸载清理）
 - `apps/desktop/src-tauri/src/main.rs`（单实例 `--send-remote` 回调与无主界面实例时的提示退出）
 - `apps/desktop/src-tauri/src/remote_host.rs`、`remote_service.rs`

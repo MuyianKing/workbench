@@ -3,8 +3,8 @@
 联网出口、落盘位置与不同步的边界。**动联网代码前先读这一节**；模块内的出网点在各自 `modules/<模块>.md`。
 
 对外发请求的只有这些出口，且都是你自己开出来的。**截图与钉图一处都不占**：抓屏走 Win32（BitBlt）、
-剪贴板与落盘都在本机、钉图只是一扇置顶窗口，整个过程没有一次网络请求（也正因如此，取字 / OCR 这一版不做：云端那条会多出
-一处出口）。
+剪贴板与落盘都在本机、钉图只是一扇置顶窗口，整个过程没有一次网络请求；取字（OCR）也已实现，走微信 OCR / Windows OCR
+双引擎、纯本机推理，不新增联网出口（云端 OCR 不做）。
 
 - **用量同步**（可选、默认关闭）：登录账号且设置里填了仓库地址才会推 / 拉那个仓库，退出登录就停。推的内容是 Coding 用量
   快照、外观配置（只在设置里手动点）与**网关请求流水**（`gateway-usage/`：模型 / token / 积分 / 账号 uid / UA / 错误文本；
@@ -66,7 +66,7 @@
   版本检查由应用在起进程时关掉**（`PI_TELEMETRY=0` / `PI_SKIP_VERSION_CHECK=1` / `PI_OFFLINE=1`），不关它会替用户往 pi.dev
   发请求。「安装 Pi」跑 `npm install -g`，属于「命令执行」那一类。
 - **AI 助手的网页搜索 / 抓取**（随包内置最小扩展；第十五条出口，用户显式开启）：AI 助手页起 Pi 会话时以第二个 `-e` 加载随包的
-  `web-search` 扩展（源码 `scripts/pi-web-search/`，只注册 `web_search` / `fetch_content` 两个工具）；它用全局 `fetch` 直接出网，**不受 `PI_OFFLINE=1` 影响**（那条只管遥测 / 版本检查 / 模型目录刷新）。
+  `web-search` 扩展（源码 `scripts/pi-web-search/`，注册 `web_search` / `fetch_content` / `report_artifact` 三个工具，前两个联网、`report_artifact` 只离线报告产物路径）；它用全局 `fetch` 直接出网，**不受 `PI_OFFLINE=1` 影响**（那条只管遥测 / 版本检查 / 模型目录刷新）。
   **只有模型在会话里真发起搜索 / 抓取工具调用时才出网** —— 搜索词 / 目标 URL 来自这段会话（也就是用户的内容），没有可配置的后端 / key：
   `web_search` **固定**走 Exa 匿名 MCP（`https://mcp.exa.ai/mcp` 的 `web_search_exa`，速率受限时如实报错，不换后端）；
   `fetch_content` **固定**抓用户给的 URL 本身（`linkedom` 解析 + `@mozilla/readability` 抽正文 + `turndown` 转 Markdown），只做 http/https 协议校验、限 5 跳重定向，不做动态渲染、不请求页面里的任何外链资源。
@@ -82,7 +82,7 @@
   验证码本身经 SPAKE2 认证**从不出现在信令里**。建立远控后画面 / 鼠标键盘 / 文件等数据走 WebRTC 点对点（或服务器下发的
   TURN 中转），只在本机与对端之间传输；TURN 凭证由信令服务器按设备签发。不开启「允许他人远程协助」时不会接受任何入站连接。
   - **局域网直连**：每台机器常驻向本机局域网广播 UDP 探测（固定端口 43789，只在局域网内，不经过公网；不开启「允许他人远程协助」时也作为控制端发探测，但自己不广播设备信息、不监听入站端口）。开启「允许他人远程协助」后，被控端在这条探测里回报设备 ID / 名称 / 平台与一个随机的本机 TCP 信令端口，并监听该端口；控制端按 9 位设备 ID 发现同网段设备后，把这次连接的信令（`connect` / `signal` / `bye`，SPAKE2、`fmac`、DTLS 指纹校验照旧）改走这条局域网 TCP，不下发也不使用 STUN/TURN（`iceServers` 为空，只收集局域网 host 候选）。未发现或局域网建连失败时静默回退公网信令。关闭开关即停止广播与监听并结束被控会话。
-  - **邮箱**（可选、默认关闭；第十条出口）：邮箱账户**可同时配多个**（163 / 126 / QQ 的收发服务器跟着地址后缀自动带出，自定义
+  - **邮箱**（可选、默认关闭；第十条出口）：邮箱账户**可同时配多个**（163 / 126 / QQ / Foxmail 的收发服务器跟着地址后缀自动带出，自定义
   域自己填），每个账户填了地址、授权码进了凭据管理器，才会连**它配置的**收发服务器（IMAP 收信 993、SMTP 发信 465，隐式 TLS；
   主机不设白名单 —— 与「装技能」同类，地址由你给）。**收件箱与已发送**各合并成一条按时间排的清单（服务器上的文件夹名由应用
   现认，网易 / 腾讯各是一种写法），行上标注来源账户。授权码存 Windows 凭据管理器（DPAPI 按用户加密，按地址一条），不落明文、
@@ -125,11 +125,13 @@
   没有自建更新服务器。签名公钥在 `tauri.conf.json` 的 `plugins.updater.pubkey`，私钥只在发布 CI 的 Secret 里。
   实现与边界见 [update.md](modules/update.md)。
 
-这些出口都没有自建服务端：四处 git 同步发往你自己的仓库（知识库与笔记是同一条 `sync_folder` 实现的两个入口、不另算），登录走两家平台官方 OAuth，
-AI 热点与天气只 GET 白名单里的公开源，AI 助手发给你自己配的端点，网页搜索 / 抓取由模型在会话里触发、发往所选后端（默认 Exa 匿名 MCP），装技能只 GET 你粘的地址，邮箱连的是你自己配的收发服务器，
-禅道只访问凭据配置中的部署地址，ETF 资金流只 GET 交易所与行情的四个公开主机，
+这些出口都没有自建服务端：git 同步只发往你自己的仓库（同步仓库、笔记图片仓库、笔记文件夹的 origin、知识库文件夹的 origin、
+技能库所在仓库的 origin —— 前两者各有本地克隆，后三者各走自己文件夹的远端），登录走两家平台官方 OAuth，
+AI 热点与天气只 GET 白名单里的公开源，AI 助手发给你自己配的端点，网页搜索 / 抓取由模型在会话里触发、`web_search` 固定走 Exa 匿名 MCP、`fetch_content` 抓用户给的 URL，装技能只 GET 你粘的地址，邮箱连的是你自己配的收发服务器，
+禅道只访问凭据配置中的部署地址，ETF 资金流只 GET 交易所与行情的三个公开主机，
 语音识别在你按热键后把音频发往腾讯云那一个主机，应用内更新只 GET 自己仓库的 GitHub Release 清单与安装包 —— 不上报任何
-数据。落盘除了数据文件，还有一处**应用之外**的：
+数据。落盘除了数据目录里的数据文件，还有两处**应用数据目录之外**的：Windows 凭据管理器，以及取字走微信引擎时的临时 PNG
+（`%TEMP%\workbench-wxocr-<task>.png`，认完即删）。
 
 - **Windows 凭据管理器**：登录凭据（access_token / refresh_token / 到期时刻）存成一条 `Workbench/<平台>/token`，**刻意不写进
   `workbench-data.json`**（那是数据目录里的明文 JSON；这里能在「控制面板 → 凭据管理器 → Windows 凭据」里看到并手工删，登出时
@@ -149,6 +151,13 @@ AI 热点与天气只 GET 白名单里的公开源，AI 助手发给你自己配
   AI 助手的服务清单（`aiProviders`：名称 / Base URL / API 形态 / 模型清单，密钥不在这里）、默认模型、会话清单（只存调度字段，
   对话本身由 Pi 写进下面的 `pi/`）、**关掉的技能**（`aiSkillsOff`，键是「技能根 + 技能名」）；按天聚合的活跃度计数
   （**分来源**存，只留最近一年，总数由分项现算）、残留子进程记录、账号显示资料。
+- `theme.json`：外观设置与首页布局（明暗、主题色、背景、导航菜单、卡片显隐与顺序等），随外观同步到 `config/<设备id>.json`。
+- `mail-watch.json` / `environment.json`：邮件后台检查进度（各账户 UIDVALIDITY 与最大 UID）、环境页的 MySQL / Redis 可执行文件
+  路径缓存；都可重建，**只在本机**、不进同步仓库。
+- `wb-gateway/`：TBuddy 网关的独立运行时状态树 —— `settings.json`（端口与密钥）、`accounts/`、`usage.jsonl`（本机请求流水）、
+  `models.json`（上游模型目录缓存）、`activity.jsonl`（签到尝试记录）、`perks-auto.json`（福利自动跑的日期标记）。
+- `remote/`：远程协助的本地配置与状态（`config.json`）、日志（`logs/ppdesk.log`）与接收剪贴板的暂存分片（`clip-staging/`）。
+- `panic.log` / `hang.log` / `error.log`：崩溃、挂起与后台链路错误日志（同一数据目录，只留本机）。
 - `pi/`：**内置 Pi 自己的东西**（`PI_CODING_AGENT_DIR` 指到这里，与用户全局 `~/.pi` 互不掺和）：`models.json`（整份由应用
   写出，`apiKey` 只是环境变量引用）、权限扩展 `permission.js`、Pi 自己的 trust.json / auth.json，以及 `pi/sessions/` 下
   **一段对话一份的会话文件**（`<时间戳>_<会话 id>.jsonl`，Pi 自己写；删会话就是删这里那份）。不是应用的数据格式，别当第二份
@@ -183,7 +192,7 @@ AI 热点与天气只 GET 白名单里的公开源，AI 助手发给你自己配
   认领 / 忽略后抹掉标记；认领会把旧设备的用量 / 日志 / 外观 / ETF / 活跃度写回本机，网关的脱敏副本按价表补回花费，
   但密钥尾号找不回来，并删掉新 id 已推的空分片。只在安装版弹，忽略一次后不再提示。
 
-**一件需要如实说明的事**：安装包内置了 OAuth 的 client_id（Gitee 还有 client_secret）—— 这是「使用者零配置」的前提（VS Code
+**一件需要如实说明的事**：安装包内置了 GitHub / Gitee 的 OAuth `client_id` 与 `client_secret`（两家都必填）—— 这是「使用者零配置」的前提（VS Code
 同路），代价是 secret 理论上能从安装包逆出来。影响面被「回调地址必须是 `127.0.0.1:45871`」限死：拿到 secret 也接不到别人的
 回调，且只能冒充本应用。不接受就退回「每个使用者自己去两家平台注册应用」那条路。
 
@@ -191,14 +200,15 @@ AI 热点与天气只 GET 白名单里的公开源，AI 助手发给你自己配
 （DPAPI 按当前用户加密），与邮箱授权码同一档；它只在后台检查时由 Rust 读出用于 API 登录，不进渲染层。
 
 读取别人的数据一律只读、不改文件：ZCode 是 `~/.zcode/cli/db/db.sqlite`（WAL 只读打开，`ZCODE_HOME` 可指别处）；DeepSeek
-Harness 是 `~/.dsh/sessions/<项目>/<会话>/`（`DSH_HOME` 可指别处；v3 与旧版并存时**只读 v3**，都读会把那次会话算两遍）；
+Harness 是 `~/.dsh/sessions/<项目>/<会话>/`（`DSH_HOME` 可指别处；**v4 / v3 / 旧版并存时只读版本最高的那个**：v4 优先，其次 v3，再到旧版，都读会把那次会话算两遍）；
 CodeBuddy 是 `%APPDATA%/CodeBuddy CN/logs`（国际版没有 `CN`，`CODEBUDDY_DATA_DIR` 可指别处）里扩展目录
 `Tencent-Cloud.coding-copilot` 下的 `.log`；WorkBuddy 是 `~/.workbuddy/projects/<项目>/`（`WORKBUDDY_HOME` 可指别处；与
 Electron 那个 `%APPDATA%/WorkBuddy` 不是一个目录，后者只有窗口状态）。四处正文都带对话内容，只解析用量字段与会话的工作目录、**正文不进快照** ——
 同步推的只有模型名、计数与工作目录路径（CodeBuddy 的扩展日志没有工作目录，那部分只推计数）。
 
 同步的克隆目录在用户数据根目录下（安装版 `%APPDATA%/Workbench/token-sync/`，开发版
-`%APPDATA%/Workbench-dev/token-sync/`；本地缓存，删了下次同步重新克隆）。仓库里这些路径：
+`%APPDATA%/Workbench-dev/token-sync/`；本地缓存，删了下次同步重新克隆），笔记图片仓库另用同级的 `image-sync/`
+（`%APPDATA%/Workbench/image-sync/`，开发版 `%APPDATA%/Workbench-dev/image-sync/`，与用量同步分开两份）。仓库里这些路径：
 `token-usage/<设备id>.json`（模型名、token 计数与**会话的工作目录路径**，没有对话内容）、`config/<设备id>.json`（那份 `theme.json` 的副本：
 明暗 / 主题色 / 顶部样式 / 卡片不透明度 / 毛玻璃描边 / 终端高度 / 程序名称 / 工作区背景 / 导航菜单 / 首页布局）、
 `gateway-usage/<设备id>/<YYYY-MM>.jsonl`（网关请求流水：模型、token、积分、账号 uid、UA、错误文本；**没有密钥尾号、没有对话

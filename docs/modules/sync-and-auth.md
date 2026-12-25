@@ -2,7 +2,7 @@
 
 ## 约束
 
-关键落点：`apps/desktop/src-tauri/src/sync.rs`（git 操作与各域分片）、`sync_images.rs`（笔记图片）、`relay_core.rs`（两套网关的
+关键落点：`apps/desktop/src-tauri/src/sync.rs`（git 操作与各域分片）、`sync_images.rs`（笔记图片）、`relay_core.rs`（TBuddy 网关的
 配置 / 密钥 / 启停）、`oauth.rs` / `http.rs` / `credentials.rs`（登录与凭据）、
 `packages/usage/src/token-usage.ts`、`packages/appearance/src/sync-config.ts`、`theme.ts`、`appearance.ts`（纯口径）、
 `apps/desktop/src/renderer/src/workbench/` 下的 `index.ts` / `token.ts` / `auto-sync.ts` / `auth.ts` / `state.ts`。
@@ -16,7 +16,7 @@
 
 ### 开关与边界
 
-- **没登录就没有同步**：适配层把同步仓库地址一律当空（[index.ts](../../apps/desktop/src/renderer/src/workbench/index.ts) 的
+- **没登录就没有同步**：适配层把同步仓库地址一律当空（[api-sync.ts](../../apps/desktop/src/renderer/src/workbench/api-sync.ts) 的
   `syncRepo()`），四条与用 / 拉相关的通道都经它取地址 —— 既推不上去，也读不到别人机器留在本地克隆里的分片，界面数字全出
   自本机。设置里只在登录后显示同步那几项（已填地址保留，登录回来接着用）。别在 `token.ts` 或 Rust 侧另开一条绕开它的路。
 
@@ -24,9 +24,7 @@
 
 - 合并规则分两层，改数据模型时别混：**分片内取 max**（同一台机器重复实读要幂等，上游清理旧会话时历史不缩水）、**分片之间
   求和**（每台机器各自消耗，取 max 会把另一台整个丢掉）。
-- 计数里 `credits` 与五类 token 是**两个口径**（`UsageAxis`，面板二选一展示）：`credits` 单独一个字段、不参与
-  `totalTokens`，面板按口径筛工具与排序走 `axisTotal`。别并进 token 总量，也别在 `sanitizeCounters` 里对它取整 —— 额度是
-  小数记账（一条请求不到 1 个是常态），取整等于抹平。
+- 计数只有 token 计数这一个口径：五类 token 相加成 `totalTokens`，`credits` 老字段自 v7 起由 `sanitize` 丢弃。
 - 一台机器一份文件、文件名就是设备 id，设备 id 存在数据目录的 `device.json`（安装版 `%APPDATA%/Workbench/data/`，开发版
   `%APPDATA%/Workbench-dev/data/`；两边各一份），**不进同步仓库**（两台机器撞 id 会互相覆盖文件，且没有任何报错）。
 - 版本号**不能**按「版本不等就整份弃用」：v4 起文件里装着别的机器历史，弃掉就再也读不回来（对端不开机就不会重写分片）。
@@ -40,7 +38,9 @@
   流水（一台机器一个目录、每月一个文件）、`etf/<设备id>.json` 是 ETF 份额 / 净值缓存（公开行情，读侧逐日并集，见
   [etf.md](etf.md)）、`activity/<设备id>.json` 是活跃度账本（日期 → 五类操作次数，只有计数、没有明细，读侧按天按来源求和，
   见 [home.md](home.md)）、`work-log/<设备id>.json` 是本机合并后的工作日志快照（条目 + 删除墓碑，读侧按 id 后写胜出，见
-  [work-log.md](work-log.md)）。所有文件必须保持**单写者**（只写自己那份、只读别人的）—— 这是「不需要人工合并」的全部依据。
+  [work-log.md](work-log.md)）、`mail-contacts/<设备id>.json` 是邮箱联系人分片（见 [mail.md](mail.md)）。
+  **分片类文件保持单写者**（只写自己那份、只读别人的）—— 这是「不需要人工合并」的全部依据；唯一的多写者是仓库里的
+  `vault/vault.json`（所有机器共写一份，按 id 取并集、取改动时间新的那份，见 [vault.md](vault.md)）。
 - **活跃度跟着用量这条出口走**（`activity_sync_publish` / `activity_sync_shards`）：推本机账本，读侧跳过本机那份，渲染层把
   别的机器合进来（`mergeActivityBreakdowns`）。它**不写回本机数据文件** —— 写回去下一次推送就把别人的算成自己的，两台机器
   互相翻倍。首页每分钟重取一次（合并只在内存），同步一小时一轮、由取活跃度顺带触发（见 `workbench/activity.ts`）；换仓库 /
@@ -81,11 +81,11 @@
 
 ### 同一个克隆上的并发
 
-- **几条同步共用同一个克隆，必须排队**：用量 / 外观 / 网关 / 保险库 / ETF / 活跃度几条各走各线程，落在同一个 `token-sync` 上；
+- **几条同步共用同一个克隆，必须排队**：用量 / 外观 / 网关 / 保险库 / ETF / 活跃度 / 工作日志 / 邮箱联系人（及笔记 / 知识库 / 技能库各自文件夹的仓库）各走各线程，落在同一个 `token-sync` 上；
   两条同时跑时 git 步骤会互相踩 —— 一条在 pull 的当口另一条提交了，pull 会以为工作区要从旧提交快进，die 出
   `Cannot fast-forward your working tree`（`builtin/pull.c`）；两条同时 `add` / `commit` 还会撞 `index.lock`。所以每个入口
   在动 git 前先拿 `sync::lock_workflow(dir)`：`publish_at` / `publish_gateway_at` / 图片的读、写、删 / `sync_notes` /
-  保险库的 `pull_at` 与 `push_at` / `refresh_clone`。**新增一条同步路径要照这个来**（锁按目录分，不同仓库互不牵连）；锁要
+  保险库的 `pull_at` 与 `push_at` / `refresh_clone` / 工作日志与邮箱联系人的读写入口 / `skills.rs` 的 sync、pull。**新增一条同步路径要照这个来**（锁按目录分，不同仓库互不牵连）；锁要
   一直拿在整段流程上，不能只包 `ensure_clone` —— 危险窗口是「拉完到提交完」这一段。
 - **另一个窗口不在同一把锁里**：安装版与 dev 可以同时开着（见 AGENTS.md），各拿各的进程内锁。跨窗口撞车由
   `sync::pull_with_race_retry` 兜底：只在「这次 pull 期间 HEAD 被挪过、且没留下 rebase 现场」时才重拉（最多
@@ -160,9 +160,9 @@
   别的东西一概不捎带。凭据走 `set_git_auth`（与笔记同步同一套：账号 token 或系统 git 凭据）。
 - **提交身份**：`commit` 与 `sync` 都要先 `ensure_commit_identity`（用户没配过全局 git 身份时的兜底）—— 这条路不经过笔记
   同步，不能指望那边顺手写进去。
-- 技能的「版本」就是笔记仓库的提交历史（每次改动由适配层提交一次，信息 `skill: <id> 动作`）；恢复是「`git rm` 已跟踪内容
-  → 检出旧版 → 再提交」，不是裸 `checkout <hash> -- <目录>`（那只盖回旧版文件，后来新增的会残留）。笔记本还不是仓库时这些
-  动作如实返回「没有版本」，**不算错误** —— 技能的增删改不依赖仓库存在。
+- 技能的「版本」就是技能库所在仓库的提交历史（每次改动由适配层提交一次，信息 `skill: <id> 动作`）；恢复是「`git rm` 已跟踪内容
+  → 检出旧版 → 再提交」，不是裸 `checkout <hash> -- <目录>`（那只盖回旧版文件，后来新增的会残留）。技能库不在仓库里时这些
+  动作如实返回「没有版本」（sync / pull 由 store 按 `canSync` 跳过），**不算错误** —— 技能的增删改不依赖仓库存在。
 - **取某个版本的文件内容（`version_compare` / `read_commit_files`）有两条不能改的口径**，坏掉时界面不报错、只显示一条并不
   存在的差异，而「恢复」按钮就摆在那张表下面：
   1. **内容按原始字节收**，绝不能走 `sync::run_git` —— 它把 stdout 收尾 trim 掉，文件末尾那个换行一没，内容一模一样的两版
@@ -232,8 +232,8 @@
 - 面板标题行的小字说明状态（更新于 / 同步失败），悬停看已合进来的设备；开同步后多一颗同步按钮，平时后台**每 1 小时**自动推
   一次（按小时计是「推送」节奏 —— 分片一变就推会让仓库堆满没信息量的提交）；内容没变的文件不产生提交。**同步不挡出数**：
   取数只读本地，首屏先出来，「推 + 拉」后台跑、跑完自动再取一次；只有手动点的那次等结果（按钮要给成功 / 失败提示）。
-- 凭据默认用**登录账号**的 token（按 host 限定注入），私有仓库不必先配凭据；关掉则退回系统 git 凭据 —— 那条退路针对 token
-  过期 / 被撤销，不是「没登录也能同步」。**改了地址不用手动清理**：下次刷新就按新地址同步，读的时候核对克隆指向的仓库
+- 凭据默认用**登录账号**的 token（按 host 限定注入），私有仓库不必先配凭据；没有注入开关，未登录 / 续期失败时自动不注入并
+  退回系统 git 凭据 —— 那条退路针对 token 过期 / 被撤销，不是「没登录也能同步」。**改了地址不用手动清理**：下次刷新就按新地址同步，读的时候核对克隆指向的仓库
   （换仓库却还在读上一个的数据 —— 踩过）。
 
 ### 网关请求流水的多机同步
@@ -241,19 +241,19 @@
 网关的 `usage.jsonl` 是本机权威账本；同步只把它的一份脱敏副本推到 `gateway-usage/<设备id>/<YYYY-MM>.jsonl`，读取时只合入
 **别的设备**的目录（本机目录跳过，避免双计）。月份键按 UTC+8，与网关用量页的分桶一致。
 
-- 一小时一轮的 token 用量同步在同一个 `enqueue` 里顺带调 `gateway_sync_publish`；网关用量页页首另有「同步」按钮
-  （`gatewayUsageSync`）强制推一次。内容没变不产生提交。
+- 一小时一轮的 token 用量同步在同一个 `enqueue` 里顺带调 `gateway_sync_publish`；网关用量页**没有手动同步按钮**，
+  只在 30 天总 token 每新增 10M 时由 GatewayView 自动推一次。内容没变不产生提交。
 - **节流状态机只有一份**：用量 / 活跃度 / 网关流水三处都是「换仓库立刻跑、到点才跑、同一时刻只跑一条」，收在
   `workbench/auto-sync.ts` 的 `createAutoSync`（`intervalMs` 一小时；网关那一路传 `shouldMark: r => r.ok`，失败不进窗口）。
   手点的那一次（`now`）会等结果、**不**广播「同步完成」；后台那轮（`schedule`）跑完广播一次。新增同类同步别再抄一遍计时器。
-- 请求记录页有「机器」列（`UsageRow.machine`）；新流水记账时写主机名，旧流水在同步 / 读取时补（远端行缺这一项时用设备目录名）。
+- `machine` 仍保留在流水与搜索条件里（`UsageRow.machine`），但请求记录页不再单独画「机器」列；新流水记账时写主机名，旧流水在同步 / 读取时补（远端行缺这一项时用设备目录名）。
 - 清理历史只能先删本机 `usage.jsonl` 里那个月的行，再手工删仓库文件；只删仓库会被下一次同步写回。
 - 克隆、凭据、登录门禁与单写者布局全部沿用 Token 用量那一套；`gateway-usage/` 只由 `gateway_sync_publish` 写。
 
 ### 外观配置同步
 
-跨机器同步的那份配置认版本（`sync-config.ts`）：仓库里那份版本对不上（v3 及更早）时，设置里显示「没有可用配置」—— 它按自己
-的节奏推一次新版本，不会把老结构套到本机。
+跨机器同步的那份配置认版本（`sync-config.ts`）：v3 及更早的旧结构会先走 `migrateLegacyLayout` 迁移再收敛，仍可「应用」；
+只有缺 / 坏到无法解析出可用 `theme` 时才显示「没有可用配置」，不会把坏结构套到本机。
 
 - 设置 → 外观顶部的「同步一次」把本机 `theme.json` 整份推上去并读回别台的：明暗、主题色、顶部样式、卡片不透明度、毛玻璃描边、
   终端高度、程序名称、工作区背景、导航菜单、首页布局、笔记页左栏宽度都在里面。**只有手动这一次** —— 面板按钮与一小时自动同步

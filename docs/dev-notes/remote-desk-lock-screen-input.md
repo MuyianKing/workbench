@@ -64,39 +64,50 @@
     Winlogon 切到 Default 后 `SendInput` 返回成功却无效果。
 - 结论：不能让辅助进程离开 Winlogon 桌面，也不能让正常桌面输入走辅助进程。
 
-### 方案 5（当前）：本进程 SendInput 优先，失败才回退到常驻 Winlogon 的辅助进程
+### 方案 5（当前）：按输入桌面路由到跟随桌面的 SYSTEM 辅助进程
 
-- 做法（`apps/desktop/src-tauri/crates/ppdesk-input/src/win.rs`）：
-  1. 每条键鼠事件先在本进程调用 `SendInput`；
-  2. 返回数量等于输入数量 → 正常桌面路径完成，不再启动 / 使用辅助进程；
-  3. 返回不足（锁屏 / 安全桌面拒绝）→ 懒启动 SYSTEM 辅助进程（`CreateProcessWithTokenW` +
-     命名管道），辅助进程始终留在 `WinSta0\Winlogon` 桌面，直接 `SendInput`，不再切换桌面；
-  4. 不再用 WTS 锁屏状态做路由；`is_session_locked` 只用于辅助进程不可用时给控制端 toast；
-  5. 辅助进程通过双向管道回写 `ready session=... winsta=... desktop=...`、
-     `send-ok n=...`、`sendinput-failed ...`，父进程以 `[input-helper]` 记录到被控端日志。
+- 做法：
+  1. **路由依据是当前输入桌面**（`win_helper::secure_desktop_active()`：`OpenInputDesktop` 拿到的桌面名不是
+     `Default` 即视为安全桌面），在每条键鼠事件注入**之前**判断，不是「本地 SendInput 失败再回退」；
+  2. 安全桌面激活时，先把本地按住的键抬起（`release_local`），把事件转发给 SYSTEM 辅助进程；
+     回到普通桌面时释放辅助进程按住的键（`helper.release_all`），恢复应用本进程 `SendInput`；
+  3. 辅助进程懒启动：应用侧先 `TcpListener::bind("127.0.0.1:0")` 并生成随机令牌，启 `SeDebugPrivilege` 后复制活动
+     控制台会话 `winlogon.exe` 的 SYSTEM 令牌，先用 `CreateProcessWithTokenW` 拉起辅助进程，失败再回退
+     `CreateProcessAsUserW`；命令行是
+     `workbench.exe --ppdesk-input-helper <端口> <令牌> [日志]`（`main.rs` 开头拦截，不进 Tauri）；
+  4. 辅助进程连回 `127.0.0.1:<端口>`，首行发令牌，之后逐行收 JSON 输入事件，复用 `InputSession` 注入；
+     **注入线程每次 `SendInput` 前经 `DesktopFollower` 跟随当前输入桌面**（`OpenInputDesktop` +
+     `SetThreadDesktop`，Default ↔ Winlogon 都有效），不再「常驻 Winlogon 不切桌面」；
+  5. 辅助进程直接把日志写进共享的 `ppdesk.log`（`FileLogger`），没有 ready / send-ok 之类的反向状态协议；
+     `Ctrl+Alt+Del` 无法用 `SendInput` 合成，由辅助进程临时置 `SoftwareSASGeneration` 后调 `SendSAS`；
+  6. 辅助进程随会话结束（回环连接关闭）退出；拉不起来（非管理员 / 找不到 `winlogon.exe`）时返回原因，回退本地注入并提示一次。
 - 预期：
-  - 正常桌面恢复原来的本进程 `SendInput` 行为；
-  - 锁屏时本进程 `SendInput` 报拒绝访问，自动回退到 Winlogon 桌面上的 SYSTEM 辅助进程。
-- 当前状态：已通过 `pnpm run verify:rust` 和 `pnpm run build`，**尚待被控端实测确认**。
+  - 正常桌面走应用本进程 `SendInput`；
+  - 锁屏 / UAC 安全桌面（输入桌面不是 Default）走 SYSTEM 辅助进程并跟随桌面切换。
+- 当前状态：已通过 `pnpm run verify:rust` 和 `pnpm run build`，真机锁屏输入已在 [remote-desk.md](../modules/remote-desk.md) 按已实现记录。
 
 ## 涉及文件
 
-- `apps/desktop/src-tauri/crates/ppdesk-input/src/win.rs`：输入路由、辅助进程启动与协议、
-  SendInput 桌面逻辑、诊断日志
-- `apps/desktop/src-tauri/crates/ppdesk-input/src/lib.rs`：导出 `run_secure_input_helper`
-- `apps/desktop/src-tauri/src/main.rs`：在初始化 Tauri 前拦截 `--ppdesk-secure-input` 辅助模式
-- `apps/desktop/src-tauri/crates/ppdesk-input/Cargo.toml`：仅给已有 `windows` crate 增加
-  Win32 features（Security / Threading / Pipes / RemoteDesktop / ToolHelp /
-  StationsAndDesktops / Storage_FileSystem / Security_Authorization），不新增 crate
+- `apps/desktop/src-tauri/crates/ppdesk-input/src/lib.rs`：输入路由（`secure_desktop_active()` 判断与本地 / 辅助进程切换、
+  按住键的抬起恢复）、导出 `run_helper_cli`
+- `apps/desktop/src-tauri/crates/ppdesk-input/src/win_helper.rs`：辅助进程启动（`spawn_helper` / 回环 TCP + 令牌协议）、
+  `run_cli` / `run_helper`、`DesktopFollower`（跟随输入桌面）、`SendSAS` 与辅助进程日志
+- `apps/desktop/src-tauri/crates/ppdesk-input/src/win.rs`：`WinBackend` 的 `SendInput` 后端与安全桌面鼠标坐标映射
+- `apps/desktop/src-tauri/src/main.rs`：在初始化 Tauri 前拦截 `--ppdesk-input-helper <端口> <令牌> [日志]` 辅助模式
+- `apps/desktop/src-tauri/crates/ppdesk-input/Cargo.toml`：`windows` crate 的 Win32 features
+  （Foundation / Security / Security_Authentication_Identity / Diagnostics_ToolHelp / System_Environment / System_Registry /
+  System_RemoteDesktop / System_StationsAndDesktops / System_Threading / UI_Input_KeyboardAndMouse / UI_WindowsAndMessaging），
+  不新增 crate
 - `docs/modules/remote-desk.md`：同步约束与实现说明
 
 ## 验证方式
 
 1. 更新被控端「久沐」为新版并重启应用。
-2. 先测正常桌面：鼠标移动 / 左键 / 键盘输入应走本进程 `SendInput`，不应出现辅助进程日志。
+2. 先测正常桌面：鼠标移动 / 左键 / 键盘输入走本进程 `SendInput`，不应出现辅助进程日志。
 3. 再测锁屏：锁屏后输入，日志应出现：
-   - `[input] 已启动锁屏输入辅助进程（Winlogon 桌面）`
-   - `[input-helper] ready session=1 winsta=WinSta0 desktop=Winlogon`
-   - `[input-helper] send-ok n=1`
+   - `[input] 已启动锁屏输入辅助进程（SYSTEM，pid <pid>，CreateProcessWithTokenW，按输入桌面切换）`
+   - `[input-helper] 启动 pid=<pid> session=1 线程桌面=... 输入桌面=...`
+   - 切换桌面时：`[input-helper] 输入桌面切换 ... → ...`
 4. 若仍失败，重点看被控端
-   `%APPDATA%\Workbench\data\remote\logs\ppdesk.log` 中 `[input]` / `[input-helper]` 行。
+   `%APPDATA%\Workbench\data\remote\logs\ppdesk.log` 中 `[input]` / `[input-helper]` 行，以及
+   `[input-helper] 切换输入桌面到 ... 失败` 警告。

@@ -10,8 +10,8 @@
 - **配置在运行期填**（设置 → 禅道）：部署地址与账号落本机设置的 `zentaoBaseUrl` / `zentaoAccount`，
   密码只进 Windows 凭据管理器（`Workbench/zentao/token`，DPAPI 按用户加密），不落 JSON、不回渲染层。
   **地址 + 账号 + 密码都齐了才算配好**；没配齐时顶栏那颗入口图标整颗不渲染（`configured` 在首屏快照里算好同步下发，
-  保存后由 store 重算 —— 异步探测会让图标晚一帧冒出来、挤动旁边几颗按钮）。手动调 `zentao_open_site` 仍会失败，
-  界面弹一句提示（`ElMessage`）。账号密码仅由 Rust 读取，**也不带进浏览器**（只用于后台检查的 API 会话）。
+  保存后由 store 重算 —— 异步探测会让图标晚一帧冒出来、挤动旁边几颗按钮）。手动调 `zentao_open_site` 只要部署地址非空
+  就能打开（缺地址才失败）；账号 / 密码不齐只影响后台检查与图标显示。账号密码仅由 Rust 读取，**也不带进浏览器**（只用于后台检查的 API 会话）。
 - **配置不改构建期文件**：不再读 `oauth.local.json` 的 `zentao` 节，也不需重新构建；「测试连接」用表单值走一次登录 API
   （不落配置），「保存」校验并规范化地址后写设置与凭据管理器，同时清掉现有 API 会话、让 store 立刻重跑一轮建立新基线。
 - **不在应用里内嵌禅道页面**：服务端对每个响应都发 `X-Frame-Options: SAMEORIGIN`，跨源 iframe 会被直接拒绝渲染；独立窗口
@@ -99,10 +99,11 @@ HTTP 复用系统 WinHTTP，不增加 Rust 编译单元，也不放宽 WebView C
 
 - 登录：`POST <部署根>/api.php/v1/tokens`，JSON `{account,password}`；成功返回 `201 {token}`。
 - 认证：`Token: <token>`，不使用 Bearer 或新版 `ss_` 前缀。
-- 产品：`GET <部署根>/api.php/v1/products?status=all&page=1&limit=100`。
+- 产品：优先 `GET <部署根>/api.php/v1/user`，取账号资料里的 `profile.view.products`；为空 / 非数字时退回
+  `GET <部署根>/api.php/v1/products?limit=500&page=1`（只取第一页，不分页）。
 - Bug：`GET <部署根>/api.php/v1/products/{非零产品ID}/bugs?status=assigntome&order=id_desc&page=1&limit=100`。
-- 分页响应包含 `page,total,limit,products` 或 `page,total,limit,bugs`，根据 `total` 取完整分页。
-- 其它用到的入口只剩一个：`GET /user`（账号资料里的可见产品）。**v1 无 PATCH**。
+- 分页响应包含 `page,total,limit,products` 或 `page,total,limit,bugs`，Bug 列表根据 `total` 取完整分页。
+- 产品清单走 `/user` 见下节（`GET /products` 只作兜底，且 `zentao_products` 没有页码参数）。**v1 无 PATCH**。
 - **本版不用** `GET /bugs/{id}`（详情与历史）、`GET /users`、`GET /builds`、`GET /products/{id}` 与两个写入口
   （`POST /bugs/{id}/assign`、`POST /bugs/{id}/resolve`）：详情与改动都在浏览器里的禅道上做。
 

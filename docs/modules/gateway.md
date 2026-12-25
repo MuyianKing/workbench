@@ -35,21 +35,21 @@
 - **监听默认随程序启动，可在设置·通用里关掉**。打开时应用启动即绑 `127.0.0.1`（不连上游；点「登录」才连）。手动「停止」只在
   本次会话有效，下次启动照旧监听；关掉开关后仍需手动点「启动」。开关只改配置，不立刻启停；监听地址不可改。
 - **状态锁只在取快照 / 合回时持有，网络一律在锁外**：对话请求要等上游首帧（读超时 300s），锁着它的话界面所有 `async`
-  命令会堵在同一个 `Mutex` 上，工作线程耗尽时**整个应用**的 IPC 一起卡死（笔记 / 知识库 / 另一套网关全没反应，2026-11-13
+  命令会堵在同一个 `Mutex` 上，工作线程耗尽时**整个应用**的 IPC 一起卡死（笔记 / 知识库 / 其它页面全没反应，2026-11-13
   实测）。锁内只 `clone` 账号与密钥，请求跑完只合回续期三件套与额度标记；请求期间被删掉的号不复活，界面改的优先级 / 备注
   不被覆盖。查余额与福利任务本来就走这条规矩，别改回「锁在单次请求内持有」。
 
 ### 数据来源（接入信息、模型目录）
 
 - **接入信息单独一层弹层，但不进设置**：地址与密钥是第三方客户端缺一不可的两样，一件都不能藏；但它们只是「配客户端时抄一次」
-  的东西 —— 收进 `AccessDialog`，页首统计带最后一格点开。常驻过一版：那张卡把下面三栏一直往下推，而这两样一天看不了一回。
+  的东西 —— 收进 `AccessDialog`，点页首右侧的运行状态块打开。常驻过一版：那张卡把下面三栏一直往下推，而这两样一天看不了一回。
 - **模型目录从上游拉，不写死、也不轮询**：**每次进入「模型」栏**按选号顺序最多试 3 个可用账号探 `/v3/config`（字段最全），
   失败再退 `/console/enterprises/personal/models`，合并去重后落进 `models.json`；界面、`/v1/models` 与接入信息都读那一份。
   首号 401 顺延下一个；探测失败不等于对话不可用，只有明确 401 才打 `authFailed`。进入时先把缓存读上屏，再后台刷一次；
   **不挂定时器** —— 停在这一栏不重复请求，切走再回来才拉。`SEED_MODELS` 只在一次都没拉过时给 `/v1/models` 兜底
   （免得首启返回空数组），**不往界面上摆**：界面没拉过就是空表 + 「登录一个可用账号后会自动拉取」。刷新失败
-  时表里还有缓存就静默保留（沿用上次成功快照，不让 `/v1/models` 整段变空），只有空表才弹提示。上游没给的字段（上下文、最大输出、思考档位、倍率）显示 `—` / 「未知」，不拿
-  本地推断冒充事实。
+  时表里还有缓存就静默保留（沿用上次成功快照，不让 `/v1/models` 整段变空），只有空表才弹提示。上游没报的上下文与思考档位
+  退回本地 `inferModelMeta` 兜底；最大输出 / 倍率 / 仍未知的字段显示 `—` 或「未知」。
 
 ### 视觉档位（字号、控件、浮动键）
 
@@ -354,7 +354,7 @@
 
 **协议无关设施**有两类：Rust 侧 `common.rs`（时间 / 截断 / 打码 / 历法换算 / uid 白名单 / 密钥尾号）与
 `http::request_json(_with)`（「发请求 → 判 200 → 解 JSON」的信封解包，业务码由调用方回调自判）；界面侧 `status.ts` 的 `pool*`
-一组（账号卡状态机 / 余额条 / 临期提示，`readyLabel` 参数消化「待续期」vs「待登录」）与 `composables/use-credit-pool.ts`
+一组（账号卡状态机 / 余额条 / 临期提示，`readyLabel` 参数目前调用方传「待续期」）与 `composables/use-credit-pool.ts`
 （余额快照按 uid 存、单号在途、全量节流）。
 
 ### 三个不显然的设计
@@ -387,8 +387,8 @@ JSON 让用户抄进密码管理器，另一台设备把它贴回来，**不必�
 
 - 格式是一层外壳 `{ kind, version, exportedAt, accounts }`：`kind` 是 `"workbench-gateway-accounts"`。
   导入只认这个 `kind`，版本高于 1 直接拒绝。
-- **只导出凭据、身份与偏好**（`accessToken` / `refreshToken` / `expiresAt` / `nickname` / 企业或组织 / `product` 或 `userType` /
-  `weight` / `enabled` / `note`）。额度标记、`creditExpiresAt`、`tokenExpired` 这些是本机瞬时状态，
+- **只导出凭据、身份与偏好**（`accessToken` / `refreshToken` / `expiresAt` / `nickname` / `domain` / `enterpriseId` /
+  `product` / `weight` / `enabled` / `note`）。额度标记、`creditExpiresAt`、`tokenExpired` 这些是本机瞬时状态，
   一律不导出；导入时按默认值重建。
 - 同 uid 怎么办由用户当场选：「跳过已有」（默认，本机那份可能更新）或「覆盖本机」。导入的号 `source` 写 `"import"`；先写盘
   成功再改内存，最后按 `addedAt` 排序（与 `load_all` 一致）。
@@ -478,8 +478,8 @@ JSON 让用户抄进密码管理器，另一台设备把它贴回来，**不必�
 
 `usage.jsonl` 的一行除 token 数之外还记：`machine`（产生这条流水的机器名，旧行没有就是空串）、`effort`（客户端要的推理强度，
 取自请求体）、`stream`（流式与否）、`reasoningTokens`（思考 token）、`credit`（上游在 `usage.credit` 里给的单次扣费，没给是
-`null`）、`apiKey`（调用方密钥的**末四位**，`…cdef` 形态）与 `costCny`（早期按价表折的估算花费，未定价是 `null`，**只留在历史
-流水里，界面不再展示**）。延迟分两列：`firstMs`（首帧，上游第一个有效 `data:` 帧到达的时刻）与 `ttftMs`（首字，第一个正文
+`null`）、`apiKey`（调用方密钥的**末四位**，`…cdef` 形态）与 `costCny`（按价表折的估算花费，未定价是 `null`；**新流水仍会
+写入、界面不展示，同步到仓库时去掉**）。延迟分两列：`firstMs`（首帧，上游第一个有效 `data:` 帧到达的时刻）与 `ttftMs`（首字，第一个正文
 token 的时刻）——两者差很大说明时间花在上游排队 / 模型思考而非吐字；请求栏两列并列。老流水没有首帧，读出来按首字回落。`error` 记失败原因：额度失败写「额度用完」，非额度失败写「HTTP 状态码 + 上游正文前 200 字」（空白
 压平）—— 上游同一个 429 既可能是模型繁忙也可能是额度用完，只留状态码事后分不出来。密钥只留末四位是硬约束：这个文件是会被翻着
 看的。同步到仓库时会再去掉 `apiKey` 与 `costCny`。
@@ -550,7 +550,7 @@ token 的时刻）——两者差很大说明时间花在上游排队 / 模型�
 
 - 只做 Chat Completions（含 `/completions` 别名）。Responses API 与 Anthropic Messages 未接。
 - 只查 `p_tcaca` 这一本积分账 —— 另一本（评测侧）网关看不到，这是上游边界不是遗漏。
-- 静态价表（`wb_pricing`）与 `costCny` 仍在历史流水里，但界面不再展示，也不参与积分口径。
+- 静态价表（`wb_pricing`）与 `costCny` 仍会在新流水里计算并保留（同步仓库时清空，界面不展示），但不参与积分口径。
 - `扣除积分` 一列只有上游在 `usage.credit` 里给了数才有值，否则是 `—`：不拿 token 乘倍率去推，推出来的数看着像真的，实际只是
   另一份估算。
 - 积分比率的分母是总 token（含缓存命中），不是「未命中输入 + 输出」的计费 token；这是为了口径简单，读数时连缓存命中率一起看。
@@ -604,12 +604,12 @@ token 的时刻）——两者差很大说明时间花在上游排队 / 模型�
 
 ## 涉及文件
 
-- `apps/desktop/src-tauri/src/wb_*.rs`（21 个，`wb_tasks` 是任务福利）
+- `apps/desktop/src-tauri/src/wb_*.rs`（23 个，`wb_tasks` 是任务福利）
 - `apps/desktop/src-tauri/src/common.rs`（协议无关设施；`run_parallel` 是并行取数的通用工具）
 - `apps/desktop/src-tauri/src/http.rs`（流式接口；`TIMEOUT_RECEIVE` 15 秒是上游一发的接收超时）
 - `apps/desktop/src-tauri/src/paths.rs`（`gateway_dir` / `gateway-usage` / `gateway_activity_file` / `gateway_perks_file` 系列）
 - `apps/desktop/src-tauri/src/sync.rs`（git 基础设施 + 各域分片的写入 / 读取、按月分文件）
-- `apps/desktop/src-tauri/src/relay_core.rs`（两套网关共用的配置 / 密钥 / 启停 / 状态形状）
+- `apps/desktop/src-tauri/src/relay_core.rs`（TBuddy 网关的配置 / 密钥 / 启停 / 状态形状）
 - `apps/desktop/src-tauri/src/commands.rs`（`gateway_sync_publish` / `gateway_sync_pull`）
 - `apps/desktop/src-tauri/src/main.rs`（模块、managed state、命令注册）
 - `apps/desktop/src/renderer/src/components/gateway/{GatewayView,AccountCards,CreditsDialog,AccessDialog,AccountTransferDialog,PerksPane,PerksCreditsChart,UsagePane,RequestsPane,ModelsPane}.vue`

@@ -4,7 +4,7 @@
 
 关键落点：`packages/capture/src/`（选区几何 / 把手 / 标注模型 / 撤销栈 / 放大镜取样 / 坐标换算 /
 取字摆位（`ocr.ts`）/ 工具条摆位（`toolbar.ts`），全部带单测）、`apps/desktop/src-tauri/src/{capture,screen,clipboard,ocr,pin}.rs`、
-`workbench/index.ts` 里那一段通道、三个相关 HTML 入口（`index.html` / `capture.html` / `pin.html`）、
+`workbench/api-events.ts` 里那一段通道、`workbench/api-system.ts` 的 `syncSystemIntegration`、三个相关 HTML 入口（`index.html` / `capture.html` / `pin.html`）、
 `components/settings/CapturePane.vue`。
 跨模块通用事实见 [features-and-architecture.md](../features-and-architecture.md)，红线见 [AGENTS.md](../../AGENTS.md)。
 
@@ -21,7 +21,7 @@
   新图解码完（`pin_ready`）才显示窗口，遮罩因此能一直撑到钉图画出来。
 - 系统剪贴板自己写 Win32（CF_DIBV5 + CF_DIB + `PNG`），不走 `navigator.clipboard`；DPI 按截到那块屏写
   `96 × scale`（注意不是 72 DPI），PNG 另补 `pHYs`。
-- 两条热键由渲染层推值、`apply_hotkeys` 一次装齐；注册失败必须在界面上说出来。
+- 三条热键（主界面 / 截图 / 语音）由渲染层推值、`apply_hotkeys(main, capture, asr)` 一次装齐；注册失败必须在界面上说出来。
 - 标注按这块屏的物理像素绝对坐标存与画，显示与导出共用 `drawAnnotations`。
 - 取字双引擎（微信优先、Windows OCR 回退）、只认横排、不许上云。
 - 本功能没有联网出口；唯一临时文件是微信取字的裁剪图（认完即删）。
@@ -100,7 +100,7 @@
 
 ### 全局热键
 
-- **两条全局快捷键一次性装齐，值由渲染层推**（`apply_hotkeys(main, capture)`，Rust 不读设置）：插件是
+- **三条全局快捷键一次性装齐，值由渲染层推**（`apply_hotkeys(main, capture, asr)`，Rust 不读设置）：插件是
   「先全清再逐条注册」，分几次调会互相注销，只有 `main.rs` 的 `register_hotkeys` 动手。值也必须由渲染层给
   —— 默认值只活在 `@workbench/capture`，Rust 读盘会漏掉「刚加的字段还没写回」那段（首启按截图键没反应、
   之后也不再补注册，踩过）。旧的 `set_hotkey` / 无参 `apply_hotkeys()` 已删。
@@ -131,8 +131,8 @@
   选中那条**（选中时先把它的参数摆上工具条，见 `adoptPickedStyle`；改了才落，值一样不记撤销）—— 于是「没选
   工具、只选中了一条」时参数排也照摆（`CaptureToolbar` 的 `optionTool`）。文字的 `size` 与量出来的 `box`
   必须成对改（命中判定与选中框都靠它）。
-- **参数档位按工具分开记**（`packages/capture/src/tool-style.ts` 的 `defaultToolStyles` + `toolStyles` /
-  `rememberStyle` / `recallStyle`）：每条工具
+- **参数档位按工具分开记**（默认值在 `packages/capture/src/tool-style.ts` 的 `defaultToolStyle` / `defaultToolStyles`；
+  本场状态 `toolStyles` 与 `rememberStyle` / `recallStyle` 在 `CaptureApp.vue`）：每条工具
   记着自己的颜色、线宽（马赛克格子、文字字号）。参数一变就写回工具条上**正摆着**的那个工具（`optionTool`，
   包括选中 / 当前那条标注的工具），切工具时读回新工具那份 —— 否则两条工具来回切一次，刚调好的线宽 / 字号
   就被带跑。**默认一律中档**（线宽 4 / 马赛克 12 / 字号 24）——一上手就看得清；遮罩跨场复用，上一场记下的档位下一场接着用。
@@ -218,7 +218,7 @@
 - **设置项住数据文件、不进外观同步**（都是「这台机器」的事）：`captureEnabled` / `captureHotkey` /
   `captureSaveDir` / `capturePinOpacity` / `captureMagnifier`（开着时放大镜读数按 Shift 进剪贴板）。
   默认 F1 起截图（**F1 很常见地被别的程序占着**，装完先按一下试，没反应就换）。
-- **capability 单独一份**（`capabilities/capture.json`，覆盖 `capture-*` 与 `pin-*`）：只给 `core:default` +
+- **capability 单独一份**（`capabilities/capture.json`，覆盖 `capture-*`、`pin-*`、`ball` 与 `asr-indicator`）：只给 `core:default` +
   `core:window:allow-start-dragging`（钉图整张标了 `data-tauri-drag-region`，被 ACL 拦下是**静默失效**：
   拖不动也不报错）+ `dialog:default`（「另存为」）。窗口位置 / 尺寸 / 置顶都由 Rust 设，前端一条都不碰。
 
@@ -228,8 +228,8 @@
 
 **一次截图的完整走法**（`capture.rs`）：
 
-1. 热键 / 设置按钮 → `capture::request`（**丢工作线程**：抓屏加 PNG 编码在多屏上几百毫秒，热键回调
-   在主线程派发）；
+1. 全局热键 → `capture::request`（**丢工作线程**：抓屏加 PNG 编码在多屏上几百毫秒，热键回调
+   在主线程派发）；`capture_begin` 只留给验证用，界面上没有入口（设置里原「试一下」按钮已去掉）；
 2. `start` 先确认遮罩池子对得上当前屏幕 —— 对得上**一块窗口都不建**；
 3. 逐屏 BitBlt 抓图、编成 PNG 字节留在内存；**顺序不能反**（窗口一显示就会被拍进去）；
 4. 帧进状态后**广播**一条 `capture:sync`（带这场编号）—— 窗口复用，光显示不会让 JS 知道又开一场。
@@ -248,7 +248,7 @@
 
 **为什么要养一池遮罩窗口（预建 + 复用）**：按热键到看见遮罩要压到两百毫秒级，靠的就这一条：**建一块
 WebView2 窗口比整个预算还贵**（起 webview、加载 JS 包、跑起 Vue）。所以窗口在 `capture_prewarm`（渲染层
-载入设置之后调一次，见 workbench/index.ts 的 `syncSystemIntegration` —— 它是那几项里**最先发起**的，不排在
+载入设置之后调一次，见 workbench/api-system.ts 的 `syncSystemIntegration` —— 它是那几项里**最先发起**的，不排在
 开机自启 / 快捷键之后 await）里建好藏屏幕外。五条边界：
 
 - **每块屏常驻一块 webview**（有意换来的）；关掉截图会经 `capture_prewarm(false)` 收池；
@@ -330,8 +330,8 @@ WebView2 窗口比整个预算还贵**（起 webview、加载 JS 包、跑起 Vu
 - **DPI 的一条线**：两条复制命令都从 `window.scale_factor()` 取（遮罩一块屏一个窗口，它就是那块屏的缩放），
   在 `abort` 之前算好；`pin_copy` 取钉图窗口当前所在那块屏的缩放 —— 记账里没有「当初截自哪块屏」，而它已经
   摆在这块屏上了。三个入口都只往 `write_png` / `write_rgba` 传一个 `dpi`，构 DIB 与插 `pHYs` 都在 `clipboard.rs` 里。
-- 依赖档位见 `Cargo.toml`：`base64` 在 dev、`image` / `png` / `flate2` / `fdeflate` / `miniz_oxide` /
-  `simd-adler32` / `crc32fast` 在 dev 与 release 都按 `opt-level = 3`（release 全局是 `s`，按体积编的解码会慢一截；
+- 依赖档位见 `Cargo.toml`：`image` / `png` / `flate2` / `fdeflate` / `miniz_oxide` /
+  `simd-adler32` / `crc32fast` / `base64` 在 dev 与 release 都按 `opt-level = 3`（release 全局是 `s`，按体积编的解码会慢一截；
   png 0.18 的 deflate 校验和走 `simd-adler32`、块校验走 `crc32fast`，漏掉它们 dev 下编码要多付几十毫秒）。
   **这些数要在 release 里量**。
 
@@ -425,7 +425,8 @@ serde 拒掉（`invalid type: floating point …, expected u32`，踩过）。�
 钉图时 `acquire_window` 先从 `idle` 取，没有才现建。分配链路是：写图 → 挂记账/映射/就绪哨兵 → 摆几何 →
 定向 `emit_to(EventTarget::webview_window(label))` 推 `pin:sync`（带 `PinRecord`）→ 等窗口 `pin_ready`
 （`<img>` load / error 都报，1s 兜底，超时也显示不卡遮罩）→ `show()`。**显示必须等画面就绪**：否则先收遮罩、
-后解码会露出一段透明空窗，看起来像无响应。关掉钉图（`close` / Esc / 双击 / 托盘「关掉所有钉图」）先删记账与
+后解码会露出一段透明空窗，看起来像无响应。关掉钉图（`close` / Esc / 双击；`pin_close_all` 通道仍在但界面与托盘
+没有入口）先删记账与
 图片文件、藏窗、定向推 `pin:sync(null)` 清空页面，再把标签退回 `idle`（池子满了才真关窗）；被系统 Alt+F4
 关掉的窗由 `CloseRequested` 清记账，窗口销毁、不回收（下次现建）。`pin_context` 在池子空闲时回 `null`，
 `PinApp` 先 `onPinSync`（`listenCurrent`，只收本窗目标的事件）、再补问 `pin_context`，所以池子窗口一建出来

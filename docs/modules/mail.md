@@ -79,8 +79,8 @@ WinRT FFI）、`apps/desktop/src/renderer/src/workbench/mail.ts`（适配）、
 ### 后台监视与通知
 
 - **后台监视（mail_watch.rs）**：配了账户（渲染层 `startWatch` 登记）就按登记周期对每个账户现连现断查一轮**收件箱**
-  最近 50 封摘要（只查收件箱 —— 新邮件提醒跟自己发的信没关系）—— 周期是 `mailPollMinutes`（默认 30，下限 5 / 上限
-  24 小时，0 = 关闭；账户弹层末尾「新邮件检查」下拉改，改了立即重登）。判「基准之后到达且**未读**」的新信，判定
+  最近 50 封摘要（只查收件箱 —— 新邮件提醒跟自己发的信没关系）—— 周期是 `mailPollMinutes`（默认 30，下限 1 / 上限
+  1440 分钟即 24 小时，0 = 关闭；账户弹层末尾「新邮件检查」下拉改，改了立即重登）。判「基准之后到达且**未读**」的新信，判定
   刻意保守：手机读过的不再吵；广告黑名单（`mailBulkSenders`，用户亲手标的）里的不弹；`isBulkMail` 的完整启发式不在
   这里重复。UID 基准连同 UIDVALIDITY 落 `data/mail-watch.json`（只是通知记账，不进同步仓库；丢了无非多弹或少弹一条）。
   轮询放 Rust：窗口收进托盘后 WebView 定时器会被节流。清单为空 = 监视空转。
@@ -115,7 +115,7 @@ WinRT FFI）、`apps/desktop/src/renderer/src/workbench/mail.ts`（适配）、
   **HTML 附件那一档不注入**（`attachmentHtml`）：显式打开的文档按原样看。这段样式不碰 CSP，「正文一行脚本都不跑」
   不变。**边界上两个刻意的口子**：① **外链图片** —— CSP `img-src * data:`（htmlBody 注入）放行，
   请求不带 Referer；其余外链资源照样掐死。② **链接** —— 三处配套：`htmlBody`（parse.ts）把每个 `<a>` 改写成
-  `target="_top"`（iframe 里点链接走不通，只能往顶层导航）→ MailView.vue 的 iframe 只放行「用户点出来的顶层导航」
+  `target="_top"`（iframe 里点链接走不通，只能往顶层导航）→ MailReaderPane.vue 的 iframe 只放行「用户点出来的顶层导航」
   （脚本自动跳转照样被沙箱掐死）→ main.rs 的 `on_navigation` 拦下这次导航：应用自己的页面照常放行，http(s) /
   mailto 交给系统浏览器，其余 scheme 一律取消。改任何一处都要三处一起看。
 - **HTML 附件：给脚本、不给宿主能力**（2026-10-16 用户点头放开的那一档，正文不受影响）。背景：应用自己的 CSP
@@ -149,8 +149,9 @@ WinRT FFI）、`apps/desktop/src/renderer/src/workbench/mail.ts`（适配）、
   （不用这个画法就不进包）。**运行时取的那几样静态资源随包带**（`cmaps` / `standard_fonts` / `wasm` / `iccs`，由
   `apps/desktop/scripts/sync-pdfjs-assets.mjs` 在构建 / 开发前复制到 `apps/desktop/src/renderer/public/pdfjs/`，不进
   版本库）：基址走 `import.meta.env.BASE_URL`，一条都不许指到外面（少了 cmaps 中文正文会空掉；少了 wasm 扫描件那几页
-  只剩空白 —— pdf.js 自己的 JS 兜底解码器会接住，但慢）。**CSP 别为它开 `wasm-unsafe-eval`**：限制之下的
-  `WebAssembly.instantiate` 抛错由 pdf.js 自己吞掉、退回 JS 解码（实测通）。密码保护的 PDF 打不开（就地说一句）。
+  只剩空白）。**CSP 别为它开 `wasm-unsafe-eval`**：`WebAssembly.instantiate` 会被拦，而同步脚本刻意删掉了
+  `jbig2_nowasm_fallback.js` / `openjpeg_nowasm_fallback.js` 两个 JS 兜底，所以依赖 wasm 的扫描件无法退回 JS 解码。
+  密码保护的 PDF 打不开（就地说一句）。
 - **Excel 在页面里自己读**（`XlsxPreview.vue`，SheetJS / `xlsx`，与小慕预览栏共用这一份）：`xlsx` / `xlsm` / `xls`
   都认（老 BIFF 也解），base64 → 字节 → workbook → 每个 sheet 一张表（首行表头、多个 sheet 给 tab 切），单个 sheet
   **最多画 5000 行**、多出来的给一行说明。**合并单元格按 worksheet 的 `!merges` 还原**：左上角格带
@@ -174,13 +175,13 @@ WinRT FFI）、`apps/desktop/src/renderer/src/workbench/mail.ts`（适配）、
   清单留内存**，切回收件箱立刻还是那批信（通知点开也会把签拉回邮件上，见 `setFolder` 里 `tab.value = next`）。
   清单行拆在 MailListRow.vue（收件箱 / 推广段 / 发件箱共用）：**一行一张小卡片**（`--bg-subtle` 底、1px 透明边框、
   卡片间 4px 缝），左端一枚 28px 的**首字头像**（发件箱取收件人；**8 档柔和色按展示名稳定散开**，同一发件人恒色、
-  不表达状态；调色板只在 MailListRow.vue，别扩到姓名 / 主题 / 整行），右侧两行：第一行「未读点 + 发件人 + 来源账户
+  不表达状态；调色板只在 MailAvatar.vue，别扩到姓名 / 主题 / 整行），右侧两行：第一行「未读点 + 发件人 + 来源账户
   （多账户时）+ 短日期」，第二行「主题 + 附件回形针」（发件箱第一行换成收件人、不画未读点）。**来源账户压在发件人
   旁边**（等宽小字、前置中点，完整地址由 title 兜着）；**短日期**走 `displayListDate`（今天 `19:35`、昨天「昨天」、
   同年 `11/07`、跨年 `2025/11/07`）。行首复选框只在多选态出现。**整行都是开信面**（点击挂卡片容器，内边距与空白
   都算；行内那颗按钮只为键盘，原生 click 冒泡到行上；复选框自己 `@click.stop`）。**正在读的那封**（`is-active`）：
-  卡片底取 `--bg-selected` 与 `--bg-subtle` 调和到约三成（满浓度会压成实心色），左侧 3px 主题色窄轨、1px 主题色描边、
-  头像换主题色实心；**主题与发件人两行取主题色**（`--ink-accent` —— 主色按对比度推深 / 推亮那档：直接拿主色当字色
+  卡片底取 `--bg-selected` 与 `--bg-subtle` 调和到约三成（满浓度会压成实心色），左侧 3px 主题色窄轨、1px 主题色描边；
+  头像保持自己的柔和色不换主题色；**主题与发件人两行取主题色**（`--ink-accent` —— 主色按对比度推深 / 推亮那档：直接拿主色当字色
   在浅底读不清，亮绿那类才 2.1:1；色相不变，没配主题色时是 `--ink`）—— 主题最重（加粗），发件人同色、字重照旧，
   日期 / 来源账户 / 回形针抬到 `--ink-2`。未读那行加粗字色到 `--ink`，但**正在读的那封走主题色**。底部一行是
   「账户 / 写邮件」两个入口。拉列表时机：页面挂载、KeepAlive 换页回来（onActivated）、点刷新、切邮件签；`listInFlight`
@@ -213,8 +214,9 @@ WinRT FFI）、`apps/desktop/src/renderer/src/workbench/mail.ts`（适配）、
   老式 .doc .ppt）整片点开就是「另存为」（pickSavePath 挑路径 + `mail_attachment_save`
   落盘，与 vault_key_export 同一个信任模型）。**html 那一档在弹层里是会跑的页面**（脚本放行，边界见「约束」），弹层
   **按类型定尺寸**：html 与 Excel 宽档（`--wide`），其余四档按文稿一页定宽 920px；html 整页铺满，Excel 按内容长到上限后自己滚。片子的样子：左首一块**定宽小方块**
-  —— 图给缩略图、认得出的六种给一枚**按类型着色的图标**（PDF 红 / Word 蓝 / 幻灯片橙 / Markdown 紫 / 网页青 / Excel 绿，色阶只
-  出自 packages/mail 的 `attachmentTint`）、认不出的（zip / rar / 老式 .doc）给 `attachmentBadge` 出的扩展名角标，名字
+  —— 图给缩略图、认得出的五种给一枚**按类型着色的图标**（PDF 红 / Word 蓝 / 幻灯片橙 / Markdown 紫 / 网页青，色阶只
+  出自 packages/mail 的 `attachmentTint`），Excel 等其余类型走 `attachmentBadge` 出的扩展名角标（`sheet` 虽有着色表，UI 里
+  暂未配独立图标），认不出的（zip / rar / 老式 .doc）同样给扩展名角标，名字
   走 `--ink`、大小退到 `--ink-3`；图与缩略图都取 `attachmentDataUrl` —— 手里的 base64 拼 data URL，预览不落盘。
   **md 是唯一一处把邮件内容画进宿主 webview 的地方**（html 进的是沙箱 iframe）：走 markdown-it（`html: false`，原文
   标签早被转义，v-html 拿到的是安全片段），正文外链图片跟着信里写的地址加载 —— 与 HTML 正文那条口子同一个口径，
@@ -236,7 +238,7 @@ WinRT FFI）、`apps/desktop/src/renderer/src/workbench/mail.ts`（适配）、
 ### 账户、写信与通讯录
 
 - **账户弹层**（MailAccountDialog.vue，penetrable）：上半是已配账户清单（逐个「编辑 / 删除」，可同时配多个，上限 5），
-  下半是表单 —— 新增一个或编辑选中的。末尾隔一条细线是全局项「新邮件检查」（`mailPollMinutes`，下拉：关闭 / 每 1..60
+  下半是表单 —— 新增一个或编辑选中的。末尾隔一条细线是全局项「新邮件检查」（`mailPollMinutes`，下拉：关闭 / 1 / 5 / 10 / 15 / 30 / 60
   分钟）—— 后台监视周期，改了立即落盘并重登，不进「验证并保存」链路。平常只有地址与授权码两样 —— 163 / 126 / QQ
   （含 foxmail.com）的收发服务器跟地址后缀自动带出（`presetForAddress`），整段收进「服务器设置」；认不出的域名才自动
   摊开，手改过服务器（`hostsTouched`）预设就不再覆盖。**编辑模式地址锁死** —— 地址是账户身份，换地址走「删除 + 新增」
@@ -252,7 +254,7 @@ WinRT FFI）、`apps/desktop/src/renderer/src/workbench/mail.ts`（适配）、
   值不在通讯录时（手打的、回信预填的）补成候选。**发信不顺手存联系人**：地址只用来发信，要不要进通讯录由用户自己说
   （右键存 / 左栏「联系人」那一签里加）。附件 `pickFiles` 多选 + `readBinaryFile` 读 base64（文件是用户亲手挑的，
   不需要圈范围）；回信预填 `Re:` 与 `> ` 引用体。发送失败表单原样留着，改一改能再发。**发送成功不主动重拉收件箱**
-  （新信未必排得进最近 50 封），但发件箱正开着就顺手重拉一次（服务器把刚发的存进了已发送，`setFolder` 会重拉）。
+  （新信未必排得进最近 50 封），但发件箱正开着就顺手 `refreshList()` 重拉一次（服务器把刚发的存进了已发送）。
 - **通讯录**（左栏「联系人」签 + MailContactEditDialog.vue / MailContactMenu.vue；数据住 `mailContacts`）：一份
   本机权威、跨设备共享的小名单，形状与收敛在 contacts.ts（`MailContact` = 名字 + 地址 + 同步字段 `updatedAt` / `by` /
   `deleted`，**地址就是身份**：按地址去重、`sanitizeMailContacts` 丢没有地址的、上限 500；**不参与外观同步** —— 与
@@ -276,7 +278,8 @@ WinRT FFI）、`apps/desktop/src/renderer/src/workbench/mail.ts`（适配）、
   本机设备 id 并落盘。**自动触发**：进「联系人」签（含页面挂载 / KeepAlive 切回在那一签）拉一轮，每次新增 / 编辑 / 删除
   联系人写盘成功后各跑一轮；同一时刻只跑一轮，跑着时又改了等本轮收场补一趟（`stores/mail.ts` 的门禁），失败只在联系人签
   留一行字、不弹消息，成功静默。没登录 / 没配仓库时安静跳过（本机名单照常完整）。同步命令 `mail_contacts_sync_*`
-  与其余几条共用同一个 `token-sync` 克隆、同一把 `sync::lock_workflow` 锁、同一条 `enqueue` 队列，**不是新出口**；
+  与其余几条共用同一个 `token-sync` 克隆、同一把 `sync::lock_workflow` 锁（渲染层只有 store 级单飞门禁，不经过
+  `sync-queue.ts` 的 `enqueue`），**不是新出口**；
   代价是名字与地址以明文进仓库，建议私有仓库。
 
 ### 取数与筛选
@@ -312,7 +315,7 @@ WinRT FFI）、`apps/desktop/src/renderer/src/workbench/mail.ts`（适配）、
 
 ### 测试
 
-- **测试**：@workbench/mail 的 71 个用例（收敛 / 编码词 / 报文构建（含 HTML 的 alternative 档）/ 解析与沙箱正文 / **清单日期** / 附件的打开方式
+- **测试**：@workbench/mail 的 77 个用例（`mail.test.ts` 71 条 + `contacts-sync.test.ts` 6 条；收敛 / 编码词 / 报文构建（含 HTML 的 alternative 档）/ 解析与沙箱正文 / **清单日期** / 附件的打开方式
   （含 pdf / html 两档）、类型图标 / 角标与图片判定、每类的着色（`attachmentTint`）/ HTML 附件的预览文档（沙箱头 /
   没有 head 的片段 / 链接改写 / 声明字符集解码 / **放行内联脚本而不放行任何外链脚本**）/ **正文那一档照旧一行脚本
   都不跑** / **附件名归一（含「自己发的信读回来是原名」整条路）** / 广告识别 / 收件人列表拆解）；mail.rs 的

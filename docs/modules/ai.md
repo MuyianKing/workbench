@@ -295,7 +295,7 @@
 
 ### 索引与明确不做
 
-- **索引重建归应用**：`kb.rs` 的 `index_build` 是 `kb/_catalog.md` 与 `index/index.json` 的唯一生成者，
+- **索引重建归应用**：`kb.rs` 的 `index_build` 是 `data/_catalog.md` 与 `data/index.json` 的唯一生成者，
   格式与既有生成物一致（CRLF、文件头、JSON 键序），`generated_at` 由渲染层按本机时区算（`todayIsoDate`）；改输出格式只改 kb.rs 一处，
   断言在其测试里。**别把索引交回 Agent**：清洗的提示词同样明令 Pi 不碰生成物。
 - **明确不做**：订阅登录（Pi 的 `/login`）、云厂商原生协议（Bedrock / Vertex / Azure —— 鉴权要装回各家 SDK，
@@ -412,9 +412,9 @@
   [AiModelPicker.vue](../../apps/desktop/src/renderer/src/components/AiModelPicker.vue)（模型 / 设置两栏）；技能弹窗归
   [AiSkillDialog.vue](../../apps/desktop/src/renderer/src/components/AiSkillDialog.vue)（「全部 / 全局 / 项目」
   分段筛选与搜索，组头级名 + 根路径 + 计数徽标 + 三颗导入按钮，行内看 / 更多菜单 / 开关；
-  详情与「粘地址」各再一层，共三层弹窗）。这些组件都不碰通道：拉列表、写设置、存密钥、写 models.json 全在
-  `stores/ai.ts`（`fetchModels` / `saveProvider` / `removeProvider` / `toggleProvider`），技能那几件事全在
-  `stores/ai-skills.ts`。
+  详情与「粘地址」各再一层，共三层弹窗）。这些组件都不碰通道：拉列表、写设置、存密钥、写 models.json 定义在
+  `stores/ai-providers.ts`（`fetchModels` / `saveProvider` / `removeProvider` / `toggleProvider`），经 `stores/ai.ts` 对外暴露；
+  技能那几件事全在 `stores/ai-skills.ts`。
 
 
 ## 涉及文件

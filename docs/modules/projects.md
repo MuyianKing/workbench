@@ -18,15 +18,16 @@
   兜底，不强制改写。Java 的启动 / 打包是**整行命令**，一律挂成 `scripts.custom` 再以 `@custom:<i>` 引用执行，
   不另开一条执行通道；类型标签用中性灰，不占运行状态与项目标识色的颜色语义。
 - **监听端口：自动识别为主，允许手动兜底**：启动后从日志认出的实际端口写回 `Project.port`，停止时清空（应用直接退出、
-  服务还在跑时保留到下次启动）；用户可在详情抽屉里填 `Project.portOverride`（留空 = 自动），日志识别不到时（如 Java
-  服务的日志格式不认）就用它打开浏览器、检测运行状态与启动前查占用。**自动维护只动 `port`，不清手动值**；两者都在时
+  服务还在跑时保留到下次启动）；用户可在详情抽屉里填 `Project.portOverride`（留空 = 自动），日志识别不到时（如非 Spring Boot 的
+  Java 服务或非常规日志格式）就用它打开浏览器、检测运行状态与启动前查占用。**自动维护只动 `port`，不清手动值**；两者都在时
   运行态的实际端口优先展示，检测 / 查占用优先用手动值。占用检查与外部探测都只认这个「生效端口」，别在添加弹窗里再开
   第二个输入口。
   更新安装只杀应用本身、dev server 会活下来，下次启动**按这个端口把它接着认成「外部运行中」**（见下面「残留清理」）。
   **探测失败不能清端口**：`checkPort` 超时 / 通道出错时端口状态是未知的，`detect()` 只在确认空闲（`known && !running`）
   时清空。一次超时就把端口抹掉，下次启动的残留清理会把还在跑的 dev server 当残留 `killTree`（端口没了 = 无法接管）；
   失败原因写进 error.log（`[端口探测]`），同一端口 60 秒只记一条。
-- **活跃度计数在适配层**（`workbench/state.ts` 的 `recordActivity('run')`，按下「启动 / 打包」的当天记一次），不在 Rust
+- **活跃度计数在适配层**（`workbench/session.ts` 的 `run()` 在 `spawn_session` 成功那一刻调 `activity.recordActivity('run')`，
+  底层落盘在 `workbench/state.ts`；只对启动 / 打包计一次，spawn 失败不计数），不在 Rust
   侧 —— 迁 Tauri 时漏过一次，症状是贡献图不再变深。它只是首页那张图的**来源之一**（另有工作日志 / 新建笔记 / AI 助手跑
   一轮 / 知识库整理，见 [home.md](home.md)），写账与广播成对走
   [workbench/activity.ts](../../apps/desktop/src/renderer/src/workbench/activity.ts)。
@@ -61,8 +62,8 @@
   → Gradle；类型记为 `java`，框架按是否含 `spring-boot` 记为 `Spring Boot`，否则 `Maven` / `Gradle`。从 pom 读
   `<name>` / `<version>` / `<description>`（先剥掉 `<parent>`、`<dependencies>`、`<build>` 等嵌套块，避免读到父 POM 或
   依赖的版本），从 Gradle 读 `rootProject.name` / `version` / `description`；`<modules>` 或 `settings.gradle` 的
-  `include` 视为多模块。还会读根目录与各模块 `src/main/resources/` 下的 `application.yml` / `.yaml` / `.properties`
-  里的 `server.port`，作为这个项目的**期望端口**（记进 `Project.portOverride`，日志识别不到时用它打开浏览器 /
+  `include` 视为多模块。还会读 `src/main/resources/` 下的 `application.yml` / `.yaml` / `.properties`
+  里的 `server.port`（Maven 读根目录与 `<modules>` 各模块；Gradle 目前只看根目录），作为这个项目的**期望端口**（记进 `Project.portOverride`，日志识别不到时用它打开浏览器 /
   检测运行状态 / 启动前查占用）。
 - **后端命令自动填入**：构建优先项目自带包装器（`mvnw.cmd` / `gradlew.bat`），没有才退回系统 `mvn` / `gradle`
   （需在 PATH）。打包 = `mvn clean package -DskipTests` / `gradlew.bat build -x test`；启动优先根目录的启动脚本
@@ -131,14 +132,15 @@
 
 ### 一键操作
 
-- 安装依赖 / 启动 / 打包 / 停止 / 重启；dev server 跑着时照样能点打包（一个项目可同时挂几条会话），所以**「停止」停的是
+- 安装依赖 / 启动 / 打包 / 停止 / 重启；**项目卡上** dev server 跑着时照样能点打包（一个项目可同时挂几条会话；详情抽屉头部的打包按钮在
+  `isRunning` 时会禁用），所以**「停止」停的是
   卡片当前显示的那一类**：写着「打包中」就停打包，写着「运行中」才停开发服务（按 `runtime.kind` 命中对应会话；按端口结束
   外部服务那条路只在界面显示的就是那个外部服务时才走，否则停掉的是旁边的 dev server，打包照旧在跑）。
 - 抽屉顶部那排主操作统一 `size="small"`：420 宽的抽屉里默认尺寸放不下四颗，打包那组的 split-button 箭头（浮动子项）会被
   挤到下一行。
 - 打包成功后自动打开产物目录（探测顺序：手动配置 > 构建配置 `outDir` > `dist` 等常见目录 > 项目根目录），可项目级关闭；
   输出目录除了手填也能直接**选目录**：选项目内的会落成相对写法（如 `dist`），项目挪位置也不失效，选到项目外才记绝对路径，
-  输入框下方始终显示拼好的实际路径。
+  填了输出目录时输入框下方显示拼好的实际路径（留空不显示）。
 - **监听端口以自动识别为主，也可手动填**：启动日志里认出 `localhost:端口` 或 Spring Boot 的
   `Tomcat / Netty / Undertow / Jetty ... port(s): 端口` 就写回项目，卡片与详情抽屉显示的都是它；日志
   识别不到时（如 Java 服务的启动日志），可在抽屉「监听端口」里直接填一个期望端口（`portOverride`），打开浏览器 / 检测
@@ -157,8 +159,10 @@
   编码成 `@custom:<i>` 与脚本名存在同一个字段里（`packages/core/src/project-command.ts` 的 `customRef` /
   `customRefIndex` / `commandLabel`，`@` 不在脚本名正则里，不会撞名）。界面显示成「自定义：名称」，不暴露内部编码。
 - **自定义命令按原始命令行执行，不以 node / npm / nvm / 包管理器为前提**：`session.ts` 解析到自定义引用就把
-  那条 `command` 原样交给 `spawn_session`（cwd 仍是项目目录），不拼 `<pm> run`、不前置 nvm 的 PATH，状态仍算
-  start / build（状态灯、端口识别、活跃度、最近使用的语义不变）。普通脚本名分支照旧拼 `<pm> run <name>` 并过
+  那条 `command` 原样交给 `spawn_session`（cwd 仍是项目目录），不拼 `<pm> run`；作为 `scripts.serve` / `scripts.build`
+  引用的 `@custom:<i>` 不前置 nvm 的 PATH，状态仍算
+  start / build（状态灯、端口识别、活跃度、最近使用的语义不变）；**独立运行的自定义命令仍按 `project.nodeVersion` 前置对应
+  nvm 的 PATH**（`ProjectEnvSection` 的口径）。普通脚本名分支照旧拼 `<pm> run <name>` 并过
   `isValidScriptName`。`guardProject(id, { commandOnly: true })` 对自定义命令跳过 nvm / 包管理器检查（那些是 Node 生态
   的前提，不该拦 cargo 这类命令）；「安装依赖」走严格守卫，按钮按 `hasPackageJson` 判断有无可装的东西。
   **Java 后端自动识别出的 `启动` / `打包` 走的也是这条通道**（`mvnw.cmd` / `gradlew.bat` / `start-*.bat` 等整行原文），
@@ -188,8 +192,8 @@
 - **启动编排有先后**：残留处理跑完才做端口探测（`stores/projects.ts` 的 `init`）。两者并行时，探测可能先看到残留还在监听、
   随后清理又把它杀掉，状态就再也没人收回来 —— 症状是更新重启后卡片一直挂着「运行中」，点停止报「端口上没找到监听进程」。
   「外部运行中」只是探测出来的快照，窗口重新获得焦点时再复认一遍（自己起的会话有退出事件，不重探）。
-- **清理决策写 error.log**（`[残留清理]`）：每条保留 / 接管 / 结束的结论都带 PID、类别、端口与当时的监听判定，结束那条还写清
-  当时端口是「未记录」还是「未在听」。排查「在跑的项目被关」时，据此能还原是端口记录先丢了，还是端口探测误判成没在听。
+- **清理决策写 error.log**（`[残留清理]`）：只有接管 / 结束 / 跳过这几类会写 note（有主且保留的不写）；接管那条带 PID、端口与命令，
+  结束那条还带类别与当时的监听判定（「未记录」/「未在听」）。排查「在跑的项目被关」时，据此能还原是端口记录先丢了，还是端口探测误判成没在听。
 - 清理有一处已知局限：会话记的是 `cmd /C` **包装进程**的 PID，应用被强杀时 cmd 往往先于真正的 dev server 退出，后代无法
   定位 —— 这类孤儿清不掉。彻底解决要给每个会话建 Job Object（与退出确认里「直接退出（保留进程）」的语义冲突，需先定取舍）。
   **「直接退出（保留进程）」保留的 dev server 下次启动也按上面那条接管**：进程继续跑，卡片显示「运行中（外部）」。
@@ -197,7 +201,7 @@
 ### nvm 全局版本切换
 
 - 系统状态卡片的 nvm 行是个下拉：列出 `NvmStatus.versions`（已装版本，Rust 按版本号降序），当前项高亮，点一个就全局切过去。
-  切完 `nvm.current` 与 node 行的 `node -v` 都重探落回界面，toast 如实提示「新开终端生效」。
+  切完重新探测 nvm 状态并刷新包管理器探测结果落回界面（界面只有 nvm 行，不单列 node 行），toast 如实提示「新开终端生效」。
 - **切换不走 nvm.exe**（GUI 直调会撞 GetConsoleMode，且 `nvm use` 要管理员）：Rust `nvm.rs::use_version` 自己用 `cmd /C`
   的 `mklink /J` 删旧链、重建 NVM_SYMLINK 指向 `vX.Y.Z` 的 junction，整条命令带 `CREATE_NO_WINDOW` 不闪窗。
   版本参数经 `safe_version` 白名单（纯数字与点）+ `match_installed_version` 双重校验，链接路径解析到 nvm 根目录内时拒绝操作。

@@ -10,7 +10,8 @@
 
 - 契约以 [types/api/](../../apps/desktop/src/renderer/src/types/api/) 的 `WorkbenchApi` 为准（`@/types` 从那里 re-export；
   设置与默认值在 `types/settings.ts`）：它只是各域 `*Channel` 的并集，一个域一个文件（`gateway.ts` / `notes.ts` /
-  `kb.ts` / `system.ts` …），与适配层的分文件一一对应 —— 单测可以只实现自己那个域。Tauri 命令名用 snake_case，
+  `kb.ts` / `system.ts` …），适配层按域分文件实现（按域拆分，未必一一对应：例如截图 / 钉图 / 网速球合在 `api-events.ts`，
+  `capture.ts`、`ball.ts` 共享它）—— 单测可以只实现自己那个域。Tauri 命令名用 snake_case，
   camelCase 方法名到命令名的映射只出现在适配层。通道载荷类型（`Gateway*` / `Etf*`）住在 `types/gateway.ts` /
   `types/etf.ts`（契约侧），适配层从 `@/types` **import 并 re-export** —— `from '@/workbench/gateway'` 照旧
   能用，但**契约不再反向 import 适配层**（原先 47 处 `import('./workbench/…')`），新增载荷类型一律落 `types/`。
@@ -37,8 +38,8 @@
   `node apps/desktop/scripts/gen-rust-contract.mjs --accept` 显式改写清单（人工动作，看 diff 只该多一条）。
 - **「失败」与「空」要分开**：读数据文件（`data_load` / `theme_load` / `token_load` / `work_log_load` /
   `ai_news_load` / `etf_load`）、`probe_version`、`fs_exists` / `fs_is_dir` / `fs_stat_mtime`、`process_created_at`、
-  `nvm_node_dir`、`check_port`、`nvm_status` / `nrm_status` 把「读不出来 / 探测失败」回成 `Err`；
-  「文件不存在 / 没装 / 进程已退出」仍是正常值（`Ok(None)` / `Ok(false)` / 带 `error` 字段的 payload）。
+  `nrm_status` 把「读不出来 / 探测失败」回成 `Err`；`nvm_status` / `nvm_node_dir` 始终 `Ok`（没装 nvm 是状态
+  `available:false` 或 `Ok(None)`，不是错误）；「文件不存在 / 没装 / 进程已退出」仍是正常值（`Ok(None)` / `Ok(false)` / 带 `error` 字段的 payload）。
   调用侧要么提示，要么显式降级并留日志 —— 启动时那几份数据文件属于后者（见 `workbench/state.ts` 的 `loadFile`）：
   读失败按空数据起来，但**原因与坏文件备份位置会收集到 `takeLoadWarnings`，由 `App.vue` 在挂载后弹提示条**，
   不再只写控制台让用户以为数据凭空消失。
@@ -47,16 +48,17 @@
   渲染层→主进程的单向事件走适配层的 `events.ts` 广播。
 - 适配层实现**按域分文件**：`workbench/index.ts` 只是装配根（spreads + 通道覆盖检查 + 安装时序），通道按域住在 `api-sync.ts`
   （同步门禁几组）、`api-project.ts`（项目 CRUD 与进程十件事）、`api-system.ts`（系统 / 窗口 / 对话框 / 系统集成）、
-  `api-background.ts`（背景图与图片授权）、`api-events.ts`（事件订阅与截图 / 钉图 / 网速球三窗共用组）；域模块薄转发收在
-  index.ts 的 `domainsApi`，网关与独立视频窗口各自整组在 `gateway.ts` / `video-window.ts`。新增通道加到
+  `api-background.ts`（背景图、AI 预览图与图片授权）、`api-events.ts`（事件订阅与截图 / 钉图 / 网速球三窗共用组）；域模块薄转发收在
+  index.ts 的 `domainsApi`，网关、独立视频窗口与独立 Markdown 窗口各自整组在 `gateway.ts` / `video-window.ts` / `markdown-window.ts`。新增通道加到
   对应域文件，不要往 index.ts 里塞实现。
 - **「通道有没有实现」是编译期的事，运行期没有兜底**：装配根把合并出来的对象与 `WorkbenchApi` 对一遍（`MissingChannels`），
   漏一条就是 tsc 报错并把名字列出来。原来那层 Proxy（缺通道返回「尚未移植」）已经删掉 —— 它有两个毛病：漏实现要到运行时才
   发现；而且它给 `then` 也编了个函数，`await window.workbench` 会被当成 thenable 永远不落地。**不要把它加回来**：新增通道时
   实现与 `types/api/` 里的登记必须同一次改完。
 - 渲染层不直接访问 Node / 文件系统 / WebView 宿主能力，一切经 `window.workbench`。**唯一例外是「大文件交给 webview 按文件
-  读」的两处**：工作区背景图与视频播放 —— 让 webview 按 asset 协议自己加载（URL 由适配层 `assetUrl()` 转出），读取权限一律
-  在 Rust 侧按**单个文件**授予（`commands.rs` 的 `allow_background` / `allow_video`，后者先核后缀与 MP4 文件头再放行），
+  读」的几处**：工作区背景图、视频播放、钉图图片与 AI 预览栏图片 —— 让 webview 按 asset 协议自己加载（URL 由适配层 `assetUrl()` 转出），
+  读取权限一律在 Rust 侧按**单个文件**授予（`commands.rs` 的 `allow_background` / `allow_video`；钉图在 `pin.rs` 里直接调
+  `allow_file`；AI 预览图经 `allowPreviewImage` 走 `allow_background`），
   `tauri.conf.json` 的 `assetProtocol.scope` 必须保持为空 —— 写 `**` 等于把整块磁盘敞开给渲染层读。
 - 后端只做「取原始数据 / 落盘 / 调系统能力」；合并、排序、修剪、状态机、命令构造这些业务语义留在 TS 适配层（改动走 Vite
   秒级热更新，不必重编 Rust）。
@@ -90,7 +92,10 @@
   `work-log.json` 与 `ai-news.json`（都只在本机）、`vault.json`（密码保险库，**里面只有密文**，密钥在 Windows 凭据管理器，
   见 [vault.md](vault.md)）、`mail-watch.json`（邮件后台监视的 UID 基准与上轮检查时间，见 [mail.md](mail.md)，只是通知记账，
   不进同步仓库）、`markdown-window.json`（独立 Markdown 编辑窗口自己的明暗，见 [notes.md](notes.md)）、
-  `environment.json`（环境页的服务路径缓存，见 [environment.md](environment.md)，删掉只会重扫），加上设备标识
+  `environment.json`（环境页的服务路径缓存，见 [environment.md](environment.md)，删掉只会重扫）、
+  `etf.json`（ETF 缓存，见 [etf.md](etf.md)）、`pins.json` 与 `pins/`、`ball.json`（钉图与网速球的本机记账，见
+  [screenshot.md](screenshot.md) / [float-ball.md](float-ball.md)）、`remote/`（远程协助配置、日志与剪贴板暂存，见
+  [remote-desk.md](remote-desk.md)）、`wb-gateway/`（TBuddy 网关状态树，见 [gateway.md](gateway.md)），加上设备标识
   `device.json`，以及三份诊断落痕：`panic.log`（崩溃）、`hang.log`（挂起）、
   `error.log`（错误日志）—— 全在数据目录下（安装版
   `%APPDATA%/Workbench/data/`，开发版 `%APPDATA%/Workbench-dev/data/`；根目录 `%APPDATA%/Workbench` 是 Electron 版留下的
@@ -112,9 +117,12 @@
 - 数据结构变更要同步落盘的 sanitize（[persisted-data.ts](../../apps/desktop/src/renderer/src/persisted-data.ts) 的
   `sanitizeSettings` / `parseData`），老数据文件缺字段须有默认值，不留未收敛的 `undefined`。
 - **设置项先分清是「外观」还是「行为习惯」，落点完全不同**：
-  - **外观**（明暗、主题色、顶部样式、卡片不透明度、毛玻璃描边、终端高度、程序名、背景、导航菜单、首页布局、笔记树宽度）住
-    `theme.json`，判据是它在 [appearance.ts](../../packages/appearance/src/appearance.ts) 的 `APPEARANCE_SETTING_KEYS` 里 ——
-    **进这张白名单就等于「会被整份同步到另一台机器」**，所以只放「这台机器该长成什么样」的项；**没有例外**：技能库在哪儿不是
+  - **外观**（明暗、主题色、顶部样式、卡片不透明度、毛玻璃描边、终端高度、程序名、背景与其不透明度、导航菜单、首页布局、笔记树宽度）住
+    `theme.json`：其中明暗 / 主题色 / 顶部样式 / 卡片 / 毛玻璃 / 终端高度 / 程序名 / 背景 / 导航菜单等键列在
+    [appearance.ts](../../packages/appearance/src/appearance.ts) 的 `APPEARANCE_SETTING_KEYS` 里（从 `workbench-data.json` 迁进
+    `theme.json.appearance`；`workspaceBackgroundOpacity` 与 `accentInk` 也在这组），首页布局与栏宽等布局字段住 `theme.json` 的
+    `ThemeConfig`（由 `sanitizeTheme` 收敛）；同步时**整份 `theme.json`** 会推到 `config/<设备id>.json`，所以只放
+    「这台机器该长成什么样」的项；**没有例外**：技能库在哪儿不是
     「界面长什么样」，它是**本机的一个目录**（`skillDir`，住 `workbench-data.json`，与 `noteDir` 同一类），也不再有「技能放在
     仓库哪一层」这种配置；
   - **行为习惯**（`activeView`、`projectSort`、`workRange` / `workSort`、`noteTreeExpanded`、密码页那两样 `vaultGroupOrder` /
@@ -134,7 +142,7 @@
 
 ### 底座的形状
 
-- **后端刻意做薄**（`commands.rs` 只取数据 / 落盘 / 调系统能力，业务语义在适配层）。152 个函数里约 96 个是
+- **后端刻意做薄**（`commands.rs` 只取数据 / 落盘 / 调系统能力，业务语义在适配层）。约 150 个命令里多数是
   `crate::<域>::…` 的单行转发；**按域拆这个文件已被评估并明确不做**（2026-12-18 架构审查 §1.2）：薄壳本就是分层成果，
   机械搬运只会把同一个混合状态搬进多个文件，收益不成正比。`state.ts`（590 行）同理 —— 持久化与增删改集中在适配层一处，
   不为了满足行数而拆。真要动，先画清共享状态的归属再实施，别为降行数拆分。
@@ -165,8 +173,8 @@
   写盘直接 append + flush、不经 JsonStore，进程被杀拦不住已写下的行；安装在 setup 末尾（各状态已 manage 完）。
   单份超 256KB 先清空。事件循环退出（应用正在退）时探针失败不算挂起，看门狗自己收摊。
 - **错误日志**（`error_log.rs`）：后台链路那些「写失败就放弃」的错误，release 里 stderr 没人看，等于黑洞 ——
-  原来散在各处的 `eprintln!`（数据文件落盘失败、邮件检查 / 通知失败、网关流水与活动记录读写失败、OAuth 登录与续期
-  失败……）统一改走 `error_log::error(label, message)` / `warn(label, message)`，收进 `data/error.log`：
+  原来散在各处的 `eprintln!`（邮件检查 / 通知失败、网关流水与活动记录读写失败、OAuth 登录与续期失败……）统一改走
+  `error_log::error(label, message)` / `warn(label, message)`，收进 `data/error.log`（`store.rs` 的数据文件落盘失败仍走 `eprintln!`）：
   `[时间] [级别] [子系统] 内容`。一行一条当场 append + flush（不经 JsonStore，被杀拦不住已写的行），多线程靠一把锁
   串行；单份超 512KB 轮转成 `error.log.old`（比清空多留一代）。dev 下 stderr 照打一份。**新代码的判据**：后台线程与
   「失败只说一句就放过去」的路径要留痕的都走它；正常流程的进度不打进来，别写成流水账。渲染层的未捕获异常
@@ -177,7 +185,7 @@
   `style-src 'unsafe-inline'`（Element Plus / Vditor 的动态样式与邮件正文 —— **但它只管 CSSOM**：入口 HTML 里只要有一段内联
   `<style>`，Tauri 就给那一段加 nonce、并往 `style-src` 追加 `'nonce-…'`，按 CSP 规则 nonce 在场 `'unsafe-inline'` 即失效，
   **源码里的行内 `style` 属性整个被丢弃**；`el.style.x = …` 这类 CSSOM 写入不受影响。`markdown` / `video` / `capture` / `pin` /
-  `ball` 这五个带内联 `<style>` 的入口因此不能依赖行内 style 属性，独立 Markdown 窗口踩过：Vditor 的图标 sprite 靠行内样式缩成
+  `ball` / `asr` / `pdf-export` 这七个带内联 `<style>` 的入口因此不能依赖行内 style 属性，独立 Markdown 窗口踩过：Vditor 的图标 sprite 靠行内样式缩成
   0×0，被丢弃后占成 300×150，把整扇窗往下顶 153px，补法见 [notes.md](notes.md) 的「独立编辑窗口」）、
   `script-src` 上的 **`'unsafe-inline'`**（**只为 HTML 附件那一档**：这份 CSP 由 Tauri 按 meta 注入、**子框架会继承**，附件
   脚本要跑只能在这儿放行；代价与三条不能动的边界见 [mail.md](mail.md) 的「HTML 附件：给脚本、不给宿主能力」—— 别再往
@@ -196,7 +204,7 @@
   src/session.rs         子进程会话：起命令、按批回传输出、按进程树终止
   src/proc.rs            带超时的子进程原语 + 进程树终止
   src/store.rs           去抖 JSON 落盘（300ms 合并 + 临时文件 rename）
-  src/paths.rs           数据目录与指针（安装版与旧 Electron 版同一位置，开发版另用 Workbench-dev）
+  src/paths.rs           数据目录解析与一次性旧文件迁移（安装版与旧 Electron 版同一位置，开发版另用 Workbench-dev）
   src/system.rs          端口检测（GetExtendedTcpTable）、资源管理器、ShellExecute
   src/http.rs            WinHTTP 极简 HTTP 客户端（登录、AI 热点与天气的取数都走它）。
                          默认那条是「HTTPS + 443 + 主机名」的固定形状（那几家的地址钉死在代码里）；
@@ -215,6 +223,6 @@
 ```
 
 前七行在 `apps/desktop/src-tauri/src/`，中间三行也在 `apps/desktop/src-tauri/src/`（http / credentials / encoding）；
-末尾五件在 `apps/desktop/src/renderer/src/workbench/`（适配层的底座部分）。两个壳层 store（`stores/nav.ts` 当前页、
+末尾六件在 `apps/desktop/src/renderer/src/workbench/`（适配层的底座部分）。两个壳层 store（`stores/nav.ts` 当前页、
 `stores/settings.ts` 设置与外观）与导航壳层的注解仍留在 [directory.md](../directory.md) 里，因为它们与「导航与页面」「系统集成」两节长在
 一起。

@@ -55,7 +55,7 @@
   调 `startSilentCheck()`（非 DEV）。纯规则在 `packages/core/src/update-check.ts`（版本号比较、进度百分比）。
 - 发版：`release.yml` 在版本校验后先校验 `TAURI_SIGNING_PRIVATE_KEY` / `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`
   两个 Secret 齐全；SignPath 替换之后跑 `tauri signer sign --app-version "$VERSION" <setup.exe>` 生成 `.sig`；
-  再用 `bump-version.mjs --notes` 生成 `latest.json`（`version` / `notes` / `pub_date` /
+  再用 `bump-version.mjs --notes` 抽出更新说明，由 `release.yml` 内联的 node 脚本拼出 `latest.json`（`version` / `notes` / `pub_date` /
   `platforms["windows-x86_64"] = { signature, url }`），与安装包一起挂到 Release。
 - 签名密钥：由 `tauri signer generate` 生成，公钥写进 `tauri.conf.json` 的 `plugins.updater.pubkey`，
   私钥与密码分别放 GitHub Secrets（生成步骤见 [dev-notes/releasing.md](../dev-notes/releasing.md)）。

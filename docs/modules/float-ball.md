@@ -84,7 +84,7 @@ hover 进来直接画上一次的结果（排行一直在攒），卡片带淡�
   （`net_proc::stop`：同一会话名不能同时开两份）。排行**每秒问一次（卡片收起也问）**，上一份留在前端内存里，
   hover 打开直接画。
 - **PID 的账五分钟没动就清掉**：PID 会被复用，旧账并到新进程上会让排行张冠李戴。映像名每次查询现问
-  （`process_image_path`），问不到的进程归到「未知程序」那一行。
+  （`process_name_of`，内部走 `QueryFullProcessImageNameW`），问不到的进程归到「未知程序」那一行。
 - **不联网**：只读本机 ETW 事件，一个包都不发（与网卡计数器那一条同口径）。
 
 ### 采样与表盘量程
@@ -159,7 +159,7 @@ hover 进来直接画上一次的结果（排行一直在攒），卡片带淡�
 - **只有「手按着搬出来的」位移才安排落定**（`sync_from_window` 看左键在不在按）。悬停展开 / 收起也是程序化摆位、同样
   派发 `Moved` / `Resized`，可那不是拖动 —— 也走进落定的话，「贴边就收起」会在 250ms 后把刚摊开的球收回，指针还压着
   就又摊开，收放没完。落定要回答「用户把球丢在哪儿」，判据与「松手没」同一条：左键按着。
-- **尺寸与位置必须一起落地**。写摆位的有仨：展开、收起（前端推的两条命令各跑一条工作线程）与松手落定（巡检线程）。
+- **尺寸与位置必须一起落地**。写摆位的有仨：展开、收起（前端推的同一条 `ball_present` 命令的两种意图各跑一条工作线程）与松手落定（巡检线程）。
   `set_size` 与 `set_position` 分开下发，中间被别的写者插一脚，两者档位就配错 —— 尺寸落成展开的 76、位置却是收起那档的
   x，球只剩屏幕边上半条（用户报「收不起来 / 只剩一条」）。所以整对在同一把锁里下发（`PLACE_LOCK`），而且**落定那下连
   尺寸一起比对、对不上就整颗重摆**（它读的 `open` 也要在同一把锁里读）—— 半截状态最多留到下一次落定。
@@ -178,7 +178,7 @@ hover 进来直接画上一次的结果（排行一直在攒），卡片带淡�
 - **前端的「上一次推给 Rust 的意图」要跟实际状态对齐**。展开 / 收起双向：前端推的（鼠标进出）、Rust 也改（松手贴边
   就收起 / 摊开）。`requested` 只在推时记、回包不校正的话，松手贴边收起后指针再移上去，那次 hover 正好撞判重 —— 窗口
   明明收着，指针移上去却没反应。
-- **展开后 600ms 内不收回**。展开是「窗口长大 + 往屏内挪」同时发生的：刚挪完指针可能正好落在球外，立刻收到 `mouseleave`
+- **展开后 120ms 内不收回**（`OPEN_GUARD_MS`）。展开是「窗口长大 + 往屏内挪」同时发生的：刚挪完指针可能正好落在球外，立刻收到 `mouseleave`
   —— 不设这条就会「展开 → 收回 → 再展开」抖。
 
 ### 开关与共用读数
@@ -262,8 +262,7 @@ hover 进来直接画上一次的结果（排行一直在攒），卡片带淡�
 真跑了的程序。**缓存只有内存这一份**：hover 打开直接画上一帧的结果，不重置、不空白；只有权限状态变了
 （`need-privilege` / `failed`）才清空。窗口被遮住、定时器被节流的那一帧按「间隔不合理」丢掉，保留上一份等下一帧。
 状态不是 `ok` 时清空列表并显示提示；
-`starting` 与「这一帧还没攒够基准」显示「采样中…」。进入卡片时旧排行与旧基准全部作废 —— 收起一段时间后的第一帧不能
-拿几分钟前的累计数当一秒的速率。
+`starting` 与「这一帧还没攒够基准」显示「采样中…」。排行每秒都在采样，进入卡片不会清掉旧排行；只有状态不是 `ok` 时才清空基准与排行，间隔不合理（被节流 / 挂起）的那一帧按约定丢掉、保留上一份排行等下一帧。
 
 ### 表盘几何
 
@@ -275,7 +274,7 @@ hover 进来直接画上一次的结果（排行一直在攒），卡片带淡�
 换挡见约束那条，只写在 `dialRange` / `dialShare` 一处，组件与用例都从它取。整圈始终画满 48 格（没点亮的是 8% 白的暗
 轨道）—— `dialShare` 不返回「未知」，所以「一格都不亮」只会出现在真没流量时。那圈刻度画在**球自己那层玻璃上**
 （`.ball--open` 的圆底），不是飘在桌面上 —— 少了这层底，未点亮的几十格压在浅色桌面上等于没有。中心那枚 hub 是抬起的
-一层（顶部高光 + 外投影，投影整圈在窗口里），数字用等宽字体、单位缩到 0.72 倍并降到 62% 不透明度。没流量时亮的格与
+一层（顶部高光 + 外投影，投影整圈在窗口里），数字用等宽字体、单位降到 62% 不透明度（CSS 目前只降透明度，未缩放字号）。没流量时亮的格与
 数字一起降级 —— 球看起来「睡着了」，不是还在报 0。
 
 ### 收起时那条竖条
@@ -315,8 +314,8 @@ hover 进来直接画上一次的结果（排行一直在攒），卡片带淡�
   同一份代码在开发版能正常建会话）。`ensure_running()` 在每秒的 `net_process_usage` 查询里兜底：`Starting` 且超过
   `START_TIMEOUT_MS`（3s）没推进到 `Running` 就判僵死，收掉线程、清掉会话重建。`Shared.starting_at` 记进入 Starting
   的时刻；正常启动到 Running 只有几毫秒，3s 远够宽，不会误伤。这样下次开球/启动即使撞竞态，一秒后也能自恢复。
-- **失败分档**：`StartTrace` 或 `EnableTraceEx2` 返回 5（`ERROR_ACCESS_DENIED`）就是 `need-privilege`
-  （没以管理员运行），其余错误记 `error.log` 并报 `failed`；这两种都不进「没流量」那一档。已经在跑的会话 / 没权限时
+- **失败分档**：`StartTrace` 返回 5（`ERROR_ACCESS_DENIED`）就是 `need-privilege`
+  （没以管理员运行），其余错误（包括 `EnableTraceEx2` 失败）记 `error.log` 并报 `failed`；这两种都不进「没流量」那一档。已经在跑的会话 / 没权限时
   不重复起。
 - **查询**：`net_process_usage` 先剪掉五分钟没动的账（PID 复用不把旧账并到新进程上），再把 `PID + 映像名 + 累计数`
   原样出给渲染层；名字走 `system::process_name_of`（`QueryFullProcessImageNameW`），问不到给空串。
@@ -349,8 +348,8 @@ hover 进来直接画上一次的结果（排行一直在攒），卡片带淡�
 - `apps/desktop/src-tauri/tauri.conf.json` —— 安装包 `perMachine`（装到 Program Files，安装时要求管理员）
 - `apps/desktop/src-tauri/src/paths.rs` 的 `ball_file()` —— `data\ball.json`
 - `apps/desktop/src/renderer/ball.html` + `src/renderer/src/ball/` —— 第四个入口、那颗球与悬停卡片
-- `apps/desktop/vite.config.ts` 的 `rollupOptions.input`（六个入口，卡片不开新入口）
-- `apps/desktop/src/renderer/src/workbench/index.ts` 里那一段通道、`types.ts` 的 `ballEnabled`
+- `apps/desktop/vite.config.ts` 的 `rollupOptions.input`（共九个入口，卡片不开新入口）
+- `apps/desktop/src/renderer/src/workbench/api-events.ts` 里那一段通道、`types/settings.ts` 的 `ballEnabled`
 - `components/settings/GeneralPane.vue` 的「网速球」开关
 - `apps/desktop/src-tauri/capabilities/capture.json`（`windows` 里含 `ball`）
 
@@ -398,7 +397,7 @@ Get-NetAdapter | ft Name,InterfaceDescription,LinkSpeed,Status,HardwareInterface
        **浏览器 / 下载器跑流量时它们的行要跟着涨**；Chrome 这类多进程程序**只占一行**（按映像名合并）；
      - 某页没人动时该页显示「暂无下行流量 / 暂无上行流量」（不是「采样中」）。
    - **非管理员**（开发态 debug 不注入清单 / 便携 exe）→ 卡片显示「没有采集权限」，**不许**显示「暂无活跃程序」；
-     `net_process_usage` 的 `state` 是 `need-privilege`（`StartTrace` / `EnableTraceEx2` 返回 5），`error.log` 里有一笔。
+     `net_process_usage` 的 `state` 是 `need-privilege`（`StartTrace` 返回 5），`error.log` 里有一笔。
    - 关掉「网速球」再打开 → ETW 会话随之停 / 起（`logman query -ets` 里 `Workbench-Net-Meter-*` 该跟着出现 / 消失），
      排行照常（重新开球后的头一两秒是「采样中」）；
    - 卡片收起后 `net_process_usage` **仍在每秒调用**（排行继续攒缓存），只是不画；

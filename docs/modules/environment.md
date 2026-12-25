@@ -22,15 +22,15 @@
   `redis-server.exe` 才算 `running`；端口被别的程序占着是 `conflict`（红色「端口被占用」），
   不是「已停止」，也不允许启动第二个实例。
 - **启动命令在渲染层构造**（`packages/environment` 的 `serviceStartCommand`），Rust 的
-  `env_spawn_detached` 只认程序 + 参数数组 + 工作目录，不经 shell。MySQL 有 `my.ini` 就走
+  `env_spawn_detached` 只认程序 + 参数数组 + 工作目录，不经 shell。MySQL 有 `my.ini` / `my.cnf` 就走
   `--defaults-file`，否则退回 `--datadir` + `--port`；两样都没有不启动（空起的 mysqld 必然失败）。
-  Redis 有配置就让它读配置（cwd = 程序目录，`dir ./` 才落对），没有配置就只监听 `127.0.0.1`、
+  Redis 有 `redis.windows.conf` / `redis.conf` 就让它读配置（cwd = 程序目录，`dir ./` 才落对），没有配置就只监听 `127.0.0.1`、
   数据落程序目录。
 - **停止先优雅、再兜底**：Redis 走同目录的 `redis-cli shutdown`，MySQL 走 `mysqladmin shutdown`；
   CLI 不存在 / 需要密码 / 命令被配置禁用时，才用 `kill_port_process` 按端口收整棵进程树。
   **成功与否只看端口有没有真的空出来**，不看命令退出码。
-- **启动 / 停止都等端口**：启动最多等 20 秒、停止最多等 10 秒；动作期间卡片显示琥珀色
-  「启动中… / 停止中…」并禁用按钮。超时如实报错，不把「命令起起来了」当成「服务起来了」。
+- **启动 / 停止都等端口**：启动最多等 20 秒；停止先给 CLI 8 秒宽限，再探测 3 秒，必要时按端口收进程树并最多再等 10 秒端口空出；
+  动作期间卡片显示琥珀色「启动中… / 停止中…」并禁用按钮。超时如实报错，不把「命令起起来了」当成「服务起来了」。
 - **「固定到首页」只是一个本机展示清单**：环境配置页每张服务卡上那颗星标按钮（悬停提示
   「固定到首页」/「取消固定到首页」，已固定时用主题色）切换本机设置的 `envHomeServices`
   （只认 mysql / redis、不进外观同步）；固定的服务出现在首页「本地服务」卡片里，
@@ -40,7 +40,7 @@
   它不进同步仓库、可以随时删掉重扫；自动探测不到时卡片的「选择程序」会写这一份。
 - **不联网**：扫描只跑 `where` / `--version` / 读本机配置文件 / 查 TCP 表，没有任何网络出口。
 - **身份色与状态色是两套**：Node 草绿、Java 砖红、Python 青绿、MySQL 深蓝、Redis 玫红只落在
-  图标 / 版本标签 / 卡片上沿 / 左上角色晕上；运行中绿、已停止灰、启动中琥珀、冲突红仍取
+  图标（底色与线稿）与左上角 11% 角色晕上；版本标签用 `--ink-3` 弱墨色；运行中绿、已停止灰、启动中琥珀、冲突红仍取
   `--st-*`。Java 的红是身份色，不是失败色，两者不能互相顶替。五个身份色只定义一处
   （`global.css` 的 `.env-*`），环境配置页与首页「本地服务」卡片共用。
 
@@ -55,7 +55,7 @@
   Java 看 `JAVA_HOME` 是否覆盖 `java.exe`。Node 不猜 LTS / Current —— `node --version` 不提供这个信息。
 - 服务：`system::check_port` 拿 PID / 映像名 → 映像名对得上再取 `process_image_path`；
   已运行就缓存这个路径，版本用 `<exe> --version`，配置文件 / 数据目录从
-  `my.ini`（`datadir`）或 `redis.windows.conf`（`dir`）里读；运行时长来自
+  `my.ini` / `my.cnf`（`datadir`，缺失时回落到安装根下的 `data`）或 `redis.windows.conf` / `redis.conf`（`dir`，缺失时回落到可执行文件目录）里读；运行时长来自
   `proc::process_created_at`，连接数来自 `system::established_connections`（只数 ESTABLISHED，
   不连数据库、不要密码）。停止态先读缓存，再退回 `where`；都没有就是 `missing`。
 - 缓存解析失败 / 读失败只记 `error.log` 并当空缓存重扫：它只是定位缓存，不是用户数据。

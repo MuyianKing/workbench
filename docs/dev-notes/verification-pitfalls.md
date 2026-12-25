@@ -19,7 +19,7 @@ const lum = (rgb) => rgb.map((c) => {
 把场景做成矩阵（暗 / 亮 × 有无主题色 × 文字取色模式），一次跑完输出一张对照表。
 
 **背景不是纯色时，`getComputedStyle` 答不了这个问题** —— 这个应用里这种情况很常见：
-画布是「壁纸 + 蒙版」的合成，卡片又是 60% 不透明度的底色叠在上面（设置里的「卡片不透明度」），
+画布是「壁纸 + 蒙版」的合成，卡片又是半透明底色（设置里的「卡片不透明度」，默认 30%，旧口径 60%）叠在上面，
 背景究竟是多少只能看最终像素。办法是让页面自己解码一张截图：
 
 ```js
@@ -50,7 +50,7 @@ await send('Runtime.evaluate', { expression: `(async () => {
 
 - **别让文字直接铺在画布上**：给这类文字一副跟卡片同一套 `--card-alpha` 的底衬
   （首页那一行就是这么做的）。好处是可读性交给用户已经熟悉的那个滑块，和界面上其余文字同一档待遇。
-  注意卡片本身也是 60% 底色，所以**卡片上的次要文字同样会塌**（实测 1.86:1）——
+  注意卡片旧默认是 60% 底色（该轮实测次要文字 1.86:1；现在默认已是 30%），**卡片上的次要文字同样会塌**——
   把「卡片不透明度」拉到 100% 就全好了（实测同一处 6:1），这是那个滑块的固有取舍，不是令牌写错。
 - **两套主题的 ink 阶梯要用同一条标尺量**：亮色那套原先的 `--ink-3` 在**纯白卡片上**也只有
   3.15:1、在画布上 2.83:1（暗色那套是 4.8~5.3），也就是说不用挂壁纸就已经不到 AA 了。
@@ -104,7 +104,7 @@ await send('Runtime.evaluate', { expression: `(async () => {
   顶栏显式 `position: relative; z-index` 抬一手即可。**这一档才会露馅**：透明 / 正常两档
   顶栏不构成层叠上下文，面板的 z-index 直接和卡片在同一层比，所以只截那两档是验不出来的 ——
   验证浮动面板时要把顶栏三档都过一遍。
-  **现在面板、卡片、弹层、下拉都带这一层**（见 features-and-architecture.md 的
+  **现在面板、卡片、弹层、下拉都带这一层**（见 [features.md](../features.md) 的
   「浮在壁纸上的面一律是毛玻璃」一条），谁里面要放浮动内容，谁就得 Teleport 到 `body` 画
   （`el-tooltip` / `el-dropdown` 默认就是）。
 - **弹层自己也带 `backdrop-filter` 之后要多看一眼**：`.el-dialog` / `.el-drawer` / `.el-message-box`
@@ -177,7 +177,7 @@ await send('Runtime.evaluate', { expression: `(async () => {
   其中带「浏览」按钮那行的输入框只有 379 宽、另一行 464 —— 右缘差 85px，看着就是「这个弹窗没排过版」。
   判据是 `document.querySelector('.el-form--label-top')` 是不是 null（漏了属性时 form 的类是
   `el-form--label-right`），别照着截图猜字号或间距。**弹窗字段一律带这个属性**，见
-  [features-and-architecture.md](../../docs/features-and-architecture.md) 的「UI 与样式通用口径」。
+  [features.md](../features.md) 的「UI 与样式通用口径」。
 - **v-html 里的列表看不见圆点**：global.css 的 reset 把 `ul / ol` 的 `list-style` 清成了 none
   （那是给界面自己的布局列表定的），markdown 正文渲染出来后同样吃这条规则 ——
   在展示组件的 `:deep()` 里把 `list-style` 写回来（disc / decimal），否则有序列表看着像没有序号。
@@ -210,10 +210,10 @@ await send('Runtime.evaluate', { expression: `(async () => {
   跑满一秒一次性读回 —— 谁先动、哪一拍动、曲线起步快不快（半程进度一算便知）都在数组里。
   配 `transitionend`（记 `elapsedTime`）核时长，位置类改动用「期望中心 vs 实际中心」的算术断言，
   比肉眼比对截图可靠。本次验侧栏收展、终端两拍折叠、dock 滑入全靠这一套（2026-10）。
-- **纯浏览器里必定有一条 `Tauri 运行时不可用，无法调用 data_load` 异常**，这是环境造成的、不是产物的问题：
-  `main.ts` 调的 `initState()`（[state.ts](../../apps/desktop/src/renderer/src/workbench/state.ts)）**直接** `invoke('data_load')`，
-  不经过 `window.workbench`，所以顶替 `window.workbench` 拦不住它。它只让 `initState` 提前 reject
-  （`app.mount` 在 `finally` 里，界面照常出），别顺着这条去查产物。
+- **纯浏览器里 `initState()` 读 `data_load` / `theme_load` 会失败，但已被捕获**：`state.ts` 的 `loadFile`
+  接住 `Tauri 运行时不可用` 这类错误，打一条 `console.error` 并把「项目数据读不出来：…」记进 `loadWarnings`，
+  然后按空数据继续，`initState` 正常 resolve（`main.ts` 在 `finally` 里 mount，界面照常出）—— 这是环境造成的、
+  不是产物的问题，别顺着这条去查产物。
   反过来，`window.workbench` 的桩是有效的：`installTauriWorkbench()` 里 `hasTauri()` 为假就直接 return，不会覆盖它。
 - **store 的动作是一参调用，桩别按 `{ patch }` 解包**：`window.workbench.updateSettings(patch)`
   收的就是补丁本身（`{ patch }` 那层是适配层调 Tauri 命令时的写法）。桩里写成 `args?.patch`
@@ -236,12 +236,12 @@ await send('Runtime.evaluate', { expression: `(async () => {
   截出来的仍然是等待态 —— 这类「改了没反应」先怀疑场景没切干净，别去改组件。
 - **截图按"当时在调什么"命名，成对的用 `-before` / `-after`**。这是给当时的自己看的，
   反正是用完即删，别花心思整理成体系。
-- **按约定直接返回结构的通道，桩里不能再套一层 `Result`**：`listProjects` / `getSettings` /
-  `getThemeConfig` / `getDataDir` / `getActivity` / `listQuickApps` / `listCommands` /
+- **通道返回值一律 `Result` 包着**（`{ ok, data }`），只有少数直连 `invoke` 的通道（如 `getBootstrap`）返回裸值：
+  `listProjects` / `getSettings` / `getThemeConfig` / `getDataDir` / `getActivity` / `listQuickApps` / `listCommands` /
   `checkPackageManagers` / `getNvmStatus` / `getNrmStatus` / `authStatus` / `listWallpapers` 都是
-  直接给数据（见 types.ts 的 WorkbenchApi），照着别的通道写成 `{ ok: true, data: … }` 的话，
-  `loadData()` 里 `data.projects` 就是 `undefined`，报出来的是某个 computed 里的
-  `Cannot read properties of undefined (reading 'map')` —— 错在桩上，别顺着组件找。
+  `Promise<Result<…>>`（契约见 `types/api/` 各域，`WorkbenchApi` 由 `types/api/index.ts` 合成，没有 `types.ts`）。
+  桩里照别的通道回 `{ ok: true, data: … }`；直接给裸数据会让 `loadData()` 里 `data.projects` 变成 `undefined`，
+  报出来的是某个 computed 里的 `Cannot read properties of undefined (reading 'map')` —— 错在桩上，别顺着组件找。
 - **拖拽这类交互可以用合成 PointerEvent 驱动**：`pointerdown` 派给元素本身、
   `pointermove` / `pointerup` 派给 `window`（组件的监听就挂在 window 上），
   不必为了验一次拖动去凑 `Input.dispatchMouseEvent` 的坐标。**但 Vue 是异步渲染**：
@@ -259,8 +259,9 @@ await send('Runtime.evaluate', { expression: `(async () => {
   `node .preview/drive.mjs | tail -40`，而 `tail` 会把输出攒到进程结束才吐 —— 脚本一旦中途挂住（见下一条），
   你会对着一个空日志查半天，还以为脚本没跑。写文件则每一步都落得下。
 - **开着 WebSocket 的 node 脚本不会自己结束**：CDP 的 `WebSocket` 会让事件循环一直有活干，
-  于是出错退出时后台任务永远停在「运行中」。收尾放在 `finally` 里：关 ws + `process.kill(-child.pid)` 杀无头浏览器，
-  最后 `process.exit()` 兜底。CDP 自己也有超时上限，进程组不杀干净会留一堆无头 Edge 在后台。
+  于是出错退出时后台任务永远停在「运行中」。收尾放在 `finally` 里：关 ws、用 `taskkill /F /T /PID <pid>` 杀掉无头浏览器
+  （Windows 上 `process.kill(-child.pid)` 会直接 `ESRCH`，不可靠；起之前也按调试端口清残留，见 [tauri-app-verification.md](tauri-app-verification.md)），
+  最后 `process.exit()` 兜底。CDP 自己也有超时上限，进程树不杀干净会留一堆无头 Edge 在后台。
 - **只顶替 `window.workbench` 拦不住适配层**：适配层（`workbench/ai.ts`、`system.ts` 这些）
   直接 `invoke()` → `__TAURI__.core.invoke`，**不吃 `window.workbench` 这一层**。
   于是「运行时探测」这类只走适配层的通道会一路吃掉拒绝、退回最差的那一档 ——

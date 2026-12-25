@@ -47,8 +47,8 @@
   点刷新时先拉后推各一次 git（同一个克隆、走 `sync::lock_workflow`），三个行情主机没有新增请求；没登录或没填地址时完全只读
   本机。磁盘读回收敛（`sanitizeEtfCache`）：坏日期、坏数值、名单外的代码一律丢 —— **远端那份也过同一道**，坏文件只是被跳过。
 - **图表全手写，不引图表库**：柱状图一排 div（与网关用量页同一套画法，零线居中、正负各占半区）；折线是总规模曲线那张 SVG
-  数据图（`preserveAspectRatio="none"` 拉通整宽 + `vector-effect="non-scaling-stroke"`，缺日断开成多段）。悬停只有柱子的
-  原生 `title`。
+  数据图（`preserveAspectRatio="none"` 拉通整宽 + `vector-effect="non-scaling-stroke"`，单段连续 path）。悬停统一走
+  `usePlotHover` + `EtfPlotTip` 浮卡（柱状图与折线图都用它，不再用原生 `title`）。
 - **取数编排在适配层、口径计算在域包**：[workbench/etf.ts](../../apps/desktop/src/renderer/src/workbench/etf.ts) 只做「读缓存
   → 规划缺口 → 拉取 → 合并 → 落盘 → 出视图」，一切解析 / 合并 / 窗口计算在 `@workbench/etf`（有单测、改口径走热更新）；
   Rust 侧（`etf.rs`）只取原文，JSON 一律不解析 —— 与天气 / AI 热点同一职责分界。
@@ -70,7 +70,8 @@
 - `apps/desktop/src/renderer/src/workbench/etf.ts` —— 适配层编排（`loadEtfOverview` 只读缓存、`refreshEtf` 增量刷新、
   `pullEtfCache` / `publishEtfCache` 跨机复用）、进度回调
 - `components/etf/` —— `EtfView.vue`（页壳与编排：刷新前先拉别人的缓存、刷新后推本机那份，照网关页的 KeepAlive 进入模式）、
-  `EtfSummaryCards` / `EtfFlowPanel` / `EtfScalePanel` / `EtfHoldingsPanel` / `EtfCategoryPanel` / `EtfMatrixPanel`
+  `EtfSummaryCards` / `EtfFlowPanel` / `EtfScalePanel` / `EtfHoldingsPanel` / `EtfCategoryPanel` / `EtfMatrixPanel` /
+  `EtfPlotTip`（悬停浮卡）、`etf-category-rows.ts`（归集表合计行排序，纯函数带单测）
   （子组件一律 props 收数据）。面板标题与 KPI 卡标签配 `@element-plus/icons-vue` 小图标（面板标题那套外壳规则在 global.css 的
   `.panel__head h3`：14px、`--ink-3` 弱墨色，不抢数值的戏）。**归集表与分品种表并排一行、是页里唯一的弹性块**
   （外层 `.etf-pair.etf-grow`，`flex: 1 1 auto`，两栏 grid `repeat(2, minmax(0, 1fr))` 平分宽度，归集在左）：
@@ -78,7 +79,8 @@
   （面板头 + 表头 + 十来行可见），再多由整页滚动兜；窄窗（≤1100px）并排放不下时回落成上下两块、各给 560px。
   两表都默认按近一月降序、表头各列可点排序。归集表的末行「全部」是本地算出的合计，
   用 `sortable="custom"` 把它们交给本组件重排（`etf-category-rows.ts`，纯函数带单测）：非合计行按列排、合计行永远钉在末行 ——
-  el-table 内置排序会把整份 data（含合计行）一起排，合计行会飞走。列点击顺序统一 descending → ascending → 取消（回到默认序）。
+  el-table 内置排序会把整份 data（含合计行）一起排，合计行会飞走。归集表的列点击顺序是 descending → ascending → 取消（回到默认序）；
+  分品种表各列直接用 `sortable`，走 Element Plus 默认的 ascending → descending → 取消。
 - `packages/appearance/src/views.ts` + `components/NavRail.vue` + `App.vue` —— 页面注册（`etf`）
 
 **数据源端点**（钉死在 `etf.rs`，改参数先看那边有没有校验）
@@ -92,7 +94,7 @@
 两处交易所接口都要浏览器样子的 `Referer`（钉死在常量里）。深市 JSON 现在的行键是英文（`size_date` / `fund_code` /
 `current_size`），解析中英文两套都认 —— 列名漂移不至于整页失明；`current_size` 的单位是**万份**（列名「基金规模(万份)」，
 159919 一天是 `998,751.66`），带「份」字样的旧键不换算。分页数从 Sheet 顶层或 `metadata` 里认（现在是后者）；**一页里没有
-目标代码不算空页**，只有回包 0 行才收尾（8 只深市标的都排在代码表末尾，按页数翻才能走到它们那一页）。
+目标代码不算空页**：服务端声明了页数就按页数收尾，未声明才翻到回包 0 行（8 只深市标的都排在代码表末尾，按页数翻才能走到它们那一页）。
 
 **缓存结构**（`data\etf.json`，`EtfCache`）
 

@@ -24,11 +24,12 @@ WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=9222" pnpm run de
 - 通道直接求值最省事：`await window.workbench.getNrmStatus()`，把返回值原样打出来看形状对不对
 - **要驱动界面就去拿 Pinia store**：
   `document.querySelector('#app').__vue_app__.config.globalProperties.$pinia._s.get('projects')`，
-  然后 `store.openDrawer(id)` / `store.refreshNrm()` 想调哪个调哪个，比在界面上找按钮稳
+  然后 `store.openDrawer(id)`；环境页的动作在另一个 store：
+  `$pinia._s.get('environment').refreshNrm()`。想调哪个调哪个，比在界面上找按钮稳
 - **原生对话框（选目录 / 选文件）必须换成桩**：真点会弹一个 CDP 关不掉的系统弹窗，
   把 `window.workbench.pickDirectory` 临时改成返回固定路径，就能把「选完之后的处理」整条验完；
   测完记得把桩换回去，别留在页面里
-- 改 `store` 里的数据会被去抖落盘（400ms），所以验证时**动过的字段要还原**，
+- 改 `store` 里的数据会被去抖落盘（通用 JSON store 300ms；项目抽屉配置另有 400ms 渲染层去抖），所以验证时**动过的字段要还原**，
   还原后再等一个防抖周期，否则把测试值写进了用户的数据文件
 - `Runtime.evaluate` 里的字符串常量小心被 shell 吃转义：Windows 路径用正斜杠最省事
   （项目里的路径工具本来就会归一方向），`\\` 在两层引号之后很可能变成别的字符，

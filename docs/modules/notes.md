@@ -21,7 +21,7 @@
 - 写盘带上次读盘 / 落盘的 mtime，别处改过就一个字都不写。
 - 默认可写，点标题行模式片或 Ctrl+/ 切只读、状态不落盘；只挡正文，左栏与同步 / 素材管理照常。
 - Vditor 的 `cdn` 必须指随包那份（`public/vditor/`），默认指 unpkg。
-- 上传图片七条不能破（`upload.handler` 必须配、成功返 `null`、仓库地址空时只提示、访问地址只由 TS 拼、两个入口的 `no-referrer` 不能删）；笔记页与独立编辑窗口走同一套上传，只由 `readOnly` 拦。
+- 上传图片八条不能破（`upload.handler` 必须配、成功返 `null`、仓库地址空时只提示、访问地址只由 TS 拼、拿不到分层如实报错、文件名与子目录由 TS 算、两个入口的 `no-referrer` 不能删、只由 `readOnly` 拦）；笔记页与独立编辑窗口走同一套上传，只由 `readOnly` 拦。
 - 素材管理只放行「未引用」；清单与引用都只限当前笔记本，**有 origin 按 origin 共享层、没有才按本机设备+路径层**；旧图的搬迁是独立可见的显式操作。
 - 同步只认「这个文件夹自己有 `.git`」；不 `init`、不接远端，冲突不替用户挑边。
 - 独立编辑窗口只装适配层、不装 store；文件路径只从 Rust 会话取。
@@ -388,7 +388,7 @@ notes store 里只在「重读这个文件夹」几处与每次同步后探一�
 
 ### 独立编辑窗口（资源管理器「打开方式」）
 
-笔记页之外还有一扇**只装一块工作台面板**的窗口（第六个 HTML 入口 `markdown.html`，Rust 在 `md_window.rs`）：
+笔记页之外还有一扇**只装一块工作台面板**的窗口（`markdown.html`，Rust 在 `md_window.rs`）：
 安装后右击 `.md` / `.markdown` →「打开方式」→ Workbench 直接编辑那一个文件。它与笔记页共用 `notes.rs` 的读 / 写
 与 mtime 冲突保护，但没有笔记本、目录树、导航栏；面板有标题栏、正文、大纲栏与底栏。
 
@@ -468,10 +468,10 @@ notes store 里只在「重读这个文件夹」几处与每次同步后探一�
   （nonce 在场 `'unsafe-inline'` 就失效，源码行内 `style` 属性全被丢弃），而 Vditor 的图标 sprite 是
   `insertAdjacentHTML` 到 `body` 最前、靠行内样式缩成 0×0 —— 样式被丢后按 SVG 默认尺寸占成 300×150，把整扇窗往下
   顶 153px。所以那段 `<style>` 里有 `body > svg { position: absolute;
-  width: 0; height: 0; overflow: hidden }` 补回尺寸；**别删它**，也别在五个有内联 `<style>` 的入口
-  （markdown / video / capture / pin / ball）里改用行内 style 属性（见 [ipc-and-state.md](ipc-and-state.md) 的 CSP 一条）。
-- 已知取舍：明暗只在打开时取一次初值（之后不跟主窗口实时联动，但窗口里可以自己切）、
-  正文里的相对链接不支持跳转（只编辑当前文件，点了如实提示）。
+  width: 0; height: 0; overflow: hidden }` 补回尺寸；**别删它**，也别在带内联 `<style>` 的入口
+  （markdown / video / capture / pin / ball / asr / pdf-export）里改用行内 style 属性（见 [ipc-and-state.md](ipc-and-state.md) 的 CSP 一条）。
+- 已知取舍：明暗只在打开时取一次初值（之后不跟主窗口实时联动，但窗口里可以自己切）；正文里的相对链接走
+  `markdown_window_open_link` 在新窗口打开（同一目标已开着只聚焦，越界 / `..` / 非 `.md` 拒绝），笔记页内则是应用内跳转。
 
 ## 实现
 
@@ -548,7 +548,8 @@ notes store 里只在「重读这个文件夹」几处与每次同步后探一�
   [ipc-and-state.md](ipc-and-state.md) 的 CSP 那条）。动作名 `export:html`，另存为与写文件走 system 那一组
   （`pickSavePath` / `writeTextFile`），独立 Markdown 窗口也装了这套 API，导出与笔记页同一条路。
   早期支持过 Markdown / PDF 三种格式（含一个 `pdf_export.rs` 隐藏 WebView2 窗口 + `webview2-com` 调
-  `PrintToPdf` 静默导出），随「只导出 HTML」一并移除 —— 通道、依赖与实现都不再保留。
+  `PrintToPdf` 静默导出），随「只导出 HTML」一并移除 —— Rust 通道、依赖与实现都不再保留（仓库里只剩一个无运行期引用的
+  `pdf-export.html` 空入口，仍在 Vite 构建输入里）。
 - **导出版面（纸张）默认 A4，可在设置里改**：`buildExportHtml` 注入 `@page { size: … }`（A4 / Letter，
   口径与收敛在 packages/notes 的 `page-size.ts`），双击导出的 HTML 用浏览器「打印 / 另存为 PDF」时按对应纸张
   分页；`.export-page` 的最大宽度也随纸张取短边减内边距（A4 730px、Letter 752px），打印时由
@@ -580,8 +581,9 @@ notes store 里只在「重读这个文件夹」几处与每次同步后探一�
     终于一致。这也是素材管理「未引用」可信的前提：列的图与数引用的正文是同一份、同步共享的。
   - **没有 origin**（本机笔记）：`<images>/<设备>/<笔记本>/<文件名>`，按本机设备 + 本机路径摘要分；笔记本那段是
     「目录名小写 + 整个路径的摘要」（如 `笔记-3f2a91c4`），`D:\a\笔记` 与 `E:\b\笔记` 不会落进同一层。
-  origin 由 store 现探现带（`remoteUrl`），上传前 `probeRepo` 一次，首屏未探到不会误判成本机层；origin 填了却认不出
-  （本地路径等）如实报错，不退回仓库根。其余（七条不能破、`no-referrer`、访问地址只认 GitHub / Gitee / GitLab）
+  origin 由 store 每次 `reload()` 与同步前探一次并带出（`remoteUrl`），上传本身发的是最近一次探测结果，不会在粘贴时
+  再探一次；如果磁盘上刚改了 origin 又没刷新，可能暂按上一次结果分层。origin 填了却认不出
+  （本地路径等）如实报错，不退回仓库根。其余（八条不能破、`no-referrer`、访问地址只认 GitHub / Gitee / GitLab）
   见「图片」与[「数据与隐私」](../privacy.md)。上传期间编辑器右下角挂 loading 角标（贴多张带张数）—— 一次上传一次
   `git push`，几秒里正文什么都不出现，没提示就像按下去没反应。
 - **素材管理**（左栏底部图片按钮）回答「我能安全删掉哪些图」：列表来自仓库、引用次数来自当前笔记本正文，两边

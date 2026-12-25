@@ -19,7 +19,7 @@
 实测安装包 **12,062,079 B → 7,594,154 B（−4.26 MB，−37%）**，同期 `workbench.exe` 8,077,312 → 8,105,472 B
 （功能在长，exe 基本持平）。JPEG 本身 LZMA 压不动，所以壁纸体积几乎 1:1 进安装包，
 调图比调编译档位划算得多。后续又走 2560/q82（2.2MB）→ **1920/q82 progressive（1.6MB，2026-11-25）**，
-每一步安装包几乎 1:1 跟着降；`五星红旗.jpg` 本来就是 1920 但按近无损编码、单张 926KB，这一轮只重编码就省 70KB。
+每一步安装包几乎 1:1 跟着降；`五星红旗.jpg` 本来就是 1920 但按近无损编码、单张约 836KB，这一轮只重编码就省 70KB。
 
 两处改动：
 
@@ -115,12 +115,12 @@ Rust 两行与前端用什么打包器无关；**合计两行仍是 vite 7 那�
 | 步骤 | 形状 | 热缓存实测 |
 |---|---|---|
 | `lint:fix` | 串行（它会写文件，必须独自跑完） | 4.3s |
-| `lint` / `typecheck:code` / `typecheck:test` / `build:renderer` | **四条并行** | 6.0s / 7.0s / 6.7s / 4.5s |
+| `contract:check` / `lint` / `typecheck:code` / `typecheck:test` / `build:renderer` | **五条并行** | 见 `scripts/verify.mjs`（`contract:check` 后加；各步耗时随代码量变化） |
 | `test` | 串行（它要独占 CPU） | 12.2s |
 | **合计** | | **23.5s** |
 
-各步相加 41s、墙钟 23.5s，差的就是并行省下的那一段。注意这四条**单独跑都比表里快**
-（5.1s / 5.5s / 5.7s / 3.6s）—— 并行组里它们互相抢 CPU，**四条已经到边际**：再往里塞就是把每条都拖慢。
+各步相加 41s、墙钟 23.5s，差的就是并行省下的那一段。注意这五条**单独跑都比表里快**
+（5.1s / 5.5s / 5.7s / 3.6s）—— 并行组里它们互相抢 CPU，**五条已经到边际**：再往里塞就是把每条都拖慢。
 （只做前两条改动时整条链是 32.5s；`test` 那一步怎么从 17.1s 降到 11.8s、typecheck 怎么从 10.4s 降到 5.7s，见下面。）
 `build:renderer` 改成无条件跑：它只有 3.6s，塞在并行组里等于免费，于是「这轮动没动过 `.vue` 模板」
 这个判断可以从流程里去掉 —— 它那件非跑不可的事（模板标签不配平只有真编译一遍才发现）没变，见 AGENTS.md 第 6 节。
@@ -156,7 +156,7 @@ peer 是 `typescript >=5.0.0`（不禁止 TS 7），`pnpm run typecheck` 全绿�
 那份 419 KB 的 `tsbuildinfo`，实测串行 11.2s、并行 8.6s（不加是 10.4s / 5.7s）。别加。
 （顺带说明：增量不是「一定更快」的开关，得在目标形态下量 —— 根 `tsconfig.json` 那份 `composite` 是有效的。）
 
-`test` 那一步的启动税也砍掉了：根上新增一份 `vitest.config.ts`，用 `test.projects` 把 19 个域包与应用收进**一个**
+`test` 那一步的启动税也砍掉了：根上新增一份 `vitest.config.ts`，用 `test.projects` 把 20 个域包与两个应用项目（`apps/desktop`、`apps/desk-web`，共 22 个 project）收进**一个**
 vitest 进程（各包自己的 `vitest.config.ts` 仍是配置来源，`pnpm -F @workbench/<包> test` 照旧可用），
 实测 **17.1s → 12.1s**（`verify` 里那一步 11.8s；用例数对齐过：85 个文件 / 1526 条，与旧的聚合完全一致）。
 
@@ -188,7 +188,7 @@ vitest 进程（各包自己的 `vitest.config.ts` 仍是配置来源，`pnpm -F
 （一次 boot 多处复用），收益约 2～3s、风险明显更高，暂不动。
 
 worker 池也扫过两轮（定时器账修完之后重量）。默认 `maxWorkers` 是 `CPU-1`（16 线程 → 15），
-19 个 project 共用这个池：
+22 个 project 共用这个池：
 
 | 配置 | 时长 |
 |---|---|
@@ -279,7 +279,7 @@ cargo tree -e normal -i html5ever@<lock里的版本> --target x86_64-pc-windows-
 - **MSRV 与 clippy 联动（大坑）**：把 `rust-version` 提到高版本后，clippy 1.100 会按它启用一批新 lint
   （`is_none_or`、`is_multiple_of`、`chunks_exact` 常量长度、`map_or` 简化等），`cargo clippy -- -D warnings`
   会报一二十处与本模块无关的错。本项目 2026-12 升 rusqlite 0.44（MSRV 1.89）时**把 `rust-version` 从 1.77
-  提到 1.89 做实**，并用 `cargo clippy --fix --allow-dirty --bin workbench -- -D warnings` 批量修掉这批 lint
+  提到 1.89 做实**（随后依赖继续升到 1.90，当前 `Cargo.toml` 为 1.90），并用 `cargo clippy --fix --allow-dirty --bin workbench -- -D warnings` 批量修掉这批 lint
   （语义等价的机械替换：`chunks_exact(N)`→`as_chunks::<N>().0`、`map_or(true,f)`→`is_none_or(f)`、
   `% N == 0`→`is_multiple_of(N)`）。判断 lint 是否由 MSRV 触发：临时把 `rust-version` 改回 1.77 重跑 clippy，
   全绿即证实因果。CI 与本机都用最新 stable，所以 MSRV 声明跟着依赖实际要求走不会卡构建。

@@ -29,13 +29,18 @@ Workbench 的文档按「通用 / 模块」分层：
 | 禅道（浏览器打开站点 + 后台检查与通知） | [zentao.md](modules/zentao.md) |
 | 样式（设计参考库） | [styles.md](modules/styles.md) |
 | 视频（本地 MP4 播放器） | [video.md](modules/video.md) |
-| 截图与钉图（capture） | [screenshot.md](modules/screenshot.md) |
+| 截图与钉图（capture，含本机 OCR） | [screenshot.md](modules/screenshot.md) |
+| 网速球（悬浮窗 / 网卡与进程网速） | [float-ball.md](modules/float-ball.md) |
+| 蓝牙设备电量（BLE Battery Service / 托盘） | [ble-battery.md](modules/ble-battery.md) |
 | 终端面板 | [terminal.md](modules/terminal.md) |
 | ETF 资金流（份额 / 净值 / 净申赎） | [etf.md](modules/etf.md) |
+| 环境配置（运行时 / MySQL、Redis 启停） | [environment.md](modules/environment.md) |
 | Git 页（只读浏览本地仓库 / 提交历史 / 差异） | [git-client.md](modules/git-client.md) |
 | 用量与外观同步、账号登录 | [sync-and-auth.md](modules/sync-and-auth.md) |
 | 应用内更新（GitHub Release / tauri-plugin-updater） | [update.md](modules/update.md) |
+| 语音识别（热键 / 腾讯云 ASR） | [asr.md](modules/asr.md) |
 | 远程协助（控制端 / 被控端、数据通道与延迟诊断） | [remote-desk.md](modules/remote-desk.md) |
+| 远程协助网页控制端（浏览器 / Android WebView） | [desk-web.md](modules/desk-web.md) |
 | 通道、状态与落盘（底座） | [ipc-and-state.md](modules/ipc-and-state.md) |
 
 ## 功能
@@ -57,14 +62,15 @@ Workbench 的文档按「通用 / 模块」分层：
 | 子进程 | `std::process` 起 shell 命令（按批回传输出，Windows 下 `taskkill /T /F` 结束整棵进程树） |
 | 端口 → 进程 | `GetExtendedTcpTable`（iphlpapi，一次系统调用拿到监听表）+ `QueryFullProcessImageNameW`；不再起 `netstat` / `tasklist` 解析文本输出（全量检测会并发问十几个端口，原先每个端口两个子进程） |
 | Coding 用量数据源 | ZCode：`rusqlite` 只读打开本地 sqlite（WAL 并发读），SQL 按天 × 项目 × 模型聚合；DeepSeek Harness：Rust 逐帧解压 `~/.dsh/sessions` 的多帧 zstd 会话；CodeBuddy：Rust 列扩展日志清单、渲染层读内容并解析；WorkBuddy：Rust 列会话正文清单、渲染层读内容并解析。四者都只读，只取用量数字与会话的工作目录 |
-| 多机同步 | 可选（默认关闭）：`std::process` 直启系统的 `git`（不经 `cmd`，参数行不会被二次解析），推 / 拉一个用户指定的仓库；`token-usage/<设备id>.json`、`config/<设备id>.json`、`gateway-usage/<设备id>/<YYYY-MM>.jsonl`、`etf/<设备id>.json` 与 `activity/<设备id>.json`，都按一台机器一份写。用量、外观、ETF 是三条互不相干的出口：用量（token 快照 + 网关流水）自动 + 手动，活跃度账本跟着自动那一轮走（首页取数时触发、一小时一轮），外观只在设置里点「同步一次」（采用别人的配置也只能手动），ETF 只由那一页自己进页面时拉、刷新完推。凭据默认走系统 git，登录过账号则改用该账号的 token（按 host 限定注入请求头，过期前自动续期） |
+| 多机同步 | 可选（默认关闭）：`std::process` 直启系统的 `git`（不经 `cmd`，参数行不会被二次解析），按用户指定仓库推 / 拉。同步仓库里按一台机器一份写：`token-usage/<设备id>.json`、`config/<设备id>.json`、`gateway-usage/<设备id>/<YYYY-MM>.jsonl`、`etf/<设备id>.json`、`activity/<设备id>.json`、`work-log/<设备id>.json`、`mail-contacts/<设备id>.json`，另有全机共写的 `vault/vault.json`；笔记图片走独立的图片仓库克隆 `image-sync/`，笔记 / 知识库 / 技能库各随自己文件夹的 git 远端同步。用量、外观、ETF、工作日志、邮箱联系人、保险库是各自独立的出口：用量（token 快照 + 网关流水）自动 + 手动，活跃度账本跟着自动那一轮走（首页取数时触发、一小时一轮），外观只在设置里点「同步一次」（采用别人的配置也只能手动），ETF 只由那一页自己进页面时拉、刷新完推，工作日志、邮箱联系人、保险库与笔记 / 知识库 / 技能库按各自页面触发。凭据默认走系统 git，登录过账号则改用该账号的 token（按 host 限定注入请求头，过期前自动续期） |
 | 账号登录 | 可选：GitHub / Gitee 的授权码流程 + 本机回环回调（RFC 8252 那套，与 VS Code 同路）。HTTPS 走系统自带的 WinHTTP，access_token 与 refresh_token 存 Windows 凭据管理器（DPAPI）—— 两者都只给已有的 `windows-sys` 加 feature，**没有引入任何新的 crate**。两家都要求 clientId + clientSecret，凭据由 `build.rs` 编译期内置 |
-| 依赖取舍 | 新增 crate 的标准是**「不新增编译单元」**而不是「不新增名字」：`url` / `percent-encoding` / `form_urlencoded` / `walkdir` / `base64` / `sha2` 都已被 tauri / tao / wry / tauri-utils 拉进编译图（`cargo tree -e normal -i <crate>` 可查），所以直接用它们替掉手写的 URL 编解码、目录递归与摘要实现，代价为零。反过来，`reqwest`（hyper + tower + TLS 整套）、`git2`（libgit2 的 C 依赖）、`sysinfo` 会新增成片的编译单元，一律不引。已知例外：应用内更新用官方 `tauri-plugin-updater`（带进 reqwest + rustls/ring + hyper/tokio，实测 release exe 约 +1.65MB，见 [update.md](modules/update.md)），这是知情同意的一条，不推广到别处 |
-| 测试 | Vitest（渲染层与域包）+ `cargo test`（Rust） |
+| 依赖取舍 | 新增 crate 的标准是**「不新增编译单元」**而不是「不新增名字」：`url` / `percent-encoding` / `form_urlencoded` / `walkdir` / `base64` / `sha2` 都已被 tauri / tao / wry / tauri-utils 拉进编译图（`cargo tree -e normal -i <crate>` 可查），所以直接用它们替掉手写的 URL 编解码、目录递归与摘要实现，代价为零。反过来，`reqwest`（hyper + tower + TLS 整套）、`git2`（libgit2 的 C 依赖）、`sysinfo` 会新增成片的编译单元，一律不引。已知例外（与 [AGENTS.md](../AGENTS.md) 同一份清单）：应用内更新用官方 `tauri-plugin-updater`（带进 reqwest + rustls/ring + hyper/tokio，实测 release exe 约 +1.65MB，见 [update.md](modules/update.md)）、邮箱 TLS（`schannel`）、语音识别（`tungstenite` 的 `native-tls` + `sha1`/`hmac`）与远程协助（`crates/ppdesk-*`、webrtc-rs、tokio 等）—— 都是知情同意的例外，不推广到别处 |
+| 测试 | Vitest（渲染层、域包与网页控制端）+ `cargo test`（Rust） |
 | 打包 | Tauri CLI → NSIS 安装包（Windows x64） |
 
 **后端刻意做薄** —— 只提供「取原始数据 / 落盘 / 调系统能力」，合并、排序、修剪、状态机、命令构造这些业务语义都在渲染层适配层
-（`apps/desktop/src/renderer/src/workbench/`）。绝大多数改动因此仍是 Vite 的秒级热更新，只有动系统能力才重编 Rust（实测增量
+（`apps/desktop/src/renderer/src/workbench/`）；例外是 TBuddy 网关（23 个 `wb_*.rs` 模块承载账号池、路由、计费与协议适配）与
+远程协助（`crates/ppdesk-*` 承载信令、媒体与输入状态机）。绝大多数改动因此仍是 Vite 的秒级热更新，只有动系统能力才重编 Rust（实测增量
 4~15 秒，见 [dev-notes](dev-notes/)）。适配层顶替的是 Electron 时代「preload + 主进程」那条**进程边界**，递给渲染层的列表一律
 是快照（`structuredClone`）：渲染层的乐观追加不会与适配层刚改过的数据叠在一起，往自己列表里 push 也写不进要落盘的数据 ——
 边界搬进同一个 JS 上下文后必须自己补，漏掉的表现是「添加一个程序先变成两个，刷新又合成一个」。
@@ -100,7 +106,7 @@ pnpm install
 
 pnpm run dev             # 启动开发态（Rust 后端 + 渲染层热更新）
 pnpm run typecheck       # 根目录单一 TS 工程覆盖渲染层与全部域包
-pnpm test                # Vitest 单元测试（根配置收 20 个项目，一条进程跑全量）
+pnpm test                # Vitest 单元测试（根配置收 22 个项目：20 个域包 + apps/desktop + apps/desk-web，一条进程跑全量）
 cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml   # Rust 侧测试
 pnpm run build:renderer  # 只编渲染层，产物落 apps/desktop/out/renderer
 pnpm run preview:renderer # 只把渲染层跑在浏览器里，方便看布局（产物落 apps/desktop/.preview/）
@@ -132,7 +138,7 @@ pnpm run dist         # 产出 NSIS 安装包
 - 内置壁纸经 `bundle.resources` 映射到 `backgrounds/`，运行时 Rust 从 `resource_dir()` 读取（清单与缩略图用）；开发态
   `list_wallpapers` 回落到仓库里的 `apps/desktop/resources/backgrounds`，`tauri dev` 会把资源拷到
   `target/debug/backgrounds/`、实际优先命中那份。工作区背景图本身走 asset 协议按文件加载，不经过这条链。**壁纸按长边 1920 /
-  JPEG q82 progressive 存**（7 张共 1.6MB，2026-11-25 从 2560 降档重采样；`五星红旗.jpg` 本来就是 1920 却按近无损编码、单张 926KB，
+  JPEG q82 progressive 存**（7 张共 1.6MB，2026-11-25 从 2560 降档重采样；`五星红旗.jpg` 本来就是 1920 却按近无损编码、单张约 836KB，
   这一轮只重编码）：界面按 `cover` 铺、上面还压一层蒙版，再高的分辨率看不出来，而 JPEG 在
   安装包里压不动 —— **图多大，包就大多少**（最早 4K 原图 9.0MB → q85 4.2MB → 2560/q82 2.2MB → 1920 1.6MB）。换图时照这个口径压，别再塞 4K 原图。
 - 安装包里的大头与实测口径见 [ai.md](modules/ai.md) 的 Pi 瘦身一节：Pi 那棵树原来占 44%（压缩后 9.7MB）、壁纸占 17%
@@ -161,7 +167,7 @@ pnpm run dist         # 产出 NSIS 安装包
 
 ## 本期不做
 
-多项目批量串行构建、远程部署与 Docker、代码编辑器与 Git 图形化、macOS / Linux 适配、截图的云 OCR 取字（会多出一条联网出口）
+多项目批量串行构建、远程部署与 Docker、代码编辑器与 Git 图形化、macOS / Linux 适配、截图的云 OCR 取字（会多出一条联网出口；本机取字已做）
 与录屏 / GIF（与截图几乎是两套东西），交互式命令输入（伪终端）、多人协作与项目数据云同步（多机同步只做 Token 用量快照、那份
-主题文件、网关请求流水、工作日志与笔记；项目列表、快捷启动、独立命令这些本机数据不跟着走，笔记本来就是用户自己目录里的文件，
-见 [privacy.md](privacy.md)）。
+主题文件、网关请求流水、工作日志、邮箱联系人、活跃度、ETF 缓存与密码保险库密文，另有笔记图片仓库与笔记 / 知识库 / 技能库各自
+文件夹的 git 远端；项目列表、快捷启动、独立命令这些本机数据不跟着走，见 [privacy.md](privacy.md)）。

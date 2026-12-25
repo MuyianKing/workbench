@@ -17,9 +17,9 @@ WebSocket V2**（`wss://asr.cloud.tencent.com/asr/v2/<appid>`），是唯一用 
 - 出口白名单钉死 `asr.cloud.tencent.com` 一个主机；只发用户按下热键之后说出的音频，无账号体系、无遥测、不留历史。
 - 音频格式 16kHz / 16bit / mono PCM，40ms 一帧（1280 字节）= 1:1 实时率，太快会触发腾讯云 4008/4000 错误。
 - 签名是 `Base64(HmacSha1(签名原文, SecretKey))`，签名原文 = 不含协议的 URL + 除 `signature` 外参数按字典序拼接（见实现）。
-- 增量文本经 `asr:text` 事件回传；完成写剪贴板（复用 `clipboard.rs::write_text`）后发 `asr:done`/系统通知，失败发 `asr:error`。
+- 增量文本经 `asr:text` 事件回传；完成写剪贴板（复用 `clipboard.rs::write_text`）后发 `asr:done`（成功不弹提示），失败发 `asr:error` 并弹系统通知。
 - 为这条出口**知情新增**了 `tungstenite`(`native-tls`) / `sha1` / `hmac` 三个编译单元——AGENTS.md「不新增编译单元」的
-  唯一两条例外之一（另一条是邮箱的 `schannel`）。相比本地 ASR 要带 1.9GB 模型，这里只增加约 1~2MB，不据此推广到别的模块。
+  知情例外之一（与邮箱 TLS、应用内更新、远程协助并列，见 AGENTS.md 第 1 节）。相比本地 ASR 要带 1.9GB 模型，这里只增加约 1~2MB，不据此推广到别的模块。
 
 ## 为什么用云端而不是本地模型
 
@@ -65,7 +65,7 @@ WebSocket V2**（`wss://asr.cloud.tencent.com/asr/v2/<appid>`），是唯一用 
    所以只有**用全局热键触发**且触发前光标已在目标输入框时，字才会打进那个框；从设置页
    「语音测试」按钮触发时焦点在设置窗口，字会打到那里（测试区仍能通过 `asr:text` 事件看到文字）。
 7. **两种模式 + 悬浮指示窗**（asr_focus.rs / asr_indicator.rs + asr.html）：按下热键**开始录音那一刻**看键盘焦点在不在输入框，定死本次会话模式（中途切焦点不换）：
-   - **模式 0（MODE_INPUT，焦点在输入框）**：维持原来的实时打字（`SendInput`），用户按 **Enter** 结束——`run_session` 的 100ms 循环里用 `GetAsyncKeyState(VK_RETURN)` 轮询（上升沿去连发），检测到就调 `toggle()` 的 Stop 分支（**必须走 toggle 推进 phase，否则状态卡在 Recording、热键再也呼唤不出来**）。不吞按键（输入框多个换行无妨）。**不用 `WH_KEYBOARD_LL` 钩子**：低级钩子要安装线程持消息循环 + 回调 PostThreadMessage 转发 + 收尾与状态机同步，链路长，踩过「吞了 Enter 却没停」「状态卡死」两个坑，已删。胶囊是 96×36 纯穿透（`set_ignore_cursor_events(true)`），声波 + 麦克风。
+   - **模式 0（MODE_INPUT，焦点在输入框）**：维持原来的实时打字（`SendInput`），用户按 **Enter** 结束 —— Enter 由 `asr_focus.rs` 安装的 `WH_KEYBOARD_LL` 低级键盘钩子识别（`EnterHookGuard`），回调只置全局 `AtomicBool`，`run_session` 循环通过 `take_enter_pressed()` 读取后走 `toggle()` 的 Stop 分支（**必须走 toggle 推进 phase，否则状态卡在 Recording、热键再也呼唤不出来**）；不是轮询 `GetAsyncKeyState`（100ms 采样会漏掉短按）。两种模式下 Enter 都可结束；不吞按键（输入框多个换行无妨）。胶囊是 96×36 纯穿透（`set_ignore_cursor_events(true)`），声波 + 麦克风。
    - **模式 1（MODE_DISPLAY，焦点不在输入框）**：**完全不打字**，文字只进剪贴板 + 指示窗。窗口放大为 320×150：上方一枚**白色气泡**显示累积识别文字、气泡底部小三角指向胶囊（不显示「按什么键结束」的提示行——用户不要）；下方仍是绿色胶囊。写剪贴板成功后气泡收起、胶囊变成**绿底白字小提示「✓ 已复制到剪贴板」**（用户口径：绿底白字，不要浅绿底深字；也不要右下角系统通知），2s 后收窗。此模式下 `set_ignore_cursor_events(false)` 放行鼠标。
    - 焦点判定（asr_focus.rs）：优先 UI Automation（`GetFocusedElement` + `CurrentControlType == UIA_EditControlTypeId`，覆盖 Win32 编辑框 / Chromium / WebView2 / 微信自绘输入框），失败回退 `GetGUIThreadInfo` 焦点子窗口类名白名单（`class_is_edit` 有单测）。**尽力而为的启发式**：自绘且未暴露 UIA 的输入框判不出来；`focused(false)` 铁律不变（显示时不激活窗口，否则模式 0 的字打不进目标框），**绝不调 set_focus()**。
    - 指示窗铁律：预建隐藏窗 + show/hide 复用（`focused(false)`、窗口尺寸严格等于内容）；两种模式都把**胶囊中心钉在同一处**（模式 1 面板比胶囊高出的部分都向上长，见 `place_at` 与单测 `capsule_center_stays_same_in_both_modes`）。
@@ -84,7 +84,7 @@ WebSocket V2**（`wss://asr.cloud.tencent.com/asr/v2/<appid>`），是唯一用 
    曾经在这条链路上加过 VAD（VoiceGate：预热学噪声底 + 相对倍数阈值 + 迟滞），gate 一度被写进
    `run_session` 的循环体里每 ~100ms 重建、永远喂不满预热，加上阈值判不出低增益人声，两层坑叠加 →
    胶囊全程安静。已整体删除：**指示窗不做语音活动判定，响度本身就是答案**。
-   竖条每侧 5 根、宽 2px、间距 3px、两端 padding 各 6px（用户口径）。
+   竖条每侧 5 根、宽 2px、间距 3px、两端 padding 各 9px（用户口径）。
    右侧用反序相位（3.6→0）镜像左侧（0→3.6），不用 `transform: scaleX(-1)`——变换走另一条栅格化路径，左右抗锯齿不一致。
    矩形判定 `rect_contains` 有负原点单测；尺寸逻辑像素、位置物理像素（缩放屏不错位）。
 
@@ -118,7 +118,7 @@ WebSocket V2**（`wss://asr.cloud.tencent.com/asr/v2/<appid>`），是唯一用 
 - `asr:state` (`{ recording }`)：录音状态切换（开始 / 停止 / 会话自然结束都会发）。
 - `asr:text` (`{ voiceId, text }`)：增量识别文本（设置页「语音测试」实时显示；`App.vue` 不订阅这一条，免得界面没开时刷屏）。
 - `asr:done` (`{ text }`)：完成且已写剪贴板。
-- `asr:error` (`{ message }`)：失败。`App.vue` 监听 `asr:done`/`asr:error`，用 ElMessage 给一条轻提示；
+- `asr:error` (`{ message }`)：失败。`App.vue` 只订阅 `asr:error`，用 `ElMessage.error` 给一条失败提示（成功不弹）；
   设置页「语音测试」另外订阅 `asr:state`/`asr:text`/`asr:done`/`asr:error` 做实时区，切走该屏时退订。
 
 **语音测试区**：设置 → 语音 → 「语音测试」，点「开始录音」说话，文字边说边出；再点停止，完整文本写进剪贴板，
@@ -130,7 +130,7 @@ WebSocket V2**（`wss://asr.cloud.tencent.com/asr/v2/<appid>`），是唯一用 
   `mode`/`live_text`/`copied`/`generation` 字段与 `asr_indicator_state` 快照命令；同文件 `#[cfg(test)]` 有签名 / 热词 / URL 单测。
 - `apps/desktop/src-tauri/src/asr_audio.rs`：waveIn 采集（`Capture`）。
 - `apps/desktop/src-tauri/src/asr_typing.rs`：增量计算（`typing_step`）与 SendInput 实时输入（`type_text`），只在模式 0 调用。
-- `apps/desktop/src-tauri/src/asr_focus.rs`：焦点判定（UIA + 类名回退，`class_is_edit` 有单测）与模式 0 的 Enter 轮询（`enter_just_pressed`，`GetAsyncKeyState` 上升沿）。
+- `apps/desktop/src-tauri/src/asr_focus.rs`：焦点判定（UIA + 类名回退，`class_is_edit` 有单测）与 Enter 结束的 `WH_KEYBOARD_LL` 钩子（`EnterHookGuard` / `take_enter_pressed`）。
 - `apps/desktop/src-tauri/src/asr_indicator.rs`：悬浮指示窗的预建、居中、两种 show（passive / interactive）、hide，胶囊中心两模式对齐的单测。
 - `apps/desktop/src-tauri/src/main.rs`：`mod asr*`、`AsrState` 注册、`generate_handler!` 注册 `asr_config_state` / `asr_toggle` / `asr_level` / `asr_indicator_state`；
   `HotkeySet` 加 `asr` 一条并在全局热键回调里调 `asr::toggle`；setup 里预建指示窗。

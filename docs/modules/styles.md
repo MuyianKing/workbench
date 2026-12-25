@@ -45,7 +45,7 @@
   键是 `surface-dark-elevated` 这种 kebab-case 组合，按
   [design-styles.ts](../../packages/appearance/src/design-styles.ts) 里的词段表逐段翻译（`on-` 前缀读作「……上的文字」、中缀
   `-on-` 读作「（……上）」），高频键另有一张整键覆盖表；**认不出的词段原样保留** —— `rausch`（Airbnb 的品牌红）、
-  `terraform` 这类专有名词硬翻反而失真。规则覆盖不住的只剩 2.7%，单测里有一条守卫盯着这个比例。
+  `terraform` 这类专有名词硬翻反而失真。规则覆盖不住的只剩约 2.4%，单测里有一条守卫盯着这个比例（<5%）。
 - 那 10 套「散文格式」的 DESIGN.md（`kraken` `lamborghini` `lovable` `mastercard` `runwayml` `sanity` `spotify`
   `starbucks` `tesla` `theverge`）键名是人写的（`Hero Display`、`Spotify Green`），规则译不出来，中文标签在构建数据时写进了
   条目的 `labels` 字段，规则表优先取它 —— 示例页面的颜色角色与组件挑选同样拿它兜底。
