@@ -257,7 +257,7 @@
       if (/user|disconnect|closed|hangup|bye/i.test(r)) hit = [t('对方已结束远程控制'), ''];
       else hit = [t('连接已断开'), r ? t('原因：{reason}', { reason: r }) : ''];
     }
-    var out = { title: hit[0], detail: extra || hit[1], retry: hit[2] !== 'noretry', icon: 'error', tone: '', tips: null, code: '', diag: false };
+    var out = { title: hit[0], detail: extra || hit[1], retry: hit[2] !== 'noretry', icon: 'error', tone: '', tips: null, warn: '', code: '', diag: false };
     if (/^(peer-closed|host-closed|host-disconnected|closed)$/.test(r)) {
       out.icon = 'power'; out.tone = 'mute';
       if (!out.detail) out.detail = t('对方结束了本次会话');
@@ -274,6 +274,14 @@
       out.tips = [t('双方网络可能都处于严格的 NAT / 防火墙之后'), t('开了代理或 VPN 时，试试关掉后重试')];
       out.code = r.toUpperCase();
       out.diag = true;
+    } else if (r === 'offline') {
+      out.warn = t('请确认双方连接同一个服务器');
+    } else if (r === 'timeout') {
+      out.warn = t('请确认双方连接同一个服务器');
+      out.tips = [t('检查双方网络后重试；开了代理或 VPN 时试试关掉')];
+    } else if (r === 'server-offline') {
+      out.warn = t('请确认双方连接同一个服务器');
+      out.tips = [t('检查本机网络、代理设置或服务器地址')];
     }
     return out;
   }
@@ -314,6 +322,11 @@
     $('ended-icon').className = 'ended-icon' + (info.tone ? ' ' + info.tone : '');
     var tips = info.tips ? info.tips.slice() : [];
     if (normalEnd && wasStreaming && st.streamStartAt) tips = [t('本次时长 {d}', { d: durationText(Date.now() - st.streamStartAt) })];
+    var wbox = $('ended-warn');
+    wbox.innerHTML = info.warn
+      ? '<svg viewBox="0 0 24 24"><path d="M12 3.5l9.5 17h-19z"/><path d="M12 9.5v4.5M12 17.2v.01"/></svg><span>' + esc(info.warn) + '</span>'
+      : '';
+    wbox.style.display = info.warn ? '' : 'none';
     var box = $('ended-tips');
     box.innerHTML = '';
     if (tips.length || info.code) {
@@ -1407,6 +1420,8 @@
       var how = s.path.relay ? t('服务器中转') + (s.path.protocol ? ' · ' + s.path.protocol.toUpperCase() : '') : t('p2p');
       rows.push([t('连接方式'), how + (fam ? ' · ' + fam : '')]);
     }
+    var scope = R.netScope(s.ice || s);
+    if (scope) rows.push([t('网络类型'), scope === 'lan' ? t('局域网') : t('互联网')]);
     rows.push([t('延迟'), rtt != null ? '<b class="' + rttTone(rtt) + '">' + rtt + ' ms</b>' : '--', true]);
     // 网络层 RTT（ICE 候选对的 STUN 往返，不经过两端程序排队）：和上面的延迟差得多，说明慢在程序里而不是网络
     if (s.rtt != null && s.rtt !== rtt) rows.push([t('网络往返'), s.rtt + ' ms']);
@@ -2459,7 +2474,6 @@
     var n = batch.items.length;
     var cancelled = { v: false };
     clipSendCancelled = cancelled;
-    toast(batch.kind === 'img' ? t('正在把剪贴板图片发送到对方…') : t('正在把剪贴板文件发送到对方…'), 2000);
     try {
       for (var i = 0; i < n; i++) {
         if (cancelled.v) return;

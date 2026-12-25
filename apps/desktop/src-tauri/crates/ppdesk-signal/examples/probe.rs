@@ -1,9 +1,9 @@
-//! 信令连接排障：`cargo run -p ppdesk-signal --example probe -- [wss://desk.prompt2app.dev] [次数]`
+//! 信令连接排障：`cargo run -p ppdesk-signal --example probe -- [wss://www.muyian.top] [次数]`
 //! 分别直连、经系统代理各连 N 次（只握手不注册），打印每次走的路、耗时或错误原因链。
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
     let mut args = std::env::args().skip(1);
-    let url = args.next().unwrap_or_else(|| "wss://desk.prompt2app.dev".into());
+    let url = args.next().unwrap_or_else(|| "wss://www.muyian.top".into());
     let n: usize = args.next().and_then(|s| s.parse().ok()).unwrap_or(5);
     for use_proxy in [false, true] {
         for i in 0..n {

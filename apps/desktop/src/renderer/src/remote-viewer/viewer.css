@@ -195,6 +195,8 @@ svg.mascot .prompt { transform-box: fill-box; transform-origin: 50% 50%; animati
 .ended-icon.info { background: rgba(59,130,246,.16); color: #7db0ff; }
 .ended-icon.mute { background: rgba(255,255,255,.08); color: #aab6ca; }
 .ended-icon.warn { background: rgba(255,159,10,.14); color: #ffb340; }
+.ended-warn { display: flex; align-items: center; justify-content: center; gap: 6px; width: fit-content; max-width: 100%; margin: 14px auto 0; padding: 10px 12px; border-radius: 10px; background: rgba(255,159,10,.12); border: 1px solid rgba(255,159,10,.3); color: #ffb340; font-size: 12.5px; line-height: 1.6; }
+.ended-warn svg { width: 15px; height: 15px; }
 .ended-tips { margin-top: 16px; padding: 12px 14px; border-radius: 12px; background: rgba(255,255,255,.045); border: 1px solid rgba(255,255,255,.06); color: #b9c5d9; font-size: 12.5px; line-height: 1.7; text-align: left; }
 .ended-tips ul { margin: 0; padding-left: 18px; }
 .ended-tips ul.plain { list-style: none; padding-left: 0; text-align: center; }

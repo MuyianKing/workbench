@@ -14,6 +14,10 @@
   `ppdesk-core` / `ppdesk-host` 里；不要跳过核对或改协议字段，否则无法与 PPDesk 互通、也会破坏中间人防护。
 - **会话与信令住 Rust**：`ppdesk_core::Core` 常驻（`remote::init` 创建），数据目录 `data/remote/`、日志
   `data/remote/logs/ppdesk.log`；渲染层拿不到会话密钥 K，viewer 只经 `remote_viewer_*` / `remote_session_*` 命令与事件参与。
+- **默认信令服务器**是 `wss://www.muyian.top`（`ppdesk-core` 的 `DEFAULT_SERVER`，与 `desk-web` 一致）；
+  `config.json` 里存着旧默认（`ws://127.0.0.1:7788` / `wss://desk.prompt2app.dev`）的读入时迁移到新默认，用户改过的地址保留。
+- **连不上时提醒双方连同一个服务器**：viewer 失败页对 `offline` / `timeout` / `server-offline` 以橙色 warning 框显示「请确认双方连接同一个服务器」；
+  主界面服务器地址悬停提示同样写明两台设备需连接同一个服务器，本机信令离线时 `connect` 报错提示检查网络或服务器地址。
 - **最近连接的改名 / 删除**：`remote_set_device_remark` / `remote_remove_device` 只接受 main 窗口，委托
   `AppCore::set_device_remark` / `remove_device`（备注 trim 后截 64 字符、空串清空，显示回退 `device.name`）；
   界面悬停或键盘焦点落在行上时行尾出编辑 / 删除图标，改名走行内输入（回车 / 失焦保存、Esc 取消），删除先 `confirmAction` 确认；
@@ -43,6 +47,9 @@
   - 「对方编码发送」= 被控端抓屏 → 最后一个 RTP 包写进轨道的延迟（不含网络）。
 - 延迟悬停面板的「视频编码」显示当前流是 H.265 还是 H.264：原生控制端取 inbound-rtp 的 `ppdeskNative.codec`
   （`session.rs` 的 `merge_inbound` 按 `sh.codec` 写入），浏览器回退读 codec 统计的 mimeType；取不到就不显示这一行。
+- 延迟悬停面板的「网络类型」显示 `局域网` / `互联网`（`rtc-common.js` 的 `netScope`）：走中转一律算互联网；
+  直连时只有选中候选对两端都是 host 候选且地址都是本地可达类型（私网 IPv4 / 私网或链路本地 IPv6 / mDNS / 回环）
+  才算局域网，公网、CGNAT（100.64/10）、代理 TUN（198.18/15）或任一端是 srflx/prflx 都算互联网。
 - 控制端 Rust 原生会话收到被控端的 ctrl `ping` **直接在 Rust 回 pong**，不转给页面（旧版浏览器的 JS 回 pong 路径保留兼容）；
   被控端据此观测自己的控制通道往返。
 - **日志要能回传到控制端本机**：被控端新日志经既有 `host-log` 同步写进控制端 `ppdesk.log`；
@@ -76,6 +83,7 @@
   PPDesk 客户端发来的剪贴板文件）。**剪贴板文件（`CF_HDROP`）不再自动同步**：文件可能很大，改走显式文件传输（见下）。
   被控端 `HostEnv` 与控制端 `remote_clip_probe/prepare/read_range/put/apply` + `main.ts` 桥必须保持这组协议一致，
   `clipPut` 走原始二进制请求体（headers 带 bid/index/offset，单次 ≤ 4MB），整批收齐后 `clipApply` 改名并写进系统剪贴板。
+  自动发送剪贴板图片 / 文件是全静默的（不发「正在发送」提示，失败才提示）。
 - **文件传输双向都走 `file` 通道、共用传输面板并标明方向**：
   - 控制端 → 被控端（控制端视角「传出」，被控端视角「传入」）：沿用 `file-start`（可带 `drop`）→ 16KB 分片 → `file-end`，
     被控端 `FileRx` 落盘后回 `file-done`；

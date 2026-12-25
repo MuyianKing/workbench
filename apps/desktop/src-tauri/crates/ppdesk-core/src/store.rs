@@ -10,8 +10,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 pub const CODE_CHARS: &str = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-pub const DEFAULT_SERVER: &str = "wss://desk.prompt2app.dev";
-pub const LEGACY_DEFAULT_SERVERS: [&str; 1] = ["ws://127.0.0.1:7788"];
+pub const DEFAULT_SERVER: &str = "wss://www.muyian.top";
+pub const LEGACY_DEFAULT_SERVERS: [&str; 2] = ["ws://127.0.0.1:7788", "wss://desk.prompt2app.dev"];
 pub const QUALITIES: [&str; 3] = ["smooth", "balanced", "hd"];
 pub const VERIFY_MODES: [&str; 3] = ["temp", "fixed", "both"];
 pub const MAX_DEVICES: usize = 200;
@@ -708,6 +708,14 @@ mod tests {
         assert_ne!(c.temp_code, "lr7bwupq");
         assert!(c.device_id.is_none());
         assert_eq!(c.default_quality, "hd");
+    }
+
+    #[test]
+    fn old_default_servers_migrate_to_default() {
+        for old in ["ws://127.0.0.1:7788", "wss://desk.prompt2app.dev"] {
+            assert_eq!(Config::from_json(&json!({"serverUrl": old})).server_url, DEFAULT_SERVER, "{old} 迁移");
+        }
+        assert_eq!(Config::from_json(&json!({"serverUrl": "wss://custom.example.com"})).server_url, "wss://custom.example.com");
     }
 
     #[test]

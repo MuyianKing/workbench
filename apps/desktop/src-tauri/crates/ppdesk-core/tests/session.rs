@@ -513,7 +513,7 @@ fn kicked_pending_byes_and_offline() {
     let fx = b.sm.take_effects();
     b.fx.extend(fx);
     assert!(viewer_msgs(&b, &label).iter().any(|m| m == &json!({"kind": "connect-error", "reason": "server-offline"})));
-    assert_eq!(b.sm.connect(&a.id)["error"], "尚未连接到服务器，请稍后再试");
+    assert_eq!(b.sm.connect(&a.id)["error"], "尚未连接到服务器，请检查网络或服务器地址后再试");
 
     // kicked：全部结束，不发 bye
     b.tr.online.store(true, Ordering::SeqCst);

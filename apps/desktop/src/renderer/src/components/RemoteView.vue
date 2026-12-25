@@ -334,7 +334,7 @@ onUnmounted(() => {
               <span class="server-tip__label">服务器地址</span>
               <span class="server-tip__url mono">{{ serverUrl }}</span>
               <span v-if="state?.serverInsecure" class="server-tip__warn">未加密连接</span>
-              <span class="server-tip__hint">点击修改地址</span>
+              <span class="server-tip__hint">点击修改地址 · 两台设备需连接同一个服务器</span>
             </div>
           </template>
           <button
@@ -594,7 +594,7 @@ onUnmounted(() => {
           <el-input
             ref="serverInputRef"
             v-model="serverDraft"
-            placeholder="wss://desk.prompt2app.dev"
+            placeholder="wss://www.muyian.top"
             @keyup.enter="saveServer"
           />
           <p class="field__hint" :class="{ 'is-invalid': !!serverProblem }">

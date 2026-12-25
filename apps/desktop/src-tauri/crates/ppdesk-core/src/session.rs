@@ -624,7 +624,7 @@ impl SessionManager {
         }
         let lan = self.transport.has_lan_target(&id);
         if !self.transport.online() && !lan {
-            return json!({"ok": false, "error": pick("尚未连接到服务器，请稍后再试", "Not connected to the server yet. Try again later.")});
+            return json!({"ok": false, "error": pick("尚未连接到服务器，请检查网络或服务器地址后再试", "Not connected to the server. Check your network or server address and try again.")});
         }
         if let Some(c) = self.controllers.iter().find(|c| c.peer_id == id && c.state != CState::Ended) {
             let label = c.label.clone();

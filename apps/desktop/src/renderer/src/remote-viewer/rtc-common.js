@@ -626,6 +626,22 @@
   }
 
   /**
+   * 选中候选对的网络范围：'lan'（局域网）/ 'internet'（互联网）/ ''（还没选中候选对）。
+   * 走中转一律算互联网；直连时只有两端都是 host 候选且地址都是本地可达类型（私网 IPv4 / 私网或链路本地 IPv6 /
+   * mDNS / 回环）才算局域网，公网、CGNAT、代理 TUN、任一端是 srflx/prflx 都算互联网。
+   */
+  function netScope(sum) {
+    var sel = sum && sum.selected;
+    if (!sel || !sel.local || !sel.remote) return '';
+    if (sum.path && sum.path.relay) return 'internet';
+    var localHost = function (c) {
+      if (c.type !== 'host') return false;
+      return /^(lan|ipv6-lan|linklocal|mdns|loopback)$/.test(String(c.kind || ''));
+    };
+    return localHost(sel.local) && localHost(sel.remote) ? 'lan' : 'internet';
+  }
+
+  /**
    * 双方是否像在同一局域网：本地与对方的 host 候选在同一 /24 私网网段（sameSubnet），
    * 或双方 STUN 探到的公网出口地址相同（sameNat，host 地址被 mDNS 隐藏时靠它判断）。
    * proxy：本机有 198.18/15 的 host 候选（代理软件的 TUN 虚拟网卡）。
@@ -1122,6 +1138,7 @@
     maskAddr: maskAddr,
     describeCandidate: describeCandidate,
     summarizeIce: summarizeIce,
+    netScope: netScope,
     formatIceSummary: formatIceSummary,
     selectedKey: selectedKey,
     withoutTurn: withoutTurn,
