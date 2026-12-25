@@ -53,10 +53,14 @@ pub enum InputEvent {
     Wheel { dx: f64, dy: f64 },
     Key { down: bool, code: String, key: String },
     Combo { keys: Vec<String> },
+    /// 直接键入一段文字（按 Unicode 字符注入，不依赖被控端键盘布局 / 输入法；密码框、锁屏不能粘贴时用）
+    Text { text: String },
     ReleaseAll,
 }
 
 const MAX_STR: usize = 64;
+/// 单次 `type` 消息的文字上限（ctrl 通道单条消息别太大；输入面板一般只发短文本）
+const MAX_TEXT_CHARS: usize = 4096;
 
 fn num(v: Option<&Value>) -> Option<f64> {
     v.and_then(|x| x.as_f64()).filter(|x| x.is_finite())
@@ -99,6 +103,13 @@ impl InputEvent {
                 }
                 InputEvent::Combo { keys }
             }
+            "type" => {
+                let text = msg.get("text")?.as_str()?;
+                if text.is_empty() || text.chars().count() > MAX_TEXT_CHARS {
+                    return None;
+                }
+                InputEvent::Text { text: text.to_string() }
+            }
             "release-all" => InputEvent::ReleaseAll,
             _ => return None,
         })
@@ -113,6 +124,7 @@ impl InputEvent {
             InputEvent::Key { down: true, .. } => "kd",
             InputEvent::Key { down: false, .. } => "ku",
             InputEvent::Combo { .. } => "combo",
+            InputEvent::Text { .. } => "type",
             InputEvent::ReleaseAll => "release-all",
         }
     }
@@ -131,6 +143,7 @@ impl InputEvent {
             InputEvent::Wheel { dx, dy } => json!({"t": "wh", "dx": dx, "dy": dy}),
             InputEvent::Key { down, code, key } => json!({"t": if *down { "kd" } else { "ku" }, "code": code, "key": key}),
             InputEvent::Combo { keys } => json!({"t": "combo", "keys": keys}),
+            InputEvent::Text { text } => json!({"t": "type", "text": text}),
             InputEvent::ReleaseAll => json!({"t": "release-all"}),
         }
     }
@@ -225,12 +238,15 @@ pub const PANIC_TOAST: &str = "被控端注入键盘鼠标时出错，已忽略�
 
 /// 系统注入后端（在输入线程里创建和使用）
 pub(crate) trait Backend {
-    fn move_to(&mut self, x: f64, y: f64);
+    /// 把指针移到 `x,y`（目标显示器像素坐标，由 [`map_point`] 算出）；`bounds` 是目标显示器在虚拟桌面里的边界
+    fn move_to(&mut self, x: f64, y: f64, bounds: &Bounds);
     /// b：0 左 1 中 2 右；clicks：1~3（mac 用来让系统认出双击 / 三击）
     fn button(&mut self, b: u8, down: bool, clicks: u8);
     /// 已换算好的滚动量（正数 = 向下 / 向右，与浏览器 deltaY/deltaX 同向）
     fn wheel(&mut self, dx: i32, dy: i32);
     fn key(&mut self, key: &keymap::Key, down: bool);
+    /// 直接键入一段文字（Unicode）；不支持的平台默认忽略
+    fn text(&mut self, _text: &str) {}
     /// 注入前检查（mac 辅助功能权限）：返回要提示给控制端的话
     fn check(&mut self) -> Option<String> {
         None
@@ -516,7 +532,7 @@ impl State {
         match evt {
             InputEvent::Move { x, y } => {
                 let (px, py) = map_point(&target.bounds, x, y);
-                be.move_to(px, py);
+                be.move_to(px, py, &target.bounds);
             }
             InputEvent::Button { down, b, n } => {
                 if down {
@@ -553,6 +569,7 @@ impl State {
                     be.key(k, false);
                 }
             }
+            InputEvent::Text { text } => be.text(&text),
             InputEvent::ReleaseAll => {}
         }
     }
@@ -598,6 +615,7 @@ impl State {
                     keys.iter().map(|c| self.resolve(c, from).map(|x| json!(x.1.name)).unwrap_or(Value::Null)).collect();
                 self.fake_log("combo", json!({"keys": keys, "mapped": mapped}));
             }
+            InputEvent::Text { text } => self.fake_log("type", json!({"text": text})),
             InputEvent::ReleaseAll => {}
         }
     }
@@ -678,6 +696,9 @@ mod tests {
         );
         assert_eq!(p(json!({"t":"combo","keys":[]})), None);
         assert_eq!(p(json!({"t":"combo","keys":["", "KeyC"]})), None);
+        assert_eq!(p(json!({"t":"type","text":"密码 Abc!"})), Some(InputEvent::Text { text: "密码 Abc!".into() }));
+        assert_eq!(p(json!({"t":"type","text":""})), None);
+        assert_eq!(p(json!({"t":"type","text":"x".repeat(MAX_TEXT_CHARS + 1)})), None);
         assert_eq!(p(json!({"t":"release-all"})), Some(InputEvent::ReleaseAll));
         assert_eq!(p(json!({"t":"ping"})), None);
     }
@@ -691,6 +712,7 @@ mod tests {
             InputEvent::Wheel { dx: 0.0, dy: -120.0 },
             InputEvent::Key { down: true, code: "KeyA".into(), key: "a".into() },
             InputEvent::Combo { keys: vec!["ControlLeft".into(), "KeyZ".into()] },
+            InputEvent::Text { text: "密码 Abc!".into() },
             InputEvent::ReleaseAll,
         ];
         for evt in cases {

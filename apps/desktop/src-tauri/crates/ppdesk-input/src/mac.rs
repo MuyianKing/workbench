@@ -6,7 +6,7 @@
 //! - 滚轮：像素单位，方向与浏览器 deltaX/deltaY 相反（CG 正数 = 向上 / 向左）。
 
 use crate::keymap::Key;
-use crate::Backend;
+use crate::{Backend, Bounds};
 use std::ffi::c_void;
 
 #[repr(C)]
@@ -155,7 +155,7 @@ impl Backend for MacBackend {
         }
     }
 
-    fn move_to(&mut self, x: f64, y: f64) {
+    fn move_to(&mut self, x: f64, y: f64, _bounds: &Bounds) {
         let p = CGPoint { x, y };
         self.pos = Some(p);
         let (typ, btn) = if self.down[0].is_some() {

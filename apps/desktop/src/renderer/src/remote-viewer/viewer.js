@@ -879,6 +879,8 @@
         case 'displays': onDisplays(msg); break;
         case 'clip': onRemoteClip(msg.text); break;
         case 'clip-caps': st.peerClip = true; break;
+        // 被控端能直接按 Unicode 键入整段文字（网页版手机输入面板「发送」用；旧版被控端不发）
+        case 'input-caps': if (ED && ED.hostCaps) ED.hostCaps.text = !!msg.text; break;
         case 'toast': if (msg.msg) toast(peerText(msg.code, msg.args, String(msg.msg)), 4000); break;
         case 'abr': if (typeof msg.bitrate === 'number' && typeof msg.ceiling === 'number') onAbr(msg); break;
         // Rust 被控端每 10 秒发一次：抓屏路径（DXGI / GDI…）与抓屏、编码帧率，写进下一行 [视频] 日志方便排查帧率低
@@ -1789,6 +1791,14 @@
     var t = e.target;
     return !!(t && t.closest && t.closest('input, textarea, [contenteditable="true"]'));
   }
+
+  // 网页版手机输入面板「发送」：整段文字经 ctrl 交给被控端直接键入（不依赖剪贴板粘贴，锁屏 / 密码框可用）
+  window.addEventListener('ppdesk-type-text', function (e) {
+    var d = e && e.detail;
+    if (!d || typeof d.text !== 'string' || !d.text) return;
+    if (!capturingKeys()) return;
+    d.ok = sendInput({ t: 'type', text: d.text }) !== false;
+  });
 
   window.addEventListener('keydown', function (e) {
     if (!capturingKeys() || editableTarget(e)) return;

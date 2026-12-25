@@ -1639,6 +1639,8 @@ impl Session {
         self.send_ctrl(&json!({"t": "cur-caps", "inFrame": in_frame})).await;
         // 剪贴板图片 / 文件能力：旧版控制端不认识，忽略；它报了 clip-caps 我们才会发图片 / 文件
         self.send_ctrl(&json!({"t": "clip-caps", "img": true, "files": true})).await;
+        // 能直接按 Unicode 键入整段文字（密码框 / 锁屏不能粘贴时控制端走 ctrl 的 type；旧版控制端忽略）
+        self.send_ctrl(&json!({"t": "input-caps", "text": cfg!(windows)})).await;
         if let Some(v) = self.nat.clone() {
             self.send_ctrl(&json!({"t": "nat", "nat": v})).await;
         }

@@ -5,8 +5,10 @@
  * - 输入框唤起手机系统输入法（中文 / 英文切换、候选词、长按退格都交给系统输入法），
  *   文本框随内容自动长高，完整预览当前要发送的全部文字。
  * - 面板里只保留文本框和下方一排（状态提示 + 收起 + 发送），输入框上方不放其他操作。
- * - 点「发送」把文本写进系统剪贴板，再由 bridge 的剪贴板读取事件确认 viewer.js 已把
- *   `clip` 发往被控端，随后在当前指针位置发 Ctrl+V 粘贴（被控端剪贴板同步开启时可用）。
+ * - 点「发送」优先走被控端直接键入：被控端在 ctrl 报 `input-caps.text` 时把整段文字经
+ *   `ppdesk-type-text` 交给 viewer.js 发 `{t:'type', text}`（按 Unicode 逐字注入，不依赖剪贴板，
+ *   锁屏 / 密码框不能粘贴时也能输入）；旧版被控端没有该能力时回退原流程：写系统剪贴板，
+ *   由 bridge 的剪贴板读取事件确认 viewer.js 已把 `clip` 发往被控端，再在当前指针位置发 Ctrl+V 粘贴。
  */
 
 const CLIP_READ_TIMEOUT_MS = 1500
@@ -14,6 +16,7 @@ const CLIP_READ_TIMEOUT_MS = 1500
 const PASTE_DELAY_MS = 320
 const REPEAT_DELAY_MS = 420
 const REPEAT_INTERVAL_MS = 70
+const MAX_TYPE_CHARS = 4096
 const RAIL_Y_KEY = 'desk-web.sideRailY'
 const RAIL_DRAG_PX = 6
 
@@ -33,6 +36,7 @@ function tapRemoteKey(code: string): void {
 
 interface BridgeApi {
   writeClipboard?: (text: string) => Promise<void>
+  hostCaps?: { text?: boolean }
 }
 
 export function installVirtualKeyboard(): void {
@@ -65,7 +69,7 @@ export function installVirtualKeyboard(): void {
   panel.setAttribute('aria-label', '键盘输入')
   panel.innerHTML = [
     '<span class="osk-grip" aria-hidden="true"></span>',
-    '<textarea id="osk-input" rows="1" placeholder="输入文字，发送后会粘贴到对方输入框" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>',
+    '<textarea id="osk-input" rows="1" placeholder="输入文字，发送到对方输入框" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>',
     '<div class="osk-bottom">',
     '<span id="osk-status" role="status"></span>',
     '<button type="button" id="osk-hide">收起</button>',
@@ -170,12 +174,28 @@ export function installVirtualKeyboard(): void {
       setStatus('未连接')
       return
     }
+    const bridge = (window as unknown as { ppdesk?: BridgeApi }).ppdesk
+    if (bridge?.hostCaps?.text) {
+      if (text.length > MAX_TYPE_CHARS) {
+        setStatus('文字过长')
+        return
+      }
+      const detail = { text, ok: false }
+      window.dispatchEvent(new CustomEvent<{ text: string, ok: boolean }>('ppdesk-type-text', { detail }))
+      if (!detail.ok) {
+        setStatus('发送失败，请重试')
+        return
+      }
+      input.value = ''
+      autoGrow()
+      setStatus('已发送')
+      return
+    }
     const clipBtn = document.getElementById('btn-clip')
     if (clipBtn && !clipBtn.classList.contains('on')) {
       setStatus('请先开启剪贴板同步')
       return
     }
-    const bridge = (window as unknown as { ppdesk?: BridgeApi }).ppdesk
     if (!bridge || typeof bridge.writeClipboard !== 'function') {
       setStatus('桥接不可用')
       return

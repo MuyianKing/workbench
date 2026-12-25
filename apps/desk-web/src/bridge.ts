@@ -32,6 +32,8 @@ export interface DeskBridge {
   onWindowFocus: (cb: (focused: boolean) => void) => void
   readClipboard: () => Promise<string>
   writeClipboard: (text: string) => Promise<void>
+  /** 被控端能力（viewer.js 收到 ctrl 的 input-caps 后更新） */
+  hostCaps: { text: boolean }
   fileRecvStart: (id: string, name: string, size: number) => Promise<void>
   fileRecvWrite: (id: string, bytes: Uint8Array) => Promise<void>
   fileRecvFinish: (id: string) => Promise<string>
@@ -83,6 +85,7 @@ export function createBridge(session: RemoteSession, platform: string, appName =
     appName,
     // 没有 desktop 主界面；对端结束时留在「已结束」卡片上，点「重新连接」重载本页
     backToMainOnEnd: false,
+    hostCaps: { text: false },
     getSession: () => session.getSession(),
     submitCode: (code: string, remember: boolean) => {
       void session.submitCode(code, remember)

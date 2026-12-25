@@ -36,6 +36,13 @@
   兜底（浏览器 WebRTC 基本不支持 H.265）；`valid_peer_platform` 与局域网解析同样接受这两个平台。
 - **锁屏输入**：安全桌面走 SYSTEM 辅助进程（`--ppdesk-input-helper`，`CreateProcessWithTokenW` 拉起，跟随输入桌面并注入；
   `Ctrl+Alt+Del` 经 `SendSAS`）；采集走 WGC（安全桌面）+ 会话合成光标。仅发布版（requireAdministrator）可用。
+  安全桌面的鼠标坐标由辅助进程按目标主显示器自身宽高归一化并去掉 `MOUSEEVENTF_VIRTUALDESK`（固定映射到主屏）：
+  Winlogon 桌面的虚拟屏范围 / DPI 口径与 SendInput 绝对坐标映射可能对不上，多显示器上按 `SM_*VIRTUALSCREEN`
+  归一化会让锁屏指针整体偏移；目标 `bounds` 原点不是 (0,0)（副屏）时才回退虚拟桌面路径。
+- **整段文字输入（`type`）**：控制端输入面板「发送」走 ctrl `{t:'type', text}`（≤4096 字符），被控端 `InputEvent::Text`
+  在 Windows 用 `SendInput` 的 `KEYEVENTF_UNICODE` 逐字注入（不依赖键盘布局 / 输入法，密码框与锁屏不能粘贴时可用；
+  `\n` 按回车键注入），锁屏时随其他输入事件转发给 SYSTEM 辅助进程；被控端 ctrl 打开时报
+  `{t:'input-caps', text:true}`（仅 Windows），控制端没收到或为 false 时回退剪贴板粘贴。旧版被控端忽略未知的 `type`。
 - **ctrl 通道是有序可靠的 SCTP，只放低频、必须可靠的消息**（认证后的控制指令、ping/pong、键盘 / 点击、剪贴板控制等）。
   高频且丢了下一帧就会覆盖的光标更新不能走 ctrl：被控端单独建 `cursor` 通道（`ordered: false, max_retransmits: 0`），
   必须等控制端在 `net-caps` 里报 `cursorDc: true` 后才切过去；没报 / 通道未开 / 发送失败时回退 ctrl（兼容旧控制端）。

@@ -86,10 +86,12 @@ WebCrypto SPAKE2 / `fmac` + 浏览器原生 `RTCPeerConnection` 连 Workbench �
   （最高 42vh）完整预览要发送的文字；输入框下方只留一排状态提示、「收起」与「发送」，输入框上方不放其他
   操作。右侧工具栏的退格按钮在 `window` 上合成 `Backspace` 的 `keydown` / `keyup`
   走 `viewer.js` 转发到对方焦点输入框，专门用于删除对方输入框里的字，长按 420ms 后每 70ms 连发，不抢输入框焦点；
-  点「发送」时把文字写进系统剪贴板（Android 壳的 `window.DeskNative`，浏览器走 `navigator.clipboard`），
-  由 `bridge.ts` 读剪贴板时派发的 `desk-web:clipboard-read` 事件确认 `viewer.js` 已把 `clip` 发往被控端，
-  等 320ms 后在当前指针位置合成 Ctrl+V（`kd`/`ku`）粘贴，成功后清空文本框；剪贴板同步关闭 / 超时 / 读回内容
-  不一致时在状态位提示。面板与右侧工具栏均为不透明实底（无毛玻璃；深色主题近纯黑、浅色主题白），面板顶部
+  点「发送」优先走被控端直接键入：被控端在 ctrl 报 `input-caps.text`（`viewer.js` 写入 `ED.hostCaps.text`）时，
+  面板派发 `ppdesk-type-text`，由 `viewer.js` 发 `{t:'type', text}` 逐字注入（不依赖剪贴板同步，锁屏 / 密码框可用）；
+  旧版被控端没有该能力时回退原流程：把文字写进系统剪贴板（Android 壳的 `window.DeskNative`，浏览器走
+  `navigator.clipboard`），由 `bridge.ts` 读剪贴板时派发的 `desk-web:clipboard-read` 事件确认 `viewer.js` 已把 `clip`
+  发往被控端，等 320ms 后在当前指针位置合成 Ctrl+V（`kd`/`ku`）粘贴，成功后清空文本框；剪贴板同步关闭 / 超时 /
+  读回内容不一致时在状态位提示。面板与右侧工具栏均为不透明实底（无毛玻璃；深色主题近纯黑、浅色主题白），面板顶部
   带小把手 `.osk-grip`；右侧收起后的竖条把手与顶部收起把手同款（52×16 / 16×52、实底、同一边框与投影、
   14px 箭头）；右侧工具栏的收起把手可上下拖动调整纵向位置（位置按占屏高
   比例存 `localStorage` 的 `desk-web.sideRailY`，收起 / 展开 / 转屏后按比例重新摆位，拖动超过 6px 算拖动、否则算
@@ -145,8 +147,9 @@ WebCrypto SPAKE2 / `fmac` + 浏览器原生 `RTCPeerConnection` 连 Workbench �
 - WebView 设置：JS、DOM storage、`setMediaPlaybackRequiresUserGesture(false)`（`<video muted autoplay>` 能播）、
   禁缩放/禁文件访问；debug 构建开 `setWebContentsDebuggingEnabled(true)`。权限只申请 `INTERNET` 与
   `ACCESS_NETWORK_STATE`，`usesCleartextTraffic="false"`（只走 `wss://` / https）。
-- 全屏：`WebChromeClient.onShowCustomView` / `onHideCustomView` 切换全屏视图；转屏不重建 Activity
-  （`configChanges`），避免会话被重载；`FLAG_KEEP_SCREEN_ON` 会话期间不锁屏。壳层按视频播放器形态做沉浸全屏：
+- 全屏：`WebChromeClient.onShowCustomView` / `onHideCustomView` 切换全屏视图；壳层固定竖屏
+  （`android:screenOrientation="portrait"`，不随传感器自动旋转），`configChanges` 保留避免配置变化重建 Activity；
+  `FLAG_KEEP_SCREEN_ON` 会话期间不锁屏。壳层按视频播放器形态做沉浸全屏：
   `LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES`（API 28+）+ API 30+ `setDecorFitsSystemWindows(false)` / 旧版
   `SYSTEM_UI_FLAG_LAYOUT_*` 让画面铺到挖孔/圆角后面，并用 `WindowInsetsController`（旧版 `SYSTEM_UI_FLAG_IMMERSIVE_STICKY`）
   隐藏状态栏与导航栏、边缘滑动临时呼出（`onWindowFocusChanged` / `onResume` / `onConfigurationChanged` 重应用）。
@@ -182,7 +185,8 @@ WebCrypto SPAKE2 / `fmac` + 浏览器原生 `RTCPeerConnection` 连 Workbench �
   `app/src/main/res/values/strings.xml`、`app/src/main/res/drawable/ic_launcher.xml`
 - 复用：`apps/desktop/src/renderer/src/remote-viewer/{viewer.js,rtc-common.js,i18n.js,viewer.css}`；其中
   `viewer.js` 的键盘捕获在原子上加了一条：焦点在 `input` / `textarea` / `contenteditable` 时按键留给本机输入框
-  （手机输入面板要用），右键菜单放行 `textarea`。
+  （手机输入面板要用），右键菜单放行 `textarea`；另加 `ppdesk-type-text` 事件监听（手机输入面板「发送」→ ctrl `type`）
+  与 `input-caps` 能力处理。
 - 被控端配套：`apps/desktop/src-tauri/crates/ppdesk-core/src/session.rs`（`valid_peer_platform`）、
   `apps/desktop/src-tauri/crates/ppdesk-core/src/lan.rs`（平台字段）、
   `apps/desktop/src-tauri/crates/ppdesk-host/src/session.rs`（移动 / 浏览器控制端 H.264 兜底）
