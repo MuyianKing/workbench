@@ -185,6 +185,8 @@ importers:
         specifier: ^3.4.2
         version: 3.4.2(typescript@6.0.3)
 
+  apps/desk-web: {}
+
   apps/desktop:
     dependencies:
       '@aiden0z/pptx-renderer':
