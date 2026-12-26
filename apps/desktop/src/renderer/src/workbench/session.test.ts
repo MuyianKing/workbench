@@ -4,9 +4,9 @@ import { terminalKey } from '@workbench/terminal'
 /**
  * 会话这一侧「停止到底停了哪一条」的判定。
  *
- * 一个项目可以同时挂着几条会话（dev server 在跑、又点了一次打包），而卡片上只有一颗「停止」。
- * 早先的实现取「在跑的任意一条」，命中的总是最先起的那条 —— 症状是写着「打包中」按停止，
- * 被停掉的是旁边的 dev server，打包照旧在跑。
+ * 一个项目可以同时挂着几条会话（dev server 在跑、又点了一次打包），卡片与抽屉上的启动 /
+ * 打包 / 安装 / 自定义命令各自管自己的停止：给了 kind 就只停那一类，对不上宁可失败，
+ * 也不能退回去把旁边还在跑的会话停掉。
  *
  * 跑在 node 环境里，没有 window，所以导入前先补一个最小的 Tauri 桥（写法同 state.test.ts）：
  * 这几条用例只需要 spawn_session 回一个 PID，其余通道一律 null。
@@ -81,13 +81,24 @@ describe('停止命中哪一条会话', () => {
     expect(stopped?.args?.sessionId).toBe(terminalKey(id, 'start'))
   })
 
-  /** 界面比实际慢一拍、kind 对不上时不能报错，退回「在跑的任意一条」 */
-  it('kind 没给或对不上时退回最先起的那条', async () => {
+  /** 每颗按钮只管自己那一类：kind 对不上时不误停别的会话 */
+  it('kind 对不上时直接失败，不去停旁边在跑的会话', async () => {
     const id = 'p-fallback'
     await runTwo(id)
     calls.length = 0
 
-    expect((await session.stopOwner(id, 'install')).ok).toBe(true)
+    const result = await session.stopOwner(id, 'install')
+
+    expect(result.ok).toBe(false)
+    expect(calls.some(item => item.command === 'stop_session')).toBe(false)
+  })
+
+  it('没给 kind 时退回最先起的那条（兼容旧调用）', async () => {
+    const id = 'p-nokind'
+    await runTwo(id)
+    calls.length = 0
+
+    expect((await session.stopOwner(id)).ok).toBe(true)
 
     const stopped = calls.find(item => item.command === 'stop_session')
     expect(stopped?.args?.sessionId).toBe(terminalKey(id, 'start'))

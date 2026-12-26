@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { Close, FolderOpened, Operation, Plus, VideoPlay } from '@element-plus/icons-vue'
+import { Close, FolderOpened, Operation, Plus, VideoPause, VideoPlay } from '@element-plus/icons-vue'
 import { commandLabel, customRef, scriptCommandFor, scriptPathFor } from '@workbench/core'
+import { RUNNING_STATUS } from '@workbench/terminal'
 import { ElMessage } from 'element-plus'
 import { computed, ref, watch } from 'vue'
-import { isBusyStatus } from '@/status'
 import { useProjectsStore } from '@/stores/projects'
 import { useTerminalStore } from '@/stores/terminal'
 
@@ -21,11 +21,14 @@ const project = computed(() => store.drawerProject)
 const runtime = computed(() => (project.value
   ? terminal.runtimeOf(project.value.id)
   : null))
+const startRuntime = computed(() => (project.value
+  ? terminal.laneRuntimeOf(project.value.id, 'start')
+  : null))
 const pathValid = computed(() => (project.value
   ? store.isPathValid(project.value.id)
   : true))
-const isBusy = computed(() => isBusyStatus(runtime.value?.status ?? 'idle'))
-const isRunning = computed(() => runtime.value?.status === 'running')
+/** 任一类操作在跑（汇总状态只要有忙碌分项就会落在 running / building / installing） */
+const anyActive = computed(() => RUNNING_STATUS.includes(runtime.value?.status ?? 'idle'))
 
 /** 从磁盘重新读取 scripts 作为下拉候选，保证是项目真实存在的命令 */
 const allScripts = ref<string[]>([])
@@ -117,7 +120,7 @@ const portHint = computed(() => {
   const current = project.value
   if (!current)
     return ''
-  const live = runtime.value?.port
+  const live = startRuntime.value?.port
   const override = current.portOverride
   if (live) {
     return override && override !== live
@@ -170,6 +173,24 @@ function runCustom(index: number): void {
   const current = project.value
   if (current)
     void store.runCustom(current.id, index)
+}
+
+/** 某条自定义命令自己有没有在跑（决定按钮是运行还是停止，各自管各自的） */
+function customRunning(index: number): boolean {
+  const current = project.value
+  return current
+    ? RUNNING_STATUS.includes(terminal.laneRuntimeOf(current.id, `custom:${index}`).status)
+    : false
+}
+
+function onCustom(index: number): void {
+  const current = project.value
+  if (!current)
+    return
+  if (customRunning(index))
+    void store.stop(current.id, `custom:${index}`)
+  else
+    runCustom(index)
 }
 
 /**
@@ -300,11 +321,11 @@ async function browseServe(): Promise<void> {
           <el-button
             class="icon-btn"
             size="small"
-            :icon="VideoPlay"
+            :icon="customRunning(index) ? VideoPause : VideoPlay"
             text
-            :disabled="isBusy || isRunning || !pathValid"
-            aria-label="运行该命令"
-            @click="runCustom(index)"
+            :disabled="!customRunning(index) && (anyActive || !pathValid)"
+            :aria-label="customRunning(index) ? '停止该命令' : '运行该命令'"
+            @click="onCustom(index)"
           />
           <el-button
             class="icon-btn"

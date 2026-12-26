@@ -76,6 +76,8 @@ export interface ProcessTarget {
   name: string
   /** 状态提示里的主语（「项目」「命令」） */
   subject: string
+  /** 这次检测 / 停止针对哪一类操作（项目是启动 / 打包 / 安装 / 自定义命令，独立命令是 command） */
+  lane: TerminalKey
   /** 命令自己配置、或项目上次运行记下的监听端口；没有就退回运行态里记着的那个 */
   port?: number
   /** 没有端口可查时的提示语 */
@@ -113,8 +115,16 @@ function logPortProbeFailure(port: number, target: ProcessTarget, error: string)
 export const useTerminalStore = defineStore('terminal', () => {
   const settingsStore = useSettingsStore()
 
-  /** 项目 / 命令的运行态，键是它们的 id */
+  /** 项目 / 命令的运行态（汇总后的那一份，键是它们的 id；卡片状态胶囊 / 筛选 / 命令卡片读它） */
   const runtimes = reactive<Record<string, RuntimeState>>({})
+  /**
+   * 分项运行态：目标 id → 操作类别 → 该类操作自己的状态。
+   *
+   * 一个项目可以同时挂着几条会话（dev server 在跑、又点了一次打包），运行态必须按类别分开记：
+   * 混成一份时后起的那条会盖掉先起的，卡片上「启动」变成「停止」、停止还停错对象。
+   * 卡片 / 抽屉上的启动、打包、安装、自定义命令按钮各读各的那一项。
+   */
+  const laneRuntimes = reactive<Record<string, Partial<Record<TerminalKey, RuntimeState>>>>({})
   /** 终端表：键是 `${projectId}::${kindKey}` */
   const terminals = reactive<Record<string, TerminalState>>({})
   /** Tab 顺序 = 创建顺序 */
@@ -185,23 +195,110 @@ export const useTerminalStore = defineStore('terminal', () => {
 
   // ---------- 运行态 ----------
 
+  /** 没跑过的分项共享这一份只读空闲态（不参与写入） */
+  const IDLE_LANE: RuntimeState = { status: 'idle' }
+
   function runtimeOf(id: string): RuntimeState {
     if (!runtimes[id])
       runtimes[id] = { status: 'idle' }
     return runtimes[id]
   }
 
+  /** 某一类操作自己的运行态（没跑过就是空闲）；只读，改动走 ensureLane */
+  function laneRuntimeOf(id: string, lane: TerminalKey): RuntimeState {
+    return laneRuntimes[id]?.[lane] ?? IDLE_LANE
+  }
+
+  /** 取（没有就建）某类操作的运行态，供内部写状态 */
+  function ensureLane(id: string, lane: TerminalKey): RuntimeState {
+    let lanes = laneRuntimes[id]
+    if (!lanes) {
+      lanes = {}
+      laneRuntimes[id] = lanes
+    }
+    let state = lanes[lane]
+    if (!state) {
+      state = { status: 'idle' }
+      lanes[lane] = state
+    }
+    return state
+  }
+
+  /** 运行态分项的类别名：start / build / install / command，自定义命令归 custom */
+  function laneKind(lane: TerminalKey): TerminalKind {
+    return lane === 'start' || lane === 'build' || lane === 'install' || lane === 'command'
+      ? lane
+      : 'custom'
+  }
+
+  /** 终端键后缀就是分项键（`${id}::start` → start，`${id}::custom:0` → custom:0） */
+  function laneKeyOfTerminal(terminal: string): TerminalKey {
+    const at = terminal.lastIndexOf('::')
+    return (at === -1
+      ? terminal
+      : terminal.slice(at + 2)) as TerminalKey
+  }
+
+  /** 汇总展示时忙碌分项的优先级：开发服务 > 打包 > 安装 > 独立命令 / 自定义命令 */
+  function laneRank(lane: TerminalKey): number {
+    if (lane === 'start')
+      return 0
+    if (lane === 'build')
+      return 1
+    if (lane === 'install')
+      return 2
+    if (lane === 'command')
+      return 3
+    return 4
+  }
+
+  /**
+   * 把分项状态汇总成目标级运行态（卡片状态胶囊 / 筛选 / 命令卡片读它）。
+   *
+   * 有分项在跑就按优先级取一个（先启动的 dev server，其次打包…）；都没在跑时取最后变化的
+   * 那一项（`lastLane`），状态胶囊才说得出「打包成功」「启动失败」。汇总只读不写分项。
+   */
+  function syncRuntime(id: string, lastLane?: TerminalKey): void {
+    const lanes = laneRuntimes[id]
+    const rt = runtimeOf(id)
+
+    let picked: { lane: TerminalKey, state: RuntimeState } | undefined
+    if (lanes) {
+      const active = (Object.entries(lanes) as Array<[TerminalKey, RuntimeState]>)
+        .filter(([, state]) => RUNNING_STATUS.includes(state.status))
+        .sort(([a], [b]) => laneRank(a) - laneRank(b))
+      const first = active[0]
+      if (first)
+        picked = { lane: first[0], state: first[1] }
+      else if (lastLane && lanes[lastLane])
+        picked = { lane: lastLane, state: lanes[lastLane]! }
+    }
+
+    rt.status = picked?.state.status ?? 'idle'
+    rt.kind = picked
+      ? laneKind(picked.lane)
+      : undefined
+    rt.pid = picked?.state.pid
+    rt.currentCommand = picked?.state.currentCommand
+    rt.startedAt = picked?.state.startedAt
+    rt.durationMs = picked?.state.durationMs
+    rt.exitCode = picked?.state.exitCode
+    rt.port = picked?.state.port
+    rt.external = picked?.state.external
+  }
+
   /** 目标（项目 / 独立命令）被移除时连带清掉它的运行态；直写另一个 store 的对象要经这里 */
   function forgetRuntime(id: string): void {
     delete runtimes[id]
+    delete laneRuntimes[id]
   }
 
-  /** 等一个目标离开运行态（重启时用，避免 stop 之后立刻 start 撞上「已有命令在执行中」） */
-  function waitForIdle(id: string, timeoutMs = 8000): Promise<boolean> {
+  /** 等某一类操作离开运行态（重启时用，避免 stop 之后立刻 start 撞上「已有命令在执行中」） */
+  function waitForIdle(id: string, lane: TerminalKey = 'start', timeoutMs = 8000): Promise<boolean> {
     return new Promise((resolve) => {
       const deadline = Date.now() + timeoutMs
       const tick = (): void => {
-        const status = runtimes[id]?.status ?? 'idle'
+        const status = laneRuntimes[id]?.[lane]?.status ?? 'idle'
         if (!RUNNING_STATUS.includes(status)) {
           resolve(true)
           return
@@ -474,28 +571,34 @@ export const useTerminalStore = defineStore('terminal', () => {
   }
 
   function onStatus(event: ProcessStatusEvent): void {
-    // 终端级状态先取出来：目标级状态要借它认「这次是启动还是打包」（见 RuntimeState.kind）
+    // 终端级状态先取出来：目标级状态要借它认「这次状态来自哪一类」
     const target = terminals[event.terminal]
+    const lane = laneKeyOfTerminal(event.terminal)
+    const laneRt = ensureLane(event.projectId, lane)
 
-    // 目标级状态：卡片 / 抽屉的按钮与指示灯都看这个
-    const rt = runtimeOf(event.projectId)
-    rt.status = event.status
-    rt.pid = event.pid
-    rt.currentCommand = event.currentCommand
-    rt.startedAt = event.startedAt
-    rt.durationMs = event.durationMs
-    rt.exitCode = event.exitCode
-    rt.port = event.port ?? rt.port
-    if (target)
-      rt.kind = target.kind
-    // 事件只可能来自 Workbench 自己的子进程，探测出来的「外部运行」到此为止
-    rt.external = false
+    // 分项级状态：启动 / 打包 / 安装 / 自定义命令各记各的，互不覆盖
+    laneRt.status = event.status
+    laneRt.pid = event.pid
+    laneRt.currentCommand = event.currentCommand
+    laneRt.startedAt = event.startedAt
+    laneRt.durationMs = event.durationMs
+    laneRt.exitCode = event.exitCode
+    laneRt.port = event.port ?? laneRt.port
+    // 事件只可能来自 Workbench 自己的子进程，这一项之前探测出来的「外部运行」到此为止
+    laneRt.external = false
 
-    if (event.status === 'idle' || event.status === 'failed' || event.status === 'success') {
-      rt.startedAt = undefined
+    const ended = event.status === 'idle' || event.status === 'failed' || event.status === 'success'
+    if (ended) {
+      laneRt.startedAt = undefined
       if (event.status !== 'failed')
-        rt.pid = undefined
+        laneRt.pid = undefined
+      // 开发服务结束：端口随会话一起失效（下次启动由日志里认出的新端口写回）
+      if (lane === 'start')
+        laneRt.port = undefined
     }
+
+    // 目标级状态：卡片 / 抽屉 / 筛选读汇总后的那一份
+    syncRuntime(event.projectId, lane)
 
     // 终端级状态：Tab 上的圆点与耗时
     if (!target)
@@ -508,17 +611,12 @@ export const useTerminalStore = defineStore('terminal', () => {
     target.exitCode = event.exitCode
     target.port = event.port ?? target.port
 
-    if (event.status === 'idle' || event.status === 'failed' || event.status === 'success') {
+    if (ended) {
       target.startedAt = undefined
       if (event.status !== 'failed')
         target.pid = undefined
-
-      // 开发服务结束：端口随会话一起失效（下次启动由日志里认出的新端口写回）。
-      // 只认「启动」这条会话 —— 打包 / 安装也共用项目运行态，别把旁边跑着的 dev server 端口抹掉。
-      if (target.kind === 'start') {
-        rt.port = undefined
+      if (target.kind === 'start')
         target.port = undefined
-      }
     }
 
     if (RUNNING_STATUS.includes(event.status))
@@ -576,7 +674,7 @@ export const useTerminalStore = defineStore('terminal', () => {
    * false，调用方直接中止启动。端口空着但本地还记着「外部运行中」时，顺手把状态收回来。
    * 项目启动与命令卡片启动共用这一套，两边的确认文案与行为才一致。
    */
-  async function ensurePortFree(port: number | undefined, rt: RuntimeState): Promise<boolean> {
+  async function ensurePortFree(id: string, lane: TerminalKey, port: number | undefined): Promise<boolean> {
     if (!port)
       return true
 
@@ -587,6 +685,7 @@ export const useTerminalStore = defineStore('terminal', () => {
       return true
     }
     const info = check.data
+    const rt = ensureLane(id, lane)
     if (!info.inUse) {
       if (rt.external) {
         // 端口已经空出来，之前探测到的「外部运行中」不再成立
@@ -594,6 +693,7 @@ export const useTerminalStore = defineStore('terminal', () => {
         rt.external = false
         rt.pid = undefined
         rt.port = undefined
+        syncRuntime(id, lane)
       }
       return true
     }
@@ -618,7 +718,7 @@ export const useTerminalStore = defineStore('terminal', () => {
    * 检测一个目标是否已经在运行。判据是端口占用：优先用它配置的端口，
    * 没配置就回退到本次会话里从启动日志识别到的那个。
    *
-   * 命中的运行态打上 external 标记 —— 这种进程没有 Workbench 的句柄，也没有日志，
+   * 命中的分项打上 external 标记 —— 这种进程没有 Workbench 的句柄，也没有日志，
    * 卡片上的「停止」会改成按端口结束。
    *
    * silent 用于启动时的批量检测：只更新状态，不打扰用户。
@@ -627,7 +727,7 @@ export const useTerminalStore = defineStore('terminal', () => {
     target: ProcessTarget,
     options: { silent?: boolean } = {},
   ): Promise<DetectResult> {
-    const rt = runtimeOf(target.id)
+    const rt = ensureLane(target.id, target.lane)
     // Workbench 自己启动的进程，状态本来就准，不必再探；
     // 而探测出来的「外部运行中」只是个快照，要重新确认（服务可能已经被人停了）
     if (!rt.external && RUNNING_STATUS.includes(rt.status)) {
@@ -658,6 +758,7 @@ export const useTerminalStore = defineStore('terminal', () => {
       rt.external = true
       rt.port = port
       rt.pid = info.pid ?? undefined
+      syncRuntime(target.id, target.lane)
       if (!options.silent) {
         notifySuccess(
           `端口 ${port} 已被 ${describeHolder(info)} 占用，${target.subject}已在运行`,
@@ -672,6 +773,7 @@ export const useTerminalStore = defineStore('terminal', () => {
       rt.external = false
       rt.pid = undefined
       rt.port = undefined
+      syncRuntime(target.id, target.lane)
     }
     if (!options.silent)
       notifyInfo(`端口 ${port} 空闲，${target.subject}未在运行`)
@@ -683,16 +785,16 @@ export const useTerminalStore = defineStore('terminal', () => {
    *
    * 探测到的外部服务没有进程句柄，只能按端口结束 —— 杀的是 Workbench 之外的进程，
    * 所以先确认一次。真正的停止动作由调用方给：项目与命令走的是不同的通道
-   * （项目按「当前在跑的那条」，命令只有一条）。
+   * （项目按目标类别命中对应会话，命令只有一条）。
    */
   async function stopTarget(
     target: ProcessTarget,
     stop: () => Promise<Result<null>>,
   ): Promise<boolean> {
-    const rt = runtimes[target.id]
+    const rt = laneRuntimes[target.id]?.[target.lane]
 
-    // 按端口结束的前提是「界面此刻显示的就是那条外部服务」。运行态已经翻成打包 / 安装时，
-    // 旁边还留着的 dev server 不该被这颗「停止」干掉 —— 那一类是 Workbench 自己的会话，有句柄，走下面的 stop()。
+    // 按端口结束只针对「这一类是外部探测出来的那份运行态」：同一项目里别的类别
+    // （打包 / 安装 / 另一条会话）照旧走下面的 stop()。
     if (rt?.external && rt.port && rt.status === 'running') {
       const agreed = await confirmAction(
         `将结束【${target.name}】占用【${rt.port}】端口。确定吗？`,
@@ -711,6 +813,7 @@ export const useTerminalStore = defineStore('terminal', () => {
       rt.external = false
       rt.pid = undefined
       rt.port = undefined
+      syncRuntime(target.id, target.lane)
       return true
     }
 
@@ -729,11 +832,12 @@ export const useTerminalStore = defineStore('terminal', () => {
    * 时不要用 —— 那可能是服务还没起来，不是启动失败。
    */
   function failStart(id: string): void {
-    const rt = runtimeOf(id)
+    const rt = ensureLane(id, 'start')
     rt.status = 'failed'
     rt.external = false
     rt.pid = undefined
     rt.startedAt = undefined
+    syncRuntime(id, 'start')
 
     for (const target of terminalsOfProject(id)) {
       if (target.kind !== 'start')
@@ -788,6 +892,8 @@ export const useTerminalStore = defineStore('terminal', () => {
     // 运行态
     runtimes,
     runtimeOf,
+    laneRuntimeOf,
+    laneKind,
     forgetRuntime,
     waitForIdle,
     // 终端

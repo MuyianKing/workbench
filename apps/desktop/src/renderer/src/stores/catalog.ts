@@ -296,6 +296,7 @@ export const useCatalogStore = defineStore('catalog', () => {
       id: entry.id,
       name: entry.name,
       subject: '命令',
+      lane: 'command',
       noPortHint: '这条命令没有配置监听端口，无法检测运行状态',
       busyHint: '命令正在运行，无需检测',
     }
@@ -307,8 +308,8 @@ export const useCatalogStore = defineStore('catalog', () => {
     if (!entry)
       return
 
-    const rt = terminal.runtimeOf(id)
-    if (!(await terminal.ensurePortFree(entry.port ?? rt.port, rt)))
+    const rt = terminal.laneRuntimeOf(id, 'command')
+    if (!(await terminal.ensurePortFree(id, 'command', entry.port ?? rt.port)))
       return
 
     terminal.focusTerminal(id, 'command')

@@ -1,5 +1,5 @@
 import type { ProjectSort } from '@workbench/core'
-import type { ProcessTarget } from './terminal'
+import type { ProcessTarget, TerminalKey } from './terminal'
 
 import type { ActivityBreakdown, ActivityCounts, ActivityView, AddProjectInput, CustomCommand, PackageManager, ProcessStatusEvent, Project, ProjectGroup, ProjectPatch, ProjectType, ScanResult } from '@/types'
 import { backfillProjectColors as backfillColors, customRef, customRefIndex, delay, devServerUrl, projectTypeOf, reorderById, sanitizeProjectSort } from '@workbench/core'
@@ -608,11 +608,12 @@ export const useProjectsStore = defineStore('projects', () => {
    * 与命令的差别只有这四句文案 —— 检测与停止的实现是同一份（见 terminal store 的
    * detectTarget / stopTarget），拆开之前两边是两段各 45 行的镜像代码。
    */
-  function targetOf(project: Project): ProcessTarget {
+  function targetOf(project: Project, lane: TerminalKey = 'start'): ProcessTarget {
     return {
       id: project.id,
       name: project.name,
       subject: '项目',
+      lane,
       noPortHint: '这个项目还没有记下监听端口：启动一次后会自动识别，之后才能检测',
       busyHint: '项目正在执行 Workbench 启动的命令，无需检测',
     }
@@ -702,8 +703,8 @@ export const useProjectsStore = defineStore('projects', () => {
       if (attempt > 0)
         await delay(START_VERIFY_INTERVAL_MS)
 
-      const rt = terminal.runtimeOf(id)
-      if (rt.kind !== 'start' || rt.status !== 'success')
+      const rt = terminal.laneRuntimeOf(id, 'start')
+      if (rt.status !== 'success')
         return
 
       const result = await terminal.detectTarget({
@@ -719,8 +720,8 @@ export const useProjectsStore = defineStore('projects', () => {
         return // 探测失败，端口状态未知，保持原样
     }
 
-    const rt = terminal.runtimeOf(id)
-    if (rt.kind !== 'start' || rt.status !== 'success')
+    const rt = terminal.laneRuntimeOf(id, 'start')
+    if (rt.status !== 'success')
       return
 
     terminal.failStart(id)
@@ -747,8 +748,8 @@ export const useProjectsStore = defineStore('projects', () => {
 
     // 先看手动配置 / 上一次记下的端口，其次用本次会话里从启动日志识别到的那个。
     // 都没有就静默跳过 —— 不知道端口就无从检测占用。
-    const rt = terminal.runtimeOf(id)
-    if (!(await terminal.ensurePortFree(portOf(project) ?? rt.port, rt)))
+    const rt = terminal.laneRuntimeOf(id, 'start')
+    if (!(await terminal.ensurePortFree(id, 'start', portOf(project) ?? rt.port)))
       return
 
     terminal.focusTerminal(id, 'start')
@@ -777,18 +778,24 @@ export const useProjectsStore = defineStore('projects', () => {
       notifyError(result.error ?? '打包失败')
   }
 
-  /** 停止项目；外部启动的那种按端口结束，先确认一次（实现见 terminal store） */
-  async function stop(id: string): Promise<boolean> {
+  /**
+   * 停止项目上的某一类操作（启动 / 打包 / 安装 / 某条自定义命令）。
+   *
+   * 卡片与抽屉上每颗按钮只停自己那一类：dev server 还在跑时按「停止打包」不会误杀它，
+   * 反过来也一样。外部启动的那种按端口结束，先确认一次（实现见 terminal store）。
+   */
+  async function stop(id: string, lane: TerminalKey = 'start'): Promise<boolean> {
     const project = findProject(id)
     if (!project)
       return false
 
-    // 卡片显示的是哪一类操作就停哪一类：一个项目可以同时挂着 dev server 和一次打包
-    const rt = terminal.runtimeOf(id)
-    const kind = rt.kind
     // 停在应用之外启动的那种：端口线索随结束一起清掉（Workbench 自己的会话由 onProjectStatus 清）
+    const rt = terminal.laneRuntimeOf(id, lane)
     const external = rt.external === true
-    const stopped = await terminal.stopTarget(targetOf(project), () => window.workbench.stop(id, kind))
+    const stopped = await terminal.stopTarget(
+      targetOf(project, lane),
+      () => window.workbench.stop(id, terminal.laneKind(lane)),
+    )
     if (stopped && external)
       setProjectPort(id, undefined)
     return stopped
@@ -846,16 +853,16 @@ export const useProjectsStore = defineStore('projects', () => {
 
   /** 重启：停止并等进程真正退出后再启动，不再靠固定延时赌时序 */
   async function restart(id: string): Promise<void> {
-    const rt = terminal.runtimes[id]
-    if (rt && RUNNING_STATUS.includes(rt.status)) {
+    const rt = terminal.laneRuntimeOf(id, 'start')
+    if (RUNNING_STATUS.includes(rt.status)) {
       if (rt.external) {
         // 外部进程没有退出事件可等，结束成功与否看 stop 的返回值
-        if (!(await stop(id)))
+        if (!(await stop(id, 'start')))
           return
       }
       else {
-        await window.workbench.stop(id, rt.kind)
-        if (!(await terminal.waitForIdle(id))) {
+        await window.workbench.stop(id, 'start')
+        if (!(await terminal.waitForIdle(id, 'start'))) {
           notifyError('停止超时，请稍后再试')
           return
         }
@@ -923,7 +930,7 @@ export const useProjectsStore = defineStore('projects', () => {
    */
   async function openInBrowser(id: string): Promise<void> {
     const project = findProject(id)
-    const port = terminal.runtimeOf(id).port ?? (project
+    const port = terminal.laneRuntimeOf(id, 'start').port ?? (project
       ? portOf(project)
       : undefined)
     if (!port)

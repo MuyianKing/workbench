@@ -3,12 +3,13 @@ import type { CardTone } from '@/status'
 import type { Project, ProjectStatus } from '@/types'
 import { Box, Download, MoreFilled, Refresh, Search, Share, VideoPause, VideoPlay } from '@element-plus/icons-vue'
 import { commandLabel, devServerUrl, PROJECT_TYPE_LABELS, projectColorVar, projectTypeOf, sanitizeProjectColor } from '@workbench/core'
+import { RUNNING_STATUS } from '@workbench/terminal'
 import { computed, ref } from 'vue'
 import BaseCard from '@/components/BaseCard.vue'
 import { useWallClock } from '@/composables/use-wall-clock'
 import { DRAG_MIME } from '@/drag-mime'
 import { formatClock, formatDurationMs } from '@/format'
-import { isBusyStatus, statusMeta } from '@/status'
+import { statusMeta } from '@/status'
 import { useProjectsStore } from '@/stores/projects'
 import { useTerminalStore } from '@/stores/terminal'
 
@@ -20,6 +21,10 @@ const terminal = useTerminalStore()
 const { clock } = useWallClock()
 
 const runtime = computed(() => terminal.runtimeOf(props.project.id))
+/** 启动 / 打包 / 安装各读自己那一份运行态：互不覆盖，各有各的停止入口 */
+const startRuntime = computed(() => terminal.laneRuntimeOf(props.project.id, 'start'))
+const buildRuntime = computed(() => terminal.laneRuntimeOf(props.project.id, 'build'))
+const installRuntime = computed(() => terminal.laneRuntimeOf(props.project.id, 'install'))
 const status = computed<ProjectStatus>(() => runtime.value?.status ?? 'idle')
 const pathValid = computed(() => store.isPathValid(props.project.id))
 /** 目录失效优先于运行态展示，避免对着一张点了必然失败的卡片操作 */
@@ -41,8 +46,13 @@ const buildOptions = computed(() =>
     label: commandLabel(name, props.project.scripts.custom ?? []),
   })),
 )
-const isBusy = computed(() => isBusyStatus(status.value))
-const isRunning = computed(() => status.value === 'running')
+const startRunning = computed(() => startRuntime.value.status === 'running')
+const building = computed(() => buildRuntime.value.status === 'building')
+const installing = computed(() => installRuntime.value.status === 'installing')
+/** 有任一类操作在跑（汇总状态只要有忙碌分项就会落在 running / building / installing） */
+const anyActive = computed(() => RUNNING_STATUS.includes(status.value))
+/** 构建 / 安装中整卡点开抽屉让位（沿用原来的忙碌态处理） */
+const isBusy = computed(() => building.value || installing.value)
 /** git pull 进行中：更多按钮转圈，菜单里那一项禁用，避免连点两次 pull */
 const pulling = computed(() => store.isPulling(props.project.id))
 
@@ -87,10 +97,10 @@ const elapsedLabel = computed(() => (status.value === 'success'
  * （端口被占时 Vite 这类会自己往上找一个）。两个都没有就没什么可打开的，入口不画。
  * **只画给跑着的项目**：这是地址，不是「这个项目在哪」。
  */
-const displayPort = computed(() => runtime.value?.port ?? props.project.portOverride ?? props.project.port)
+const displayPort = computed(() => startRuntime.value.port ?? props.project.portOverride ?? props.project.port)
 
 const devUrl = computed(() => {
-  if (!isRunning.value)
+  if (!startRunning.value)
     return ''
   const port = displayPort.value
   return port
@@ -110,6 +120,19 @@ function onBuild(script?: unknown): void {
   void store.build(props.project.id, typeof script === 'string'
     ? script
     : undefined)
+}
+
+/** 安装按钮：平时安装依赖，安装中点一下变成停止安装 */
+function onInstall(): void {
+  if (installing.value)
+    void store.stop(props.project.id, 'install')
+  else
+    void store.install(props.project.id)
+}
+
+/** 某条自定义命令自己有没有在跑（决定菜单项是「运行」还是「停止」） */
+function customRunning(index: number): boolean {
+  return RUNNING_STATUS.includes(terminal.laneRuntimeOf(props.project.id, `custom:${index}`).status)
 }
 
 function restart(): void {
@@ -143,7 +166,11 @@ function onMore(command: string): void {
   const id = props.project.id
 
   if (command.startsWith('custom:')) {
-    void store.runCustom(id, Number(command.slice('custom:'.length)))
+    const index = Number(command.slice('custom:'.length))
+    if (customRunning(index))
+      void store.stop(id, `custom:${index}`)
+    else
+      void store.runCustom(id, index)
     return
   }
 
@@ -234,8 +261,9 @@ function onMore(command: string): void {
 
     <template #bottom>
       <footer class="card__actions" @click.stop>
-        <template v-if="isRunning">
-          <el-button size="small" :icon="VideoPause" @click="store.stop(project.id)">
+        <!-- 启动：自己的停止 / 重启只管 dev server，不和打包共用 -->
+        <template v-if="startRunning">
+          <el-button size="small" :icon="VideoPause" @click="store.stop(project.id, 'start')">
             停止
           </el-button>
           <el-tooltip content="重启" placement="top" :show-after="400">
@@ -248,15 +276,6 @@ function onMore(command: string): void {
             />
           </el-tooltip>
         </template>
-        <!-- 安装 / 打包进行中也给一个停止入口，否则长命令卡住时只能干等 -->
-        <el-button
-          v-else-if="isBusy"
-          size="small"
-          :icon="VideoPause"
-          @click="store.stop(project.id)"
-        >
-          停止
-        </el-button>
         <el-tooltip
           v-else
           :content="project.scripts.serve ? '启动开发服务' : '未配置启动命令'"
@@ -267,20 +286,30 @@ function onMore(command: string): void {
             type="primary"
             size="small"
             :icon="VideoPlay"
-            :disabled="isBusy || !pathValid || !project.scripts.serve"
+            :disabled="installing || !pathValid || !project.scripts.serve"
             @click="store.start(project.id)"
           >
             启动
           </el-button>
         </el-tooltip>
 
-        <!-- 只有一条打包命令时下拉没有意义，直接一个按钮；多条才给 split-button 切换。
-           两种形态共用同一个 .build-label，保证外观一致，也跟详情页的打包按钮对齐 -->
+        <!-- 打包：打包中自己变成停止（只停打包），不占用启动那一颗；
+             只有一条打包命令时下拉没有意义，直接一个按钮；多条才给 split-button 切换。
+             两种形态共用同一个 .build-label，保证外观一致，也跟详情页的打包按钮对齐 -->
         <el-button
-          v-if="project.scripts.build.length <= 1"
+          v-if="building"
           class="build-btn"
           size="small"
-          :disabled="isBusy || !pathValid || !project.scripts.build.length"
+          :icon="VideoPause"
+          @click="store.stop(project.id, 'build')"
+        >
+          停止打包
+        </el-button>
+        <el-button
+          v-else-if="project.scripts.build.length <= 1"
+          class="build-btn"
+          size="small"
+          :disabled="installing || !pathValid || !project.scripts.build.length"
           @click="onBuild()"
         >
           <span class="build-label"><el-icon><Box /></el-icon>打包</span>
@@ -291,7 +320,7 @@ function onMore(command: string): void {
           class="build-split"
           split-button
           size="small"
-          :disabled="isBusy || !pathValid || !project.scripts.build.length"
+          :disabled="installing || !pathValid || !project.scripts.build.length"
           @click="onBuild()"
           @command="onBuild"
         >
@@ -325,15 +354,14 @@ function onMore(command: string): void {
           />
         </el-tooltip>
 
-        <el-tooltip content="安装依赖" placement="top" :show-after="400">
+        <el-tooltip :content="installing ? '停止安装' : '安装依赖'" placement="top" :show-after="400">
           <el-button
             class="icon-btn"
             size="small"
-            :icon="Download"
-            :loading="status === 'installing'"
-            :disabled="isBusy || isRunning || !pathValid || project.hasPackageJson === false"
-            aria-label="安装依赖"
-            @click="store.install(project.id)"
+            :icon="installing ? VideoPause : Download"
+            :disabled="!installing && (anyActive || !pathValid || project.hasPackageJson === false)"
+            :aria-label="installing ? '停止安装' : '安装依赖'"
+            @click="onInstall"
           />
         </el-tooltip>
 
@@ -378,10 +406,10 @@ function onMore(command: string): void {
                   v-for="(item, index) in project.scripts.custom"
                   :key="`${item.name}-${index}`"
                   :command="`custom:${index}`"
-                  :disabled="isBusy || isRunning || !pathValid"
+                  :disabled="!customRunning(index) && (anyActive || !pathValid)"
                   divided
                 >
-                  运行 {{ item.name }}
+                  {{ customRunning(index) ? `停止 ${item.name}` : `运行 ${item.name}` }}
                 </el-dropdown-item>
               </template>
               <el-dropdown-item command="remove" divided>

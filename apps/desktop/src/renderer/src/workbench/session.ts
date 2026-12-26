@@ -514,11 +514,11 @@ async function stopTerminal(terminal: string): Promise<Result<null>> {
 }
 
 /**
- * 停止某个项目当前在跑的那条命令。
+ * 停止项目上某一类正在跑的命令。
  *
- * 一个项目可以同时挂着几条会话（dev server 在跑、又点了一次打包），所以给了 `kind`
- * 就只停那一类 —— 卡片上写着「打包中」，那颗「停止」就得停掉打包，而不是最先起的那条。
- * 没给、或那一类已经不在了（界面比实际慢一拍），才退回「在跑的任意一条」。
+ * 一个项目可以同时挂着几条会话（dev server 在跑、又点了一次打包），给了 `kind` 就只停那一类；
+ * 那一类没在跑就直接失败，**不退回「在跑的任意一条」** —— 否则点「停止打包」会误杀旁边的
+ * dev server。只有没给 `kind`（兼容旧调用）时才停最先起的那条。
  */
 export function stopOwner(projectId: string, kind?: TerminalKind): Promise<Result<null>> {
   const owned = [
@@ -526,8 +526,13 @@ export function stopOwner(projectId: string, kind?: TerminalKind): Promise<Resul
   ].filter(meta => meta.projectId === projectId)
   if (!owned.length)
     return Promise.resolve(fail('该项目当前没有在运行的命令'))
-  const target = owned.find(meta => meta.kind === kind) ?? owned[0]
-  return stopTerminal(target.terminal)
+  if (kind) {
+    const target = owned.find(meta => meta.kind === kind)
+    if (!target)
+      return Promise.resolve(fail('该项目当前没有在运行这一类命令'))
+    return stopTerminal(target.terminal)
+  }
+  return stopTerminal(owned[0].terminal)
 }
 
 /** 停止某条独立命令 */

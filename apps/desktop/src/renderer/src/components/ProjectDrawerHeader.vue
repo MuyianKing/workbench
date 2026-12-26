@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { Box, Close, Download, FolderOpened, Refresh, VideoPause, VideoPlay } from '@element-plus/icons-vue'
 import { commandLabel } from '@workbench/core'
+import { RUNNING_STATUS } from '@workbench/terminal'
 import { computed } from 'vue'
-import { isBusyStatus, STATUS_META, statusLabel } from '@/status'
+import { STATUS_META, statusLabel } from '@/status'
 import { useProjectsStore } from '@/stores/projects'
 import { useTerminalStore } from '@/stores/terminal'
 
@@ -23,9 +24,20 @@ const project = computed(() => store.drawerProject)
 const runtime = computed(() => (project.value
   ? terminal.runtimeOf(project.value.id)
   : null))
+const startRuntime = computed(() => (project.value
+  ? terminal.laneRuntimeOf(project.value.id, 'start')
+  : null))
+const buildRuntime = computed(() => (project.value
+  ? terminal.laneRuntimeOf(project.value.id, 'build')
+  : null))
+const installRuntime = computed(() => (project.value
+  ? terminal.laneRuntimeOf(project.value.id, 'install')
+  : null))
 const status = computed(() => runtime.value?.status ?? 'idle')
-const isBusy = computed(() => isBusyStatus(status.value))
-const isRunning = computed(() => status.value === 'running')
+const startRunning = computed(() => startRuntime.value?.status === 'running')
+const building = computed(() => buildRuntime.value?.status === 'building')
+const installing = computed(() => installRuntime.value?.status === 'installing')
+const anyActive = computed(() => RUNNING_STATUS.includes(status.value))
 const pathValid = computed(() => (project.value
   ? store.isPathValid(project.value.id)
   : true))
@@ -35,6 +47,29 @@ function restart(): void {
   const current = project.value
   if (current)
     void store.restart(current.id)
+}
+
+function stopStart(): void {
+  const current = project.value
+  if (current)
+    void store.stop(current.id, 'start')
+}
+
+function stopBuild(): void {
+  const current = project.value
+  if (current)
+    void store.stop(current.id, 'build')
+}
+
+/** 安装按钮：平时安装依赖，安装中点一下变成停止安装 */
+function toggleInstall(): void {
+  const current = project.value
+  if (!current)
+    return
+  if (installing.value)
+    void store.stop(current.id, 'install')
+  else
+    void store.install(current.id)
 }
 
 function onBuild(script?: unknown): void {
@@ -85,14 +120,10 @@ const buildOptions = computed(() =>
       </el-button>
     </div>
 
-    <!-- 主操作 -->
+    <!-- 主操作：启动 / 打包 / 安装各管各自那一类，谁在跑谁自己变成停止 -->
     <div class="drawer__actions">
-      <!-- 安装 / 打包进行中：只能停，不能启动，否则按钮全是灰的没处下手 -->
-      <el-button v-if="isBusy" size="small" :icon="VideoPause" @click="store.stop(project.id)">
-        停止
-      </el-button>
-      <template v-else-if="isRunning">
-        <el-button size="small" :icon="VideoPause" @click="store.stop(project.id)">
+      <template v-if="startRunning">
+        <el-button size="small" :icon="VideoPause" @click="stopStart">
           停止
         </el-button>
         <el-button size="small" :icon="Refresh" @click="restart">
@@ -104,16 +135,25 @@ const buildOptions = computed(() =>
         size="small"
         type="primary"
         :icon="VideoPlay"
-        :disabled="!pathValid || !project.scripts.serve"
+        :disabled="installing || !pathValid || !project.scripts.serve"
         @click="store.start(project.id)"
       >
         启动
       </el-button>
 
+      <el-button
+        v-if="building"
+        size="small"
+        :icon="VideoPause"
+        @click="stopBuild"
+      >
+        停止打包
+      </el-button>
       <el-dropdown
+        v-else
         split-button
         size="small"
-        :disabled="isBusy || isRunning || !pathValid || !project.scripts.build.length"
+        :disabled="installing || !pathValid || !project.scripts.build.length"
         @click="onBuild()"
         @command="onBuild"
       >
@@ -134,12 +174,11 @@ const buildOptions = computed(() =>
 
       <el-button
         size="small"
-        :icon="Download"
-        :loading="status === 'installing'"
-        :disabled="isBusy || isRunning || !pathValid || project.hasPackageJson === false"
-        @click="store.install(project.id)"
+        :icon="installing ? VideoPause : Download"
+        :disabled="!installing && (anyActive || !pathValid || project.hasPackageJson === false)"
+        @click="toggleInstall"
       >
-        安装依赖
+        {{ installing ? '停止安装' : '安装依赖' }}
       </el-button>
     </div>
   </template>
