@@ -123,6 +123,9 @@ windows-sys = { version = "0.61", features = [
     # 不引日期格式化 crate
     "Win32_System_SystemInformation",
     "Win32_System_Threading",
+    # 手机端快捷指令「一键关机」（InitiateSystemShutdownExW / OpenProcessToken）：只给已有的
+    # windows-sys 加 feature，不新增 crate / 编译单元
+    "Win32_System_Shutdown",
     # 远程协助开机服务（remote_service.rs）：SCM 服务注册与监督（Services）、交互会话 / 控制台会话
     # （RemoteDesktop）、进程树枚举（Diagnostics_ToolHelp）—— 只给已有的 windows-sys 加 feature，
     # 不新增 crate / 编译单元。

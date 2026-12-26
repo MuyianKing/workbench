@@ -22,6 +22,12 @@ export interface AsrIndicatorSnapshot {
   copied: boolean
 }
 
+/** 拖面板边缘松手后的结果：width 是最终逻辑像素宽度；cancelled = Esc 放弃、窗口已退回起手宽度 */
+export interface QuickPanelDragResult {
+  width: number
+  cancelled: boolean
+}
+
 export interface SystemChannel {
   /**
    * 渲染层未捕获异常 → Rust 的 error.log。入口上的 `onerror` / `unhandledrejection` /
@@ -144,10 +150,35 @@ export interface SystemChannel {
   onUpdateProgress: (fn: (progress: UpdateProgress) => void) => () => void
 
   /**
-   * 按当前设置重新装一遍全部全局快捷键（唤起窗口 / 截图 / 语音识别）。
-   * 三条一起装是插件的硬要求（见 main.rs 的 register_hotkeys），所以只能在改动之后整批重来。
+   * 按当前设置重新装一遍全部全局快捷键（唤起窗口 / 截图 / 语音识别 / 隐私屏 / 快捷面板）。
+   * 五条一起装是插件的硬要求（见 main.rs 的 register_hotkeys），所以只能在改动之后整批重来。
    */
   applyHotkeys: () => Promise<Result<null>>
+
+  /**
+   * 快捷面板（见 docs/modules/quick-panel.md）：一扇独立的置顶无边框小窗（不动主窗口）。
+   * width / height 是逻辑像素；Rust 按光标所在屏的工作区夹顶并居左 / 居右摆放。
+   * `fill` 为真时高度撑满工作区可用高度（面板里至少有一行自适应）。
+   */
+  openQuickPanel: (width: number, height: number, fill?: boolean) => Promise<Result<null>>
+  /** 面板开着时实时改宽高（拖边缘 / 卡片或宽度变了）；fill 同 openQuickPanel，anchor 是钉住不动的那条竖边 */
+  resizeQuickPanel: (width: number, height: number, fill?: boolean, anchor?: 'left' | 'right') => Promise<Result<null>>
+  /**
+   * 按住面板左右边缘开始拖宽：Rust 在 worker 线程里按光标位移直接搬窗口直到松手，
+   * 回最终宽度（逻辑像素）—— 不走逐帧 JS↔IPC 往返，拖起来才跟手。
+   */
+  resizeQuickPanelDrag: (side: 'left' | 'right') => Promise<Result<QuickPanelDragResult>>
+  /** 收起面板并隐藏窗口（滑出动画；与主窗口无关，主窗口完全不受影响） */
+  closeQuickPanel: () => Promise<Result<null>>
+  /** 全局快捷键触发的开 / 关请求（开关决定权在渲染层） */
+  onQuickPanelToggle: (fn: () => void) => () => void
+  /** Rust 侧收起面板（主窗口热键 / 托盘 / 关窗等）后通知渲染层复位界面 */
+  onQuickPanelClosed: (fn: () => void) => () => void
+
+  /** 开关隐私屏（本机黑、远程可见），返回切换后的状态 */
+  togglePrivacyScreen: () => Promise<Result<boolean>>
+  /** 隐私屏当前是否开启（顶栏按钮图标与状态用） */
+  privacyScreenActive: () => Promise<boolean>
 
   /** 语音识别的凭据是否齐全（读 oauth.local.json 内嵌配置；设置页显示状态用） */
   asrConfigState: () => Promise<Result<AsrConfigState>>

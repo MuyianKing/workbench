@@ -11,6 +11,10 @@ tag 不住在源码里，所以版本必须在打 tag 之前就真的写进仓�
 就是那个版本，本地 `pnpm run dist` 打的包不会与发布包同名不同版本。整套动作固化在
 `.agents/skills/release-version/SKILL.md`（写 CHANGELOG → bump → 本地全量校验 → 推 main → 等 CI 绿 → 打 tag → 盯发布）。
 
+本机还要有 GitHub CLI（`gh`，等 CI 与查 Release 用），通过 `winget install --id GitHub.cli --scope user` 安装；
+token 不另存，从 `git credential fill` 取后导出 `GH_TOKEN`（具体命令见技能第 6 步）。技能里记了本机实际安装路径与
+`databaseId` 的模板格式坑（`printf "%.0f"`，否则科学计数法 `gh run view` 认不了）。
+
 ```bash
 pnpm run bump 0.6.1     # 写进根 package.json / apps/desktop/package.json / tauri.conf.json /
                         # Cargo.toml + Cargo.lock，并把 CHANGELOG 的「未发布」升成「[0.6.1] - 今天」；

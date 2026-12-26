@@ -37,8 +37,8 @@ pub const MAX_SIGNAL_BYTES: usize = 60 * 1024;
 
 const RESERVED_KINDS: [&str; 3] = ["challenge", "auth", "auth-result"];
 /// punch：端口预测打洞的目标（控制端公网出口），见 ppdesk-rtc 的 portpredict
-pub const VIEWER_KINDS: [&str; 5] = ["answer", "ice", "hangup", "punch", "renegotiate"];
-pub const HOST_KINDS: [&str; 3] = ["offer", "ice", "hangup"];
+pub const VIEWER_KINDS: [&str; 6] = ["answer", "ice", "hangup", "punch", "renegotiate", "host-action"];
+pub const HOST_KINDS: [&str; 4] = ["offer", "ice", "hangup", "host-action-state"];
 /// 原生控制端出错结束时交给页面的原因（页面没有对应的代码，按「原因：…」原样显示）
 pub fn native_failed_reason() -> &'static str {
     pick("本机画面播放出错，请点击「重新连接」", "This computer failed to play the picture. Click \"Reconnect\".")
@@ -140,6 +140,11 @@ pub enum Effect {
     HostSignal {
         conn_id: String,
         data: Value,
+    },
+    /// 手机端快捷指令（已通过 SPAKE2 认证的被控会话）：privacy / shutdown
+    HostAction {
+        conn_id: String,
+        action: String,
     },
     HostStop {
         conn_id: String,
@@ -878,11 +883,11 @@ impl SessionManager {
                         let saved = self.remember_password(i, via, matched);
                         out.insert("pwSaved".into(), json!(saved));
                     }
-                    out.insert("autoAuth".into(), json!(auto));
-                    self.controllers[i].pending_pw = None;
-                    // 告诉服务器会话已建立（与 host 一致，信令重连后也会重发 session-active）
-                    self.transport.send(&json!({"type": "session-active", "connId": conn_id}));
-                    self.changed();
+                out.insert("autoAuth".into(), json!(auto));
+                self.controllers[i].pending_pw = None;
+                // 告诉服务器会话已建立（与 host 一致，信令重连后也会重发 session-active）
+                self.transport.send(&json!({"type": "session-active", "connId": conn_id}));
+                self.changed();
                 }
                 self.deliver_viewer(&conn_id, Value::Object(out));
             }
@@ -1622,6 +1627,15 @@ impl SessionManager {
             self.on_host_auth(&conn_id, data);
             return;
         }
+        // 手机端快捷指令：走已通过 SPAKE2 认证的被控会话，
+        // 校验命令白名单后交给 Effect::HostAction，不依赖 WebRTC 数据通道建立。
+        if kind == "host-action" {
+            let action = data.get("action").and_then(|a| a.as_str()).unwrap_or("");
+            if matches!(action, "privacy" | "shutdown") && self.hosts[i].state == HState::Active {
+                self.fx(Effect::HostAction { conn_id: conn_id.clone(), action: action.into() });
+            }
+            return;
+        }
         let st = self.hosts[i].state;
         if kind == "hangup" && st != HState::Active {
             // 控制端在验证阶段放弃：立即释放待验证名额
@@ -1691,6 +1705,18 @@ impl SessionManager {
             "iceServers": self.ice_for(h.relay_full, h.lan),
             "quality": self.store.data.default_quality,
         }))
+    }
+
+    /// 被控端主动回报快捷指令后的状态（如隐私屏已开 / 已关），经信令发给控制端
+    pub fn host_report_action_state(&mut self, conn_id: &str, action: &str, active: bool) {
+        if !matches!(action, "privacy" | "shutdown") {
+            return;
+        }
+        let Some(i) = self.host_idx(conn_id) else { return };
+        if self.hosts[i].state != HState::Active {
+            return;
+        }
+        self.send_signal(conn_id, json!({"kind": "host-action-state", "action": action, "active": active}));
     }
 
     /// 管线发出的 signal（offer 由这里附 fmac）

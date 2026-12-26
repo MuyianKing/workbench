@@ -25,6 +25,8 @@ import AsrPane from './settings/AsrPane.vue'
 import CapturePane from './settings/CapturePane.vue'
 import GeneralPane from './settings/GeneralPane.vue'
 import MenuPane from './settings/MenuPane.vue'
+import PrivacyPane from './settings/PrivacyPane.vue'
+import QuickPanelPane from './settings/QuickPanelPane.vue'
 import ZentaoPane from './settings/ZentaoPane.vue'
 
 const settings = useSettingsStore()
@@ -38,12 +40,14 @@ const visible = computed({
   },
 })
 
-type SettingsTab = 'appearance' | 'menu' | 'general' | 'capture' | 'asr' | 'zentao' | 'about'
+type SettingsTab = 'appearance' | 'menu' | 'general' | 'capture' | 'asr' | 'privacy' | 'quickPanel' | 'zentao' | 'about'
 
 const tabs: Array<{ value: SettingsTab, label: string }> = [
   { value: 'general', label: '通用' },
   { value: 'capture', label: '截图' },
   { value: 'asr', label: '语音' },
+  { value: 'privacy', label: '隐私屏' },
+  { value: 'quickPanel', label: '快捷面板' },
   { value: 'zentao', label: '禅道' },
   { value: 'appearance', label: '外观' },
   { value: 'menu', label: '菜单' },
@@ -107,6 +111,8 @@ watch(
         <AppearancePane v-show="activeTab === 'appearance'" :open="visible" :active="activeTab === 'appearance'" />
         <CapturePane v-show="activeTab === 'capture'" />
         <AsrPane v-show="activeTab === 'asr'" />
+        <PrivacyPane v-show="activeTab === 'privacy'" />
+        <QuickPanelPane v-show="activeTab === 'quickPanel'" />
         <ZentaoPane v-show="activeTab === 'zentao'" :open="visible" />
         <MenuPane v-show="activeTab === 'menu'" />
         <GeneralPane v-show="activeTab === 'general'" :open="visible" />

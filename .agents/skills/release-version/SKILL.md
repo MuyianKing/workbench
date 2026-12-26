@@ -74,13 +74,15 @@ git push origin main
 
 ## 第 6 步：等 CI 绿
 
-用 gh CLI（token 从 git credential 取，本机 gh 装在用户目录）：
+用 gh CLI（token 从 git credential 取；本机由 winget `--scope user` 装在 WinGet 包目录，PATH 未刷新时补一行）：
 
 ```bash
 export GH_TOKEN=$(printf "protocol=https\nhost=github.com\n\n" | git credential fill 2>/dev/null | sed -n 's/^password=//p')
-export PATH="$LOCALAPPDATA/Programs/GitHub CLI:$PATH"
-gh run list -L 8 --json databaseId,name,headSha,headBranch,status,conclusion --template '{{range .}}{{.databaseId}} {{.name}} | {{.headBranch}}@{{slice .headSha 0 7}} | {{.status}} {{.conclusion}}{{"\n"}}{{end}}'
+export PATH="$LOCALAPPDATA/Microsoft/WinGet/Packages/GitHub.cli_Microsoft.Winget.Source_8wekyb3d8bbwe/bin:$PATH"
+gh run list -L 8 --json databaseId,name,headSha,headBranch,status,conclusion --template '{{range .}}{{printf "%.0f" .databaseId}} {{.name}} | {{.headBranch}}@{{slice .headSha 0 7}} | {{.status}} {{.conclusion}}{{"\n"}}{{end}}'
 ```
+
+（`databaseId` 在 Go 模板里直接 `{{.}}` 会输出 `5.18e+10` 科学计数法，`gh run view` 认不了，必须 `printf "%.0f"`。）
 
 找到 `CI` workflow 对刚推的 `main` commit 的那一轮，等到 `status=completed` 且 `conclusion=success`。失败：读日志（`gh run view <id> --log-failed`）→ 修 → 提交推 `main` → 回到第 4 步全量重跑。**CI 没绿不往下走。**
 

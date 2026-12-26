@@ -1,4 +1,4 @@
-import type { AppSettings, EffectiveTheme, InstallablePackageManager, PortCheckResult, UpdateProgress, UpdateRelease, WindowState, WorkbenchApi } from '@/types'
+import type { AppSettings, EffectiveTheme, InstallablePackageManager, PortCheckResult, QuickPanelDragResult, UpdateProgress, UpdateRelease, WindowState, WorkbenchApi } from '@/types'
 import { ok } from '@workbench/core'
 import { notifyWarning } from '@/notify'
 import { errorText, guard, invoke, listen } from './bridge'
@@ -90,7 +90,7 @@ export function resolveTheme(theme: AppSettings['theme']): EffectiveTheme {
 }
 
 /**
- * 三条全局快捷键的值。
+ * 五条全局快捷键的值。
  *
  * **值由这一侧给**（Rust 不读设置）：默认值（截图是 F1）只活在 `@workbench/capture` 里，
  * Rust 去数据文件里读的话，「刚加上的字段还没被写回盘」那一段读到的是空的 ——
@@ -102,6 +102,8 @@ export function hotkeyArgs(settings: AppSettings): Record<string, string | null>
     main: settings.hotkeyEnabled ? settings.hotkey : null,
     capture: settings.captureEnabled ? settings.captureHotkey : null,
     asr: settings.asrEnabled ? settings.asrHotkey : null,
+    privacy: settings.privacyScreenEnabled ? settings.privacyScreenHotkey : null,
+    quickPanel: settings.quickPanelEnabled ? settings.quickPanelHotkey : null,
   }
 }
 
@@ -127,7 +129,7 @@ export async function syncSystemIntegration(settings: AppSettings): Promise<void
   }
 
   try {
-    // 三条一起装：插件注册是「先全清再逐条注册」，分几次调会互相注销（见 main.rs）
+    // 五条一起装：插件注册是「先全清再逐条注册」，分几次调会互相注销（见 main.rs）
     await invoke('apply_hotkeys', hotkeyArgs(settings))
   }
   catch (error) {
@@ -269,4 +271,25 @@ export const systemApi = {
   installUpdate: () => guard(invoke<null>('update_install'), '安装更新失败'),
   onUpdateProgress: (fn: (progress: UpdateProgress) => void) =>
     listen<UpdateProgress>('update:progress', fn),
+  togglePrivacyScreen: () =>
+    guard(invoke<boolean>('privacy_screen_toggle'), '切换隐私屏失败'),
+  privacyScreenActive: () => invoke<boolean>('privacy_screen_active'),
+  openQuickPanel: (width: number, height: number, fill = false) =>
+    guard(invoke<null>('quick_panel_open', { width, height, fill }), '打开快捷面板失败'),
+  resizeQuickPanel: (width: number, height: number, fill = false, anchor?: 'left' | 'right') =>
+    guard(
+      invoke<null>('quick_panel_resize', {
+        width,
+        height,
+        fill,
+        ...(anchor
+          ? { anchor }
+          : {}),
+      }),
+      '调整快捷面板尺寸失败',
+    ),
+  resizeQuickPanelDrag: (side: 'left' | 'right') =>
+    guard(invoke<QuickPanelDragResult>('quick_panel_resize_drag', { side }), '调整快捷面板宽度失败'),
+  closeQuickPanel: () =>
+    guard(invoke<null>('quick_panel_close'), '收起快捷面板失败'),
 } as Partial<WorkbenchApi>

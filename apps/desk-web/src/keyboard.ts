@@ -13,7 +13,6 @@
  */
 
 import { canLockOrientation, isOrientationLocked, setGestureExclusionRect, setOrientationLock } from './bridge'
-import { isFillScreen, toggleFillScreen } from './fill-screen'
 
 const CLIP_READ_TIMEOUT_MS = 1500
 // 被控端收到 clip 后在 spawn_blocking 里写系统剪贴板，留一点时间再发 Ctrl+V
@@ -57,10 +56,6 @@ export function installVirtualKeyboard(): void {
     '<button type="button" id="btn-osk" class="side-btn" title="打开键盘输入" aria-label="打开键盘输入">',
     '<svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M7 14h10"/></svg>',
     '</button>',
-    '<button type="button" id="btn-fill-screen" class="side-btn" title="切换铺满屏幕" aria-label="切换铺满屏幕" aria-pressed="false">',
-    '<svg class="ic-fill" viewBox="0 0 24 24"><path d="M9 4H4v5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>',
-    '<svg class="ic-fit" viewBox="0 0 24 24"><path d="M4 9h5V4M20 9h-5V4M15 20v-5h5M9 20v-5H4"/></svg>',
-    '</button>',
   ]
   if (canLock) {
     railHtml.push(
@@ -81,7 +76,6 @@ export function installVirtualKeyboard(): void {
 
   const btn = document.getElementById('btn-osk') as HTMLButtonElement
   const backBtn = document.getElementById('btn-backspace') as HTMLButtonElement
-  const fillBtn = document.getElementById('btn-fill-screen') as HTMLButtonElement
   const railToggle = document.getElementById('side-toolbar-toggle') as HTMLButtonElement
   const lockBtn = canLock
     ? document.getElementById('btn-orient-lock') as HTMLButtonElement
@@ -385,7 +379,6 @@ export function installVirtualKeyboard(): void {
     if (open)
       autoGrow()
     applyRailPosition()
-    renderFillButton()
   })
 
   btn.addEventListener('click', (e) => {
@@ -395,21 +388,6 @@ export function installVirtualKeyboard(): void {
     setOpen(next)
     if (next)
       setRailCollapsed(true)
-  })
-  const renderFillButton = (): void => {
-    const fill = isFillScreen()
-    fillBtn.classList.toggle('active', fill)
-    fillBtn.setAttribute('aria-pressed', String(fill))
-    const label = fill ? '适应屏幕（完整显示）' : '铺满屏幕'
-    fillBtn.title = label
-    fillBtn.setAttribute('aria-label', label)
-  }
-  renderFillButton()
-  fillBtn.addEventListener('click', (e) => {
-    e.preventDefault()
-    e.stopPropagation()
-    toggleFillScreen()
-    renderFillButton()
   })
   if (lockBtn) {
     let orientationLocked = isOrientationLocked()

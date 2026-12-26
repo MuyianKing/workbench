@@ -30,7 +30,7 @@ import type { VideoChannel } from './video'
 import type { WorkLogChannel } from './work-log'
 import type { ZentaoChannel } from './zentao'
 
-export type { AsrIndicatorSnapshot } from './system'
+export type { AsrIndicatorSnapshot, QuickPanelDragResult } from './system'
 
 export interface WorkbenchApi
   extends AiChannel,

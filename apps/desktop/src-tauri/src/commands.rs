@@ -1456,9 +1456,9 @@ fn write_utf16(path: &std::path::Path, text: &str) -> std::io::Result<()> {
 }
 
 /**
- * 重装一遍全部全局快捷键（唤起窗口 / 截图 / 语音识别），值由渲染层给。
+ * 重装一遍全部全局快捷键（唤起窗口 / 截图 / 语音识别 / 隐私屏 / 快捷面板），值由渲染层给。
  *
- * **三条一起传是有意的**：快捷键必须一次性装好（见 main.rs 的 register_hotkeys ——
+ * **五条一起传是有意的**：快捷键必须一次性装好（见 main.rs 的 register_hotkeys ——
  * 插件注册是「先全清再逐条注册」，分几次调就会互相注销）。空串 / null = 不要那一条。
  *
  * **为什么值不从数据文件里读**：默认值只活在 `@workbench/capture` 里（TS 侧的收敛处），
@@ -1471,9 +1471,23 @@ pub fn apply_hotkeys(
     main: Option<String>,
     capture: Option<String>,
     asr: Option<String>,
+    privacy: Option<String>,
+    quick_panel: Option<String>,
 ) -> Result<(), String> {
-    let set = crate::parse_hotkeys(main, capture, asr)?;
+    let set = crate::parse_hotkeys(main, capture, asr, privacy, quick_panel)?;
     crate::register_hotkeys(&app, set)
+}
+
+/// 隐私屏开关：返回切换后的状态（true = 已黑屏）。
+#[tauri::command]
+pub fn privacy_screen_toggle() -> Result<bool, String> {
+    crate::privacy_screen::toggle()
+}
+
+/// 隐私屏当前是否开启（给主界面按钮的图标 / 状态用）。
+#[tauri::command]
+pub fn privacy_screen_active() -> bool {
+    crate::privacy_screen::is_active()
 }
 
 /// 渲染层回传的退出选择：stop（结束全部进程）/ direct（保留进程）/ cancel（不退出）

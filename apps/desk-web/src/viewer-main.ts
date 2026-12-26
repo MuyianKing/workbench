@@ -5,8 +5,8 @@
 
 import { createBridge, notifyNetChanged } from './bridge'
 import { applyCursorScale, storedCursorScale } from './cursor-size'
-import { installFillScreen } from './fill-screen'
 import { installVirtualKeyboard } from './keyboard'
+import { installQuickActions } from './quick-actions'
 import { DEFAULT_SERVER, RemoteSession } from './session'
 import { applyTheme, readTheme } from './theme'
 import { installTouchInput } from './touch'
@@ -21,57 +21,6 @@ function detectViewerPlatform(): string {
   if (/iPhone|iPad|iPod/i.test(ua))
     return 'ios'
   return 'android'
-}
-
-interface RtcFitApi {
-  mapToVideo?: (clientX: number, clientY: number, rect: DOMRectReadOnly, vw: number, vh: number) => { x: number, y: number, inside: boolean } | null
-  videoToElement?: (x: number, y: number, rect: DOMRectReadOnly, vw: number, vh: number) => { left: number, top: number } | null
-  [key: string]: unknown
-}
-
-/**
- * 铺满模式（body.fill-screen）下 `#video` 改用 `object-fit: cover`，上游的 contain 坐标换算会错位；
- * 这里在 viewer.js 加载前用带覆盖逻辑的新对象替换 `window.EDRtc`（上游对象被 Object.freeze，不能直接改属性），
- * 按当前模式选 min（contain）或 max（cover）缩放。
- */
-function installFillMapping(): void {
-  const holder = window as unknown as { EDRtc?: RtcFitApi }
-  const api = holder.EDRtc
-  const originalMap = api?.mapToVideo
-  const originalVideoToElement = api?.videoToElement
-  if (!api || !originalMap || !originalVideoToElement)
-    return
-  const isFill = (): boolean => document.body.classList.contains('fill-screen')
-  holder.EDRtc = {
-    ...api,
-    mapToVideo: (clientX, clientY, rect, vw, vh) => {
-      if (!isFill())
-        return originalMap(clientX, clientY, rect, vw, vh)
-      if (!vw || !vh || !rect || !rect.width || !rect.height)
-        return null
-      const scale = Math.max(rect.width / vw, rect.height / vh)
-      const cw = vw * scale
-      const ch = vh * scale
-      const left = rect.left + (rect.width - cw) / 2
-      const top = rect.top + (rect.height - ch) / 2
-      const x = (clientX - left) / cw
-      const y = (clientY - top) / ch
-      return { x, y, inside: x >= 0 && x <= 1 && y >= 0 && y <= 1 }
-    },
-    videoToElement: (x, y, rect, vw, vh) => {
-      if (!isFill())
-        return originalVideoToElement(x, y, rect, vw, vh)
-      if (!vw || !vh || !rect || !rect.width || !rect.height || !Number.isFinite(x) || !Number.isFinite(y))
-        return null
-      const scale = Math.max(rect.width / vw, rect.height / vh)
-      const cw = vw * scale
-      const ch = vh * scale
-      return {
-        left: (rect.width - cw) / 2 + x * cw,
-        top: (rect.height - ch) / 2 + y * ch,
-      }
-    },
-  }
 }
 
 /** 顶栏线路胶囊不显示 IPv4 / IPv6（只保留中转 / ⚠；协议族仍在悬停详情 #net-pop 里） */
@@ -97,7 +46,6 @@ function installToolbarPathCleanup(): void {
 async function main(): Promise<void> {
   applyTheme(readTheme(window.location.search))
   applyCursorScale(storedCursorScale())
-  installFillScreen()
   const params = new URLSearchParams(window.location.search)
   const peerId = (params.get('peerId') || '').replace(/\D/g, '')
   if (!/^\d{9}$/.test(peerId)) {
@@ -133,7 +81,14 @@ async function main(): Promise<void> {
     // 交给 viewer.js 按本机网络变化处理（断线重连提示 / 请被控端重启 ICE / 超时整条重连）
     onSignalLost: () => notifyNetChanged(isOnline(), false),
     // 信令重新注册上：只有这之后 renegotiate 才发得出去，viewer.js 据此立刻请被控端重启 ICE
-    onSignalingBack: () => notifyNetChanged(true, true),
+    // 被控端回报快捷指令后的状态（ privacy 黑屏图标点亮用）
+    onHostActionState: (action, active) => {
+      if (action === 'privacy') {
+        window.dispatchEvent(new CustomEvent('quick-actions:privacy-state', {
+          detail: { active },
+        }))
+      }
+    },
   })
 
   ;(window as unknown as { __PPDESK_BOOT__?: unknown }).__PPDESK_BOOT__ = Object.freeze({
@@ -148,7 +103,6 @@ async function main(): Promise<void> {
   await import('@viewer/i18n.js')
   // @ts-expect-error 上游普通脚本
   await import('@viewer/rtc-common.js')
-  installFillMapping()
 
   ;(window as unknown as { ppdesk?: unknown }).ppdesk = createBridge(session, platform, appName)
 
@@ -171,6 +125,7 @@ async function main(): Promise<void> {
   installToolbarPathCleanup()
   installTouchInput()
   installVirtualKeyboard()
+  installQuickActions(session)
   session.start()
 }
 

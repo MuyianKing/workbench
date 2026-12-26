@@ -14,7 +14,7 @@ import { pickAiActiveSession, sanitizeAiApiFormat, sanitizeAiBaseUrl, sanitizeAi
  * 终端高度、工作区背景、导航菜单显示哪几页与首页布局都住在 theme.json 里（见 @workbench/appearance
  * 的文件头），同步时整份 theme.json 就是带走的那份配置。
  */
-import { clampTerminalButtonTop, pickAppearance, sanitizeAppearanceSettings, sanitizeViewId, stripAppearance } from '@workbench/appearance'
+import { clampTerminalButtonTop, pickAppearance, sanitizeAppearanceSettings, sanitizeQuickPanelCards, sanitizeQuickPanelOrder, sanitizeQuickPanelRows, sanitizeQuickPanelWidth, sanitizeViewId, stripAppearance } from '@workbench/appearance'
 import { sanitizeAccount } from '@workbench/auth'
 import { CAPTURE_HOTKEY_DEFAULT, sanitizeCaptureHotkey, sanitizeCaptureMagnifier, sanitizeCapturePinOpacity, sanitizeCaptureSaveDir } from '@workbench/capture'
 import { pruneDays, sanitizeActivity, sanitizeCommands, sanitizeIconCache, sanitizeProjectSort, sanitizeQuickApps } from '@workbench/core'
@@ -84,6 +84,19 @@ export function sanitizeSettings(raw: unknown): StoredSettings {
   value.asrEnabled = value.asrEnabled === true
   if (typeof value.asrHotkey !== 'string' || !value.asrHotkey.trim())
     value.asrHotkey = DEFAULT_SETTINGS.asrHotkey
+  // 隐私屏：老数据文件里没有，默认关；热键串空 / 非字符串回默认
+  value.privacyScreenEnabled = value.privacyScreenEnabled === true
+  if (typeof value.privacyScreenHotkey !== 'string' || !value.privacyScreenHotkey.trim())
+    value.privacyScreenHotkey = DEFAULT_SETTINGS.privacyScreenHotkey
+  // 快捷面板：老数据文件里没有时按开发环境配置固化（默认启用、F2）；热键空串 / 非字符串回默认；
+  // 宽度、卡片清单、行高与顺序的收敛都在 @workbench/appearance 的 quick-panel.ts
+  value.quickPanelEnabled = value.quickPanelEnabled === true
+  if (typeof value.quickPanelHotkey !== 'string' || !value.quickPanelHotkey.trim())
+    value.quickPanelHotkey = DEFAULT_SETTINGS.quickPanelHotkey
+  value.quickPanelWidth = sanitizeQuickPanelWidth(value.quickPanelWidth)
+  value.quickPanelCards = sanitizeQuickPanelCards(value.quickPanelCards)
+  value.quickPanelRows = sanitizeQuickPanelRows(value.quickPanelRows)
+  value.quickPanelOrder = sanitizeQuickPanelOrder(value.quickPanelOrder)
   // 笔记编辑器的自定义快捷键：动作清单 / 空串禁用 / 输出排序的收敛都在 @workbench/notes；
   // 键串认不认得不在这一层（匹配层查不到就当作没配，走 Vditor 内置键位）
   value.editorHotkeys = sanitizeEditorHotkeys(value.editorHotkeys)

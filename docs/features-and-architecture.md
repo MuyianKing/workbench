@@ -41,6 +41,8 @@ Workbench 的文档按「通用 / 模块」分层：
 | 语音识别（热键 / 腾讯云 ASR） | [asr.md](modules/asr.md) |
 | 远程协助（控制端 / 被控端、数据通道与延迟诊断） | [remote-desk.md](modules/remote-desk.md) |
 | 远程协助网页控制端（浏览器 / Android WebView） | [desk-web.md](modules/desk-web.md) |
+| 隐私屏（本机黑屏 / 远程可见） | [privacy-screen.md](modules/privacy-screen.md) |
+| 快捷面板（全局热键呼出 / 首页卡片 / 宽度与行高可配） | [quick-panel.md](modules/quick-panel.md) |
 | 通道、状态与落盘（底座） | [ipc-and-state.md](modules/ipc-and-state.md) |
 
 ## 功能

@@ -45,8 +45,8 @@ export interface DeskBridge {
 
 /**
  * 通知上游 `viewer.js` 本机网络变化（与桌面原生版 `native:net-changed` 推出的事件同形）：
- * 它据此显示「本机网络已切换 / 无可用网络」、请被控端重启 ICE，并触发断线自动重连。
- * `signaling`：信令 WebSocket 当前是否连着（桌面原生事件不带这个字段）；断着时 viewer.js 不缩短整条重连的等待
+ * 桌面版据此显示断线提示与自动重连；网页版断线即直接重连，这里只用于刷新本机在线状态。
+ * `signaling`：信令 WebSocket 当前是否连着（桌面原生事件不带这个字段）
  */
 export function notifyNetChanged(online: boolean, signaling = true): void {
   try {

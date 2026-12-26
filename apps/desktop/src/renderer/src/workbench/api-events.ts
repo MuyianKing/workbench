@@ -165,6 +165,9 @@ export const eventsApi = {
     guard(invoke<ProcessUsage>('net_process_usage'), '取程序流量排行失败'),
 
   applyHotkeys: () => guard(invoke<null>('apply_hotkeys', hotkeyArgs(state.settings())), '注册全局快捷键失败'),
+  // 快捷面板（docs/modules/quick-panel.md）：热键 / 外部收起都经 Tauri 事件通知主窗口
+  onQuickPanelToggle: (handler: () => void) => listen<unknown>('quick-panel:toggle', () => handler()),
+  onQuickPanelClosed: (handler: () => void) => listen<unknown>('quick-panel:closed', () => handler()),
   asrConfigState: () => guard(invoke<AsrConfigState>('asr_config_state'), '读取语音识别配置失败'),
   asrToggle: () => guard(invoke<null>('asr_toggle'), '触发语音识别失败'),
   // 指示窗轮询用：invoke 请求-响应必达，不走事件 / eval（真机上两者都不可靠，踩过）

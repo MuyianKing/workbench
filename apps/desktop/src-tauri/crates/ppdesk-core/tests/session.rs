@@ -1160,3 +1160,63 @@ fn lan_incoming_omits_ice_and_survives_signaling_offline() {
     }));
     assert_ne!(a.sm.host_get_session("net-c1").unwrap()["iceServers"], json!([]));
 }
+
+#[test]
+fn host_action_signal_requires_active_session_and_whitelisted_action() {
+    let clock = Arc::new(FakeClock(AtomicU64::new(1_000_000)));
+    let mut a = node("111111111", "主机A", &clock);
+    let mut b = node("222222222", "主机B", &clock);
+    let mut srv = Server::default();
+    let label = open(&mut srv, &mut a, &mut b);
+
+    // 认证还没通过：host-action 不生效
+    a.fx.clear();
+    b.sm.viewer_send_signal(&label, &json!({"kind": "host-action", "action": "privacy"}));
+    srv.pump(&mut [&mut a, &mut b]);
+    assert!(!a.fx.iter().any(|e| matches!(e, Effect::HostAction { .. })));
+
+    b.sm.viewer_submit_code(&label, " lr7b wupq ", false);
+    srv.pump(&mut [&mut a, &mut b]);
+    assert_eq!(a.sm.get_active_sessions().len(), 1);
+    a.fx.clear();
+
+    // 非法动作不生效
+    b.sm.viewer_send_signal(&label, &json!({"kind": "host-action", "action": "reboot"}));
+    srv.pump(&mut [&mut a, &mut b]);
+    assert!(!a.fx.iter().any(|e| matches!(e, Effect::HostAction { .. })));
+
+    // 白名单动作投 Effect::HostAction，不依赖 WebRTC 数据通道
+    b.sm.viewer_send_signal(&label, &json!({"kind": "host-action", "action": "privacy"}));
+    b.sm.viewer_send_signal(&label, &json!({"kind": "host-action", "action": "shutdown"}));
+    srv.pump(&mut [&mut a, &mut b]);
+    let actions: Vec<String> = a.fx.iter().filter_map(|e| match e {
+        Effect::HostAction { action, .. } => Some(action.clone()),
+        _ => None,
+    }).collect();
+    assert_eq!(actions, ["privacy", "shutdown"]);
+}
+
+
+#[test]
+fn host_report_action_state_requires_active_host() {
+    let clock = Arc::new(FakeClock(AtomicU64::new(1_000_000)));
+    let mut a = node("111111111", "主机A", &clock);
+    let mut b = node("222222222", "主机B", &clock);
+    let mut srv = Server::default();
+    let label = open(&mut srv, &mut a, &mut b);
+
+    // 未认证通过时不发状态
+    a.sm.host_report_action_state("conn-x", "privacy", true);
+    srv.pump(&mut [&mut a, &mut b]);
+    assert!(srv.sent_by("111111111", |m| m["data"]["kind"] == "host-action-state").is_empty());
+
+    b.sm.viewer_submit_code(&label, " lr7b wupq ", false);
+    srv.pump(&mut [&mut a, &mut b]);
+    let conn = host_started(&a)[0].clone();
+    a.sm.host_report_action_state(&conn, "privacy", true);
+    srv.pump(&mut [&mut a, &mut b]);
+    let states = srv.sent_by("111111111", |m| m["data"]["kind"] == "host-action-state");
+    assert_eq!(states.len(), 1);
+    assert_eq!(states[0]["data"]["action"], "privacy");
+    assert_eq!(states[0]["data"]["active"], true);
+}

@@ -8,11 +8,8 @@
  *   单指滑动超过 6px 只移动指针、不点击；
  * - 双指：轻点右击；捏合 / 双指平移只改本地 #video 的 CSS transform（缩放 1~5 倍），不向远端发指令；
  *   缩放后 viewer.js 用 getBoundingClientRect() 计算坐标，指针与远端位置自动对齐。
- * - 铺满模式（`body.fill-screen`）：`#video` 用 object-fit: cover，内容框按 max 缩放计算（与 viewer-main 的
- *   EDRtc 覆盖保持一致）。
  */
 
-import { isFillScreen } from './fill-screen'
 import { POINTER_SENSITIVITY_STORAGE_KEY, storedPointerSensitivity } from './pointer-sensitivity'
 
 interface Point { x: number, y: number }
@@ -195,11 +192,9 @@ export function installTouchInput(): void {
 
   const streaming = (): boolean => document.body.classList.contains('state-streaming')
 
-  /** object-fit: contain（留黑边）或 cover（铺满裁切）下的内容缩放系数 */
+  /** object-fit: contain 下的内容缩放系数（留黑边） */
   function contentScale(rect: { width: number, height: number }, vw: number, vh: number): number {
-    return isFillScreen()
-      ? Math.max(rect.width / vw, rect.height / vh)
-      : Math.min(rect.width / vw, rect.height / vh)
+    return Math.min(rect.width / vw, rect.height / vh)
   }
 
   function mapClientToNorm(p: Point): Point | null {
@@ -221,7 +216,7 @@ export function installTouchInput(): void {
     return { x, y }
   }
 
-  /** 画面内容区域（考虑 object-fit 黑边 / 裁切与缩放 transform）在屏幕上的尺寸与左上角 */
+  /** 画面内容区域（考虑 object-fit 黑边与缩放 transform）在屏幕上的尺寸与左上角 */
   function pictureBox(): { left: number, top: number, width: number, height: number } | null {
     const v = video as HTMLVideoElement
     const rect = video.getBoundingClientRect()

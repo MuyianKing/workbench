@@ -26,6 +26,7 @@ interface TauriGlobalApi {
   }
   event?: {
     listen: <T>(event: string, handler: (event: { payload: T }) => void) => Promise<() => void>
+    emit?: (event: string, payload?: unknown) => Promise<void>
   }
   webviewWindow?: {
     getCurrentWebviewWindow?: () => {
@@ -103,6 +104,16 @@ export function listen<T>(event: string, handler: (payload: T) => void): () => v
     cancelled = true
     dispose?.()
   }
+}
+
+/** 广播一条 Tauri 事件（快捷面板与主窗口的 RPC / 事件镜像用）；没有运行时是空操作 */
+export function emitEvent(event: string, payload?: unknown): Promise<void> {
+  const api = window.__TAURI__?.event
+  if (!api?.emit)
+    return Promise.resolve()
+  return api.emit(event, payload).catch((error) => {
+    console.warn(`[workbench] emit ${event} 失败`, error)
+  })
 }
 
 /**

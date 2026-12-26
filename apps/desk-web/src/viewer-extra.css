@@ -8,9 +8,6 @@
 
 * { box-sizing: border-box; }
 
-/* 铺满屏幕（右侧工具栏切换）：裁切覆盖整屏，映射由 viewer-main.ts / touch.ts 按 max 缩放计算 */
-body.fill-screen #video { object-fit: cover; }
-
 /* 会话页竖屏显示系统栏时：顶部 / 底部系统栏区域铺黑色（会话页固定深色主题），图标由壳层切成浅色 */
 html.viewer-themed-bars::before,
 html.viewer-themed-bars::after {
@@ -736,9 +733,6 @@ body.state-streaming #side-toolbar { display: flex; }
 .side-btn:active,
 .side-btn.active { background: var(--accent-soft); color: var(--accent); }
 .side-btn svg { width: 18px; height: 18px; flex: none; }
-#btn-fill-screen .ic-fill { display: none; }
-#btn-fill-screen.active .ic-fill { display: block; }
-#btn-fill-screen.active .ic-fit { display: none; }
 #btn-orient-lock .ic-lock { display: none; }
 #btn-orient-lock.active .ic-unlock { display: none; }
 #btn-orient-lock.active .ic-lock { display: block; }
@@ -1131,3 +1125,106 @@ body:not(.state-streaming) #touch-scroll-pad { display: none; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; }
 }
+
+
+/* ================================================================ 左侧快捷操作抽屉（纯图标，默认收起，可上下拖动） */
+
+#quick-actions {
+  position: fixed;
+  top: 0;
+  left: calc(8px + var(--safe-left));
+  z-index: 28;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--line-strong);
+  border-radius: 16px;
+  background: var(--panel-solid);
+  box-shadow: var(--stack-shadow);
+  color: var(--ink);
+  /* 位置由 JS 用 transform 驱动，与右侧工具栏一致 */
+  transform: translate3d(0, calc(50vh - 50%), 0);
+  will-change: transform;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+body.state-streaming #quick-actions { display: flex; }
+
+.qa-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--panel-ink);
+  transition: background 0.12s, color 0.12s;
+}
+.qa-btn:active { background: var(--hover); }
+.qa-btn svg { width: 18px; height: 18px; flex: none; }
+.qa-btn.on { background: var(--accent-soft); color: var(--accent); }
+.qa-btn.danger { color: var(--danger); }
+.qa-btn.danger:active { background: var(--danger-soft); }
+
+.qa-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: var(--hover);
+  color: var(--ink);
+}
+.qa-toggle svg { width: 14px; height: 14px; transform: rotate(180deg); transition: transform 0.15s; }
+
+#quick-actions.collapsed {
+  left: var(--safe-left);
+  gap: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  align-items: flex-start;
+}
+#quick-actions.collapsed .qa-btn { display: none; }
+#quick-actions.collapsed .qa-toggle {
+  width: 16px;
+  height: 52px;
+  border: 1px solid var(--line-strong);
+  border-left: 0;
+  border-radius: 0 12px 12px 0;
+  background: var(--panel-solid);
+  box-shadow: var(--soft-shadow);
+}
+#quick-actions.collapsed .qa-toggle svg { transform: rotate(0deg); }
+
+/* 快捷操作反馈：整屏正中浮层，与工具栏位置无关 */
+.qa-status {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  z-index: 60;
+  transform: translate(-50%, -50%);
+  padding: 12px 22px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--panel-solid);
+  box-shadow: var(--stack-shadow);
+  color: var(--ink);
+  font-size: 15px;
+  line-height: 1.4;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.18s;
+}
+.qa-status.show { opacity: 1; }

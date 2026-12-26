@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <!--
+      快捷面板的独立窗口入口（见 docs/modules/quick-panel.md）。
+      与 ball / asr 同一套规矩：独立窗口、各自的 JS 上下文；它不装主窗口那份 store 的写路径，
+      而是通过 quick-panel-client 的 RPC 代理把工作台调用转给主窗口执行（唯一写者），
+      自己只负责画卡片与窗口内的拖动 / 关闭交互。
+    -->
+    <title>快捷面板</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <style>
+      html,
+      body,
+      #app {
+        margin: 0;
+        padding: 0;
+        height: 100%;
+        overflow: hidden;
+        background: transparent !important;
+      }
+      body {
+        user-select: none;
+        -webkit-user-select: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/quick-panel/main.ts"></script>
+  </body>
+</html>

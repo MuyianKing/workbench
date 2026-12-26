@@ -159,8 +159,45 @@ export const useProjectsStore = defineStore('projects', () => {
     })
   }
 
-  /** 各 store 自己关心的事件各自订阅，这里只挂两条跨领域的 */
-  function installListeners(): void {
+  let panelInitialized = false
+
+  /**
+   * 快捷面板窗口（独立渲染层）首次初始化：只做取数与事件订阅。
+   *
+   * 与 `init` 的差别是**不跑残留清理 / 不刷新账号**：那些动作会改数据文件（走 RPC 回到主窗口执行），
+   * 主窗口启动时已经做过一次，面板窗口只需要把当前数据铺进自己的 store 用来画卡片。
+   */
+  async function initPanel(): Promise<void> {
+    if (panelInitialized)
+      return
+    panelInitialized = true
+
+    await loadData()
+    installListeners({ background: false })
+    environment.refreshAll()
+    ready.value = true
+    snapshotProjects()
+    backfillProjectColors()
+    void refreshPaths()
+    void detectAll()
+    void catalog.detectAllCommands()
+  }
+
+  /** 快捷面板每次重新呼出前刷新一遍数据（取数 + 端口重认；不重复清残留） */
+  async function refreshPanel(): Promise<void> {
+    await loadData()
+    await refreshActivity()
+    environment.refreshAll()
+    void refreshPaths()
+    void detectAll()
+    void catalog.detectAllCommands()
+  }
+
+  /**
+   * 各 store 自己关心的事件各自订阅，这里只挂两条跨领域的。
+   * `background: false` 给独立快捷面板窗口用：递归的活跃度轮询在主窗口那份跑了，面板只需听广播。
+   */
+  function installListeners(options: { background?: boolean } = {}): void {
     terminal.installListeners()
     settingsStore.installListeners()
     catalog.installListeners()
@@ -171,13 +208,14 @@ export const useProjectsStore = defineStore('projects', () => {
     // 端口的自动维护跟着会话状态走（写回 / 清空，见 onProjectStatus）
     window.workbench.onStatus(onProjectStatus)
     // 活跃度记了一笔（任何一种来源，见 workbench/activity.ts）：重新拉一次计数。
-    // 与 onProjectChanged 分开挂 —— 改项目名 / 改分组也会推 projectChanged，那些不改活跃度，
+    // 与 onProjectChanged 分开挂：改项目名 / 改分组也会推 projectChanged，那些不改活跃度，
     // 顺手重拉一次纯属白跑（原先就是这么绑的，拆开之后各走各的）
     window.workbench.onActivityChanged(() => void refreshActivity())
     // 别人的机器推上来的账本要有人来问才读得到（一小时的同步也在取数时顺带触发，
     // 见 workbench/activity.ts）。这张图不一定有人动它，所以每分钟问一次 ——
     // 合并只在内存里，不到同步点不联网
-    window.setInterval(() => void refreshActivity(), 60_000)
+    if (options.background !== false)
+      window.setInterval(() => void refreshActivity(), 60_000)
   }
 
   /** 拉一次项目 / 分组 / 设置 / 数据目录 */
@@ -1116,6 +1154,8 @@ export const useProjectsStore = defineStore('projects', () => {
     openAddDialog,
     closeAddDialog,
     init,
+    initPanel,
+    refreshPanel,
     findProject,
     addProject,
     applyScan,

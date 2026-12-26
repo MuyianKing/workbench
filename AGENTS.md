@@ -143,6 +143,8 @@ Element Plus **按需引入**：不写回 `app.use(ElementPlus)` / 引整包 css
 | 应用内更新（GitHub Release / tauri-plugin-updater / minisign / latest.json） | [update](docs/modules/update.md) |
 | 远程协助（控制端 / 被控端数据通道、光标同步与延迟诊断） | [remote-desk](docs/modules/remote-desk.md) |
 | 网页控制端（浏览器 / Android WebView 远程协助客户端） | [desk-web](docs/modules/desk-web.md) |
+| 隐私屏（本机黑屏、远程可见） | [privacy-screen](docs/modules/privacy-screen.md) |
+| 快捷面板（全局热键呼出 / 首页卡片单列堆叠 / 宽度可配与拖边缘） | [quick-panel](docs/modules/quick-panel.md) |
 
 没有列入表的模块（首页、项目、技能、样式、视频、快捷启动）也在 [docs/modules/](docs/modules/) 下各有一份文档，动手前先读「约束」一节。
 

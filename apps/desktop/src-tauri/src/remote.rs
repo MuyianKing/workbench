@@ -682,6 +682,16 @@ impl Ui for WorkbenchUi {
                     quality,
                 );
             }
+            Effect::HostAction { conn_id, action } => {
+                let app = self.app.clone();
+                let core = core.clone();
+                let report_conn = conn_id.clone();
+                if let Err(err) = crate::remote_action::execute_with_report(&action, move |action, active| {
+                    app.state::<HostManager>().report_action_state(&core, &report_conn, action, active);
+                }) {
+                    log::warn!("[remote] 快捷指令 {action} 执行失败 {conn_id}：{err}");
+                }
+            }
             Effect::HostSignal { conn_id, data } => {
                 self.app.state::<HostManager>().signal(&conn_id, data);
             }

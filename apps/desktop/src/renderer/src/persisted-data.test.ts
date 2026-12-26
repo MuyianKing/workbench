@@ -1,5 +1,5 @@
 import type { AppSettings, StoredSettings } from './types'
-import { APPEARANCE_SETTING_KEYS, columnIds, columnOfRow, DEFAULT_APPEARANCE, DEFAULT_THEME, pickAppearance, rowOf, sanitizeAppearanceSettings, sanitizeTheme, stripAppearance, TERMINAL_BUTTON_TOP_MAX } from '@workbench/appearance'
+import { APPEARANCE_SETTING_KEYS, columnIds, columnOfRow, DEFAULT_APPEARANCE, DEFAULT_QUICK_PANEL_CARDS, DEFAULT_QUICK_PANEL_ORDER, DEFAULT_QUICK_PANEL_ROWS, DEFAULT_THEME, pickAppearance, QUICK_PANEL_WIDTH_DEFAULT, QUICK_PANEL_WIDTH_MAX, QUICK_PANEL_WIDTH_MIN, rowOf, sanitizeAppearanceSettings, sanitizeTheme, stripAppearance, TERMINAL_BUTTON_TOP_MAX } from '@workbench/appearance'
 import { ZENTAO_POLL_MINUTES_DEFAULT } from '@workbench/zentao'
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_STORED_SETTINGS, mergeSettingsAppearance, migrateAppearanceIntoTheme, sanitizeSettings, splitSettingsPatch } from './persisted-data'
@@ -100,6 +100,83 @@ describe('行为记忆那几项设置', () => {
       projectSort: 'created',
     })
     expect(value.projectSort).toBe('created')
+  })
+})
+
+describe('隐私屏设置', () => {
+  it('老数据文件里没有时默认关、热键取默认串', () => {
+    const value = sanitizeSettings({})
+    expect(value.privacyScreenEnabled).toBe(false)
+    expect(value.privacyScreenHotkey).toBe(DEFAULT_SETTINGS.privacyScreenHotkey)
+  })
+
+  it('开与自定义热键原样保留，空热键回默认', () => {
+    expect(sanitizeSettings({ privacyScreenEnabled: true, privacyScreenHotkey: 'Control+Alt+P' }).privacyScreenHotkey)
+      .toBe('Control+Alt+P')
+    expect(sanitizeSettings({ privacyScreenEnabled: true, privacyScreenHotkey: '  ' }).privacyScreenHotkey)
+      .toBe(DEFAULT_SETTINGS.privacyScreenHotkey)
+  })
+})
+
+describe('快捷面板设置', () => {
+  it('老数据文件里没有时按开发环境固化的默认值（启用、F2、390、四块卡片）', () => {
+    const value = sanitizeSettings({})
+    expect(value.quickPanelEnabled).toBe(true)
+    expect(value.quickPanelHotkey).toBe(DEFAULT_SETTINGS.quickPanelHotkey)
+    expect(value.quickPanelWidth).toBe(QUICK_PANEL_WIDTH_DEFAULT)
+    expect(value.quickPanelCards).toEqual([...DEFAULT_QUICK_PANEL_CARDS])
+    expect(value.quickPanelRows).toEqual(DEFAULT_QUICK_PANEL_ROWS)
+    expect(value.quickPanelOrder).toEqual([...DEFAULT_QUICK_PANEL_ORDER])
+  })
+
+  it('空白与非法值收敛，合法取值原样保留', () => {
+    const value = sanitizeSettings({
+      quickPanelEnabled: true,
+      quickPanelHotkey: '  ',
+      quickPanelWidth: 99999,
+      quickPanelCards: ['news', 'news', 'activity', 'bogus'],
+      quickPanelRows: {
+        activity: { mode: 'flex', height: 999999 },
+        news: { mode: 'bogus', height: 1 },
+      },
+      quickPanelOrder: ['news', 'bogus', 'news'],
+    })
+    expect(value.quickPanelEnabled).toBe(true)
+    expect(value.quickPanelHotkey).toBe(DEFAULT_SETTINGS.quickPanelHotkey)
+    expect(value.quickPanelWidth).toBe(QUICK_PANEL_WIDTH_MAX)
+    expect(value.quickPanelCards).toEqual(['activity', 'news'])
+    expect(value.quickPanelRows.activity.mode).toBe('flex')
+    expect(value.quickPanelRows.activity.height).toBeGreaterThan(1000)
+    expect(value.quickPanelRows.news.mode).toBe('fixed')
+    expect(value.quickPanelRows.news.height).toBeGreaterThan(1)
+    expect(value.quickPanelOrder.slice(0, 2)).toEqual(['news', 'activity'])
+    expect(value.quickPanelOrder).toHaveLength(10)
+
+    expect(sanitizeSettings({ quickPanelWidth: 1 }).quickPanelWidth).toBe(QUICK_PANEL_WIDTH_MIN)
+    expect(sanitizeSettings({ quickPanelCards: [] }).quickPanelCards).toHaveLength(1)
+    expect(sanitizeSettings({ quickPanelHotkey: 'Control+Shift+Q' }).quickPanelHotkey).toBe('Control+Shift+Q')
+  })
+
+  it('五项都按本机设置存进数据文件，不会掉进外观白名单', () => {
+    const rows = {
+      ...DEFAULT_QUICK_PANEL_ROWS,
+      activity: { mode: 'flex' as const, height: 200 },
+    }
+    const { settings: stored, appearance } = splitSettingsPatch({
+      quickPanelEnabled: true,
+      quickPanelHotkey: 'Control+Shift+Q',
+      quickPanelWidth: 900,
+      quickPanelCards: ['activity'],
+      quickPanelRows: rows,
+    })
+    expect(appearance).toEqual({})
+    expect(stored).toEqual({
+      quickPanelEnabled: true,
+      quickPanelHotkey: 'Control+Shift+Q',
+      quickPanelWidth: 900,
+      quickPanelCards: ['activity'],
+      quickPanelRows: rows,
+    })
   })
 })
 

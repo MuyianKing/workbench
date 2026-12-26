@@ -243,6 +243,11 @@ impl HostManager {
         }
     }
 
+    /// 执行完手机端快捷指令后经信令回报状态（GUI 与无界面宿主都走这里）
+    pub fn report_action_state(&self, core: &Core, conn_id: &str, action: &str, active: bool) {
+        core.with(|a| a.sm.host_report_action_state(conn_id, action, active));
+    }
+
     pub fn signal(&self, conn_id: &str, data: Value) {
         if let Some(s) = self
             .sessions
@@ -300,6 +305,15 @@ impl Ui for HeadlessUi {
                     ice_servers,
                     quality,
                 );
+            }
+            Effect::HostAction { conn_id, action } => {
+                let core = core.clone();
+                let manager = self.manager.clone();
+                if let Err(err) = crate::remote_action::execute_with_report(&action, move |action, active| {
+                    manager.report_action_state(&core, &conn_id, action, active);
+                }) {
+                    log::warn!("[remote-host] 快捷指令 {action} 执行失败：{err}");
+                }
             }
             Effect::HostSignal { conn_id, data } => self.manager.signal(&conn_id, data),
             Effect::HostStop { conn_id } => {
@@ -383,6 +397,12 @@ pub fn run_headless_cli(args: &[OsString]) -> i32 {
         .name("remote-restore-resolution".into())
         .spawn(move || ppdesk_host::resolution::restore_all(&restore_dir, "启动时恢复上次残留"));
 
+    // 隐私屏窗口线程：无界面宿主（SYSTEM）也要能响应手机端一键黑屏，
+    // 黑窗与消息窗只建在这个线程上，其它线程只 PostMessage。
+    let _ = std::thread::Builder::new()
+        .name("privacy-screen".into())
+        .spawn(crate::privacy_screen::run_message_loop);
+
     let rt = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
         Ok(rt) => rt,
         Err(e) => {
@@ -430,6 +450,7 @@ pub fn run_headless_cli(args: &[OsString]) -> i32 {
         }
     }
     log::info!("[remote-host] 收到停止信号，结束会话并退出");
+    crate::privacy_screen::shutdown();
     core.shutdown();
     if !stolen {
         let _ = std::fs::remove_file(&pid_path);

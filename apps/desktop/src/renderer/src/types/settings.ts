@@ -9,7 +9,7 @@
  * `@/types` 而不是 packages。
  */
 import type { AiProvider, AiSession } from '@workbench/ai'
-import type { AccentInkMode, AppearanceSettingKey, ThemeSource, TopBarStyle, ViewId } from '@workbench/appearance'
+import type { AccentInkMode, AppearanceSettingKey, HomeCardId, QuickPanelRows, ThemeSource, TopBarStyle, ViewId } from '@workbench/appearance'
 import type { ProjectSort } from '@workbench/core'
 import type { EnvServiceId } from '@workbench/environment'
 import type { KbSourceLink } from '@workbench/kb'
@@ -18,7 +18,7 @@ import type { NotePageSize } from '@workbench/notes'
 import type { WorkRange, WorkRangeBounds, WorkSort } from '@workbench/work-log'
 import type { UpdateRelease } from './contract.generated'
 import { AI_PERMISSION_DEFAULT, AI_THINKING_DEFAULT } from '@workbench/ai'
-import { DEFAULT_APPEARANCE, TERMINAL_BUTTON_TOP_DEFAULT } from '@workbench/appearance'
+import { DEFAULT_APPEARANCE, DEFAULT_QUICK_PANEL_CARDS, QUICK_PANEL_WIDTH_DEFAULT, sanitizeQuickPanelOrder, sanitizeQuickPanelRows, TERMINAL_BUTTON_TOP_DEFAULT } from '@workbench/appearance'
 import { CAPTURE_ENABLED_DEFAULT, CAPTURE_HOTKEY_DEFAULT, CAPTURE_MAGNIFIER_DEFAULT, CAPTURE_PIN_OPACITY_DEFAULT, CAPTURE_SAVE_DIR_DEFAULT } from '@workbench/capture'
 import { PROJECT_SORT_DEFAULT } from '@workbench/core'
 import { NOTE_PAGE_SIZE_DEFAULT } from '@workbench/notes'
@@ -64,6 +64,30 @@ export interface AppSettings {
   asrEnabled: boolean
   /** 开始 / 停止语音识别的全局快捷键。 */
   asrHotkey: string
+  /**
+   * 隐私屏总开关与全局快捷键（见 docs/modules/privacy-screen.md）。
+   * 隐私屏是「本机黑、远程可见」：物理屏幕盖纯黑窗，抓屏仍看到真实桌面。
+   * 默认关；开启时也不会自己黑，由热键 / 界面按钮触发。
+   */
+  privacyScreenEnabled: boolean
+  /** 开关隐私屏的全局快捷键（默认 Ctrl+Alt+B） */
+  privacyScreenHotkey: string
+  /**
+   * 快捷面板（见 docs/modules/quick-panel.md）：全局热键呼出一扇独立置顶无边框小窗（与主窗口互不影响）。
+   * 默认关；默认宽度 / 卡片清单 / 行高口径在 @workbench/appearance 的 quick-panel.ts。
+   * 这几项都只对本机成立（热键、屏幕宽度），进数据文件、不参与外观同步。
+   */
+  quickPanelEnabled: boolean
+  /** 呼出 / 收起快捷面板的全局快捷键（默认 Ctrl+Alt+Space） */
+  quickPanelHotkey: string
+  /** 快捷面板宽度（逻辑像素，480~1400） */
+  quickPanelWidth: number
+  /** 快捷面板上显示的卡片：从首页十块卡片里挑，独立于首页的隐藏开关 */
+  quickPanelCards: HomeCardId[]
+  /** 快捷面板每块卡片的高度模式与固定高度（固定 / 自适应），独立于首页布局 */
+  quickPanelRows: QuickPanelRows
+  /** 快捷面板卡片的完整排列顺序（拖动换序；隐藏卡片也保留位置） */
+  quickPanelOrder: HomeCardId[]
   /**
    * 笔记编辑器的自定义快捷键表（动作名 → 组合键串）。
    *
@@ -521,6 +545,16 @@ export const DEFAULT_SETTINGS: AppSettings = {
   // 语音识别默认关（见 docs/modules/asr.md）：不自己冒出来，去设置里打开
   asrEnabled: false,
   asrHotkey: 'Control+Shift+M',
+  // 隐私屏默认关：不自己冒出来，去设置里打开后用热键或顶栏按钮开关
+  privacyScreenEnabled: false,
+  privacyScreenHotkey: 'Control+Alt+B',
+  // 快捷面板默认按开发环境配置固化：启用、F2 呼出
+  quickPanelEnabled: true,
+  quickPanelHotkey: 'F2',
+  quickPanelWidth: QUICK_PANEL_WIDTH_DEFAULT,
+  quickPanelCards: [...DEFAULT_QUICK_PANEL_CARDS],
+  quickPanelRows: sanitizeQuickPanelRows(undefined),
+  quickPanelOrder: sanitizeQuickPanelOrder(undefined),
   captureSaveDir: CAPTURE_SAVE_DIR_DEFAULT,
   capturePinOpacity: CAPTURE_PIN_OPACITY_DEFAULT,
   captureMagnifier: CAPTURE_MAGNIFIER_DEFAULT,

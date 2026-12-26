@@ -1,0 +1,10 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "quick-panel",
+  "description": "快捷面板独立窗口的能力：核心 API（事件订阅 / emit，用来和主窗口做工作台 RPC 代理与开关事件）与按需打开对话框。窗口的位置 / 尺寸 / 置顶 / 动画全由 Rust 设（quick_panel.rs），前端不碰窗口 API，所以窗口控制权限一个都不给。它加载本地页面，不是远程来源窗口。",
+  "windows": ["quick-panel"],
+  "permissions": [
+    "core:default",
+    "dialog:default"
+  ]
+}

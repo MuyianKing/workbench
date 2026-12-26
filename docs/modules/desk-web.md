@@ -23,8 +23,7 @@ WebCrypto SPAKE2 / `fmac` + 浏览器原生 `RTCPeerConnection` 连 Workbench �
   服务器地址、界面主题（`desk-web.theme`：`dark` / `light`，默认 `light`）、鼠标指针倍率（`desk-web.cursorSize`：0.5~1.5，
   默认 0.5 最小）、鼠标灵敏度（`desk-web.mouseSensitivity`：0.5~2.0，默认 2.0 快）、连接历史（设备 ID、对方主机名 / 平台、
   最后连接时间）与「记住密码」保存的固定密码（`desk-web.passwords`，设备 ID → 固定密码，明文 JSON，
-  仅用于下次自动认证），以及界面偏好 `desk-web.sideRailY`（侧栏纵向位置）、`desk-web.fillMode`
-  （画面铺满：`auto` / `fill` / `fit`，默认 `auto`：横屏铺满、竖屏适应）、`ppdesk.viewer.clarity.<peerId>`
+  仅用于下次自动认证），以及界面偏好 `desk-web.sideRailY`（侧栏纵向位置）、`ppdesk.viewer.clarity.<peerId>`
   与 `ppdesk.viewer.toolbarPinned`（上游 viewer 的画质 / 工具栏固定）；会话级重连标记走 `sessionStorage` 的
   `ppdesk-auto-reconnect`。会话密钥、challenge 的 `ys`、`nonce` 只在当前页面内存里。固定密码没有系统加密，
   删连接记录 / 清空历史时一并清除。
@@ -70,11 +69,9 @@ WebCrypto SPAKE2 / `fmac` + 浏览器原生 `RTCPeerConnection` 连 Workbench �
 - 会话页 `viewer.html` + `src/viewer-main.ts`：启动先按 `src/theme.ts` 套主题（与入口页共用
   `desk-web.theme` / `?theme=`），按 `src/cursor-size.ts` 套 `--cursor-scale`（两个 HTML 的 `<head>`
   内联脚本在首帧前先读 `desk-web.cursorSize`）；`viewer-extra.css` 里 `#touch-cursor svg` 与 `#remote-cursor svg`
-  的尺寸都乘 `--cursor-scale`，设置页预览与会话页实际指针一致。启动时 `installFillScreen()` 按
-  `desk-web.fillMode` 与横竖屏给 `body` 加 `fill-screen`（仅触屏设备；`viewer-extra.css` 据此把 `#video`
-  从 `object-fit: contain` 切成 `cover`，横屏铺满到刘海/边缘、竖屏默认保持完整画面）。铺满时
-  `viewer-main.ts` 在 viewer.js 加载前包住 `EDRtc.mapToVideo` / `videoToElement`，`touch.ts` 的
-  `mapClientToNorm` / `pictureBox` 也按 cover 的 `max` 缩放算内容框，点击 / 指针 / 远端光标坐标保持一致。
+  的尺寸都乘 `--cursor-scale`，设置页预览与会话页实际指针一致。远程画面始终按上游 `viewer.css` 的
+  `object-fit: contain` 完整显示，不铺满裁切；`touch.ts` 的 `mapClientToNorm` / `pictureBox` 按 contain 的
+  `min` 缩放算内容框，与上游 `EDRtc` 坐标口径一致。
   设置 `window.__PPDESK_BOOT__`，按序动态 import
   `@viewer/i18n.js` → `@viewer/rtc-common.js`，挂 `window.ppdesk`（`src/bridge.ts`），再 import
   `@viewer/viewer.js`，最后 `session.start()` 打开信令连接。`viewer.html` 的 DOM 与桌面
@@ -94,6 +91,17 @@ WebCrypto SPAKE2 / `fmac` + 浏览器原生 `RTCPeerConnection` 连 Workbench �
   触屏下工具栏线路详情（`#tb-stats` 的 `.net-pop`）改为点击切换 `.open`、点别处 / 工具栏收起 / 离开流式时收起，
   `viewer-extra.css` 在 `(pointer: coarse)` 下关掉对应的 `:hover` 弹出与 `.sub:hover > .menu`（触屏没有鼠标离开，
   纯 `:hover` 会粘住关不掉）。
+- 左侧快捷操作抽屉 `src/quick-actions.ts`：触屏会话页在左侧插入默认收起的抽屉 `#quick-actions`（把手 16×52，
+  只在 `body.state-streaming` 显示，与右侧键盘工具栏对称），**默认在垂直中间**，按住把手可上下拖动并记住纵向比例
+  `desk-web.quickActionsY`（同一套 pointer capture + `requestAnimationFrame` + `transform` 口径）。
+  点开只有两个**纯图标按钮**（无文字）：黑屏 / 恢复、关机。黑屏图标的点亮由被控端回报的
+  `signal.data.kind = "host-action-state"` 驱动（`RemoteSessionOptions.onHostActionState` →
+  `quick-actions:privacy-state` 事件），已黑屏时 `.qa-btn.on` 高亮，未黑屏时与常规按钮一致；点击即切换。
+  点击调用 `RemoteSession.sendHostAction(action)`：仅 `state === 'active'` 且动作是 `privacy` / `shutdown` 时
+  经已认证的被控会话发 `{"type":"signal","connId":...,"data":{"kind":"host-action","action":...}}`，
+  不依赖 WebRTC 数据通道；按钮发完自动收起并在**整屏正中**显示短暂提示（`.qa-status` 挂在 `body` 上、fixed 居中，
+  抽屉自身带 transform，不能作为它的子元素），发不出去显示「连接未就绪」。
+  被控端执行与白名单见 [remote-desk.md](remote-desk.md) 与 [privacy-screen.md](privacy-screen.md)。
 - 会话页视觉覆盖 `src/viewer-extra.css`（按 `theme.css` 令牌重做浮层，覆盖上游 `viewer.css`）：
   - 流程卡片：认证卡为白色 / 深色卡面 + 居中设备图标 / 名称 / ID + 大号验证码输入；取消 / 连接等宽；
     「已结束」卡「关闭窗口 / 重新连接」等宽一行、`#btn-diag`（`viewer.js` 只在有诊断信息时显示）用 CSS `order`
@@ -113,7 +121,7 @@ WebCrypto SPAKE2 / `fmac` + 浏览器原生 `RTCPeerConnection` 连 Workbench �
   - 传输面板（`viewer.js` 动态生成 `.tf` 行）按新卡片重做，`tf-remove` 在触屏上常显；右侧触控栏与键盘
     面板改用令牌实底（深色近纯黑、浅色白），不透明、无毛玻璃。
 - 键盘输入面板 `src/keyboard.ts`：触屏设备在页面右侧插入可收起的竖排工具栏 `#side-toolbar`（从上到下：
-  退格按钮 `#btn-backspace`、键盘图标 `#btn-osk`、画面铺满切换 `#btn-fill-screen`、
+  退格按钮 `#btn-backspace`、键盘图标 `#btn-osk`、
   方向锁定 `#btn-orient-lock`（仅 Android 壳支持时出现，
   见 `bridge.ts` 的 `canLockOrientation`）、收起把手 `#side-toolbar-toggle`；收起后只剩把手），点键盘图标
   打开底部 `#osk` 面板时右侧工具栏自动收起，面板下方「收起」按钮可关闭面板（同时收起系统输入法）。面板不压缩
@@ -139,8 +147,6 @@ WebCrypto SPAKE2 / `fmac` + 浏览器原生 `RTCPeerConnection` 连 Workbench �
   进入 `viewer.html` 会话页时默认已锁定横屏（按钮呈 `.active` 闭锁态），点一次解锁恢复自动旋转，
   再点按当前实际朝向锁死（`SCREEN_ORIENTATION_LOCKED`，横屏锁横屏、竖屏锁竖屏，不会翻转 180°），
   图标在开锁 / 闭锁间切换并置 `.active`。
-  画面铺满按钮按当前 `body.fill-screen` 置 `.active`（铺满 / 适应两套四角箭头图标）：点一下在铺满
-  （裁切覆盖整屏）与适应（完整显示）间切换并写入 `desk-web.fillMode`；`auto` 下转屏时随横竖屏自动切换。
 - `src/session.ts`（`RemoteSession`）：
   - 连 `wss://` 信令服务器：打开即 `register {name, platform, version, deviceId?, deviceKey?}`，收到
     `registered` 保存 `deviceId` / `deviceKey`、记录 `iceServers`（及 `iceTtl` 到期前发 `ice-refresh`），
@@ -171,15 +177,9 @@ WebCrypto SPAKE2 / `fmac` + 浏览器原生 `RTCPeerConnection` 连 Workbench �
 - 断线重连（浏览器没有桌面原生版的本机地址变化通知）：`viewer-main.ts` 用 `online` / `offline` 与
   `visibilitychange`（回到前台，含锁屏解锁、切回应用）派发与原生同形的 `ppdesk-net-changed`，信令断开、
   重新注册也各派发一次；`detail` 比原生多一个 `signaling`（信令 WebSocket 当前是否连着，原生事件不带、按连着算）。
-  `viewer.js` 据此显示「网络中断，正在重新连接…」/ 本机无网卡片，网页版（`backToMainOnEnd === false`）分两步恢复：
-  - 本机又能通信时（有网且信令连着：`online` 时信令没断、信令重新注册、回到前台）主动经信令发 `renegotiate`
-    （`reason: local-network-changed`，与桌面 Rust 在本机地址变化时发的同一条），被控端立刻重启 ICE。被控端自己发现断了
-    要 3s 后才重启、没等到 answer 每 15s 才重发，而它的 offer 可能正好发在本机信令断开时；这一步通了 1~4s 恢复、不用重新认证。
-  - 本机网络变过、信令连着后 `WEB_AUTO_RECONNECT_MS`（8s）仍没连上：整条会话重载重连（同「重新连接」按钮，
-    10 分钟内最多 2 次）。本机网络没变过（多半是对方的问题）或信令还断着（重载也到不了服务器）仍等 `AUTO_RECONNECT_MS`（20s）。
-    判据：此前兜底固定等 20s，实测（本机 `ppdesk.log`）断开到恢复 25~30s，而固定密码自动认证的整条重连 0.7~5s 就连上。
-  - 桌面版不变：只在本机网络确实变过时 20s 后整条重连，`renegotiate` 由 Rust 发。
-  重载后临时验证码仍要重新输入，记住的固定密码会自动认证。
+  网页版（`backToMainOnEnd === false`）连上后 `connectionState` 一变 `disconnected` / `failed`，**立刻关掉当前连接并整条会话重连**（同「重新连接」按钮：发 `hangup` / `ended`、关 `RTCPeerConnection`、重载页面），不等被控端 ICE 重启、也不等超时。桌面版不变：只在本机网络确实变过时 20s 后自动重连，`renegotiate` 由 Rust 发。
+  判据：此前等被控端 ICE 重启、本机恢复后发 `renegotiate`、兜底 8s / 20s 整条重连，实测仍慢；固定密码自动认证的整条重连 0.7~5s 就连上，用户要求断线直接重连。
+  重载后临时验证码仍要重新输入，记住的固定密码会自动认证；`session.ts` 仍保留信令退避重连与 `notifyOnline`（保证重载后能马上连上服务器）。
 - `src/bridge.ts`：`window.ppdesk`（`ED`）的浏览器实现：`getSession` / `submitCode` / `sendSignal` /
   `onSignal` / `close` / `ended` / `setTitle` / `setFullScreen` / `isFullScreen` /
   `onWindowFocus` / `readClipboard` / `writeClipboard` / `pickFiles` / `readPickedFile` / `fileRecv*`
@@ -252,7 +252,7 @@ WebCrypto SPAKE2 / `fmac` + 浏览器原生 `RTCPeerConnection` 连 Workbench �
 - 单测：`pnpm -F @workbench/desk-web test`（`src/spake2.test.ts` 跑 `auth-vectors.json` 全部向量；
   `src/history.test.ts` 覆盖连接历史的去重 / 排序 / 上限 / 坏数据与删改；`src/passwords.test.ts` 覆盖
   `rememberDecision` 与固定密码存取；`src/theme.test.ts` 覆盖主题解析 / 地址参数优先 / 存储读写 / 异常回退
-  与 `data-theme` 切换；`src/fill-screen.test.ts` 覆盖铺满模式解析（auto 横屏铺满 / 竖屏适应、显式覆盖）；
+  与 `data-theme` 切换；
   `src/session.test.ts` / `src/session-remember.test.ts` 覆盖自动认证只发 fixed 份额、
   失败清除且不重试与手动勾选保存 / 不勾清除；`src/h265.test.ts` 覆盖 H.265 能力识别与缺失 / 异常回退，
   `session-remember.test.ts` 验证认证消息按能力带 / 不带 `h265: true`；`src/session-reconnect.test.ts` 覆盖通话中信令掉线
@@ -264,8 +264,8 @@ WebCrypto SPAKE2 / `fmac` + 浏览器原生 `RTCPeerConnection` 连 Workbench �
 - `apps/desk-web/index.html`、`viewer.html`
 - `apps/desk-web/src/main.ts`、`viewer-main.ts`、`session.ts`、`session.test.ts`、`session-remember.test.ts`、
   `session-reconnect.test.ts`、`bridge.ts`、`history.ts`、`history.test.ts`、`passwords.ts`、`passwords.test.ts`、`touch.ts`、
-  `keyboard.ts`、
-  `fill-screen.ts`、`fill-screen.test.ts`、`h265.ts`、`h265.test.ts`、
+  `keyboard.ts`、`quick-actions.ts`、`quick-actions.test.ts`、
+  `h265.ts`、`h265.test.ts`、
   `spake2.ts`、`spake2.test.ts`、`theme.ts`、`theme.test.ts`、`theme.css`、`viewer-extra.css`、`landing.css`
 - `apps/desk-web/vite.config.ts`、`vitest.config.ts`、`package.json`
 - `apps/desk-web/android/settings.gradle`、`build.gradle`、`gradle.properties`、`app/build.gradle`、

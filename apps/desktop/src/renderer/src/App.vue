@@ -4,7 +4,7 @@ import type { Component } from 'vue'
 import { backgroundVeilAlpha, cardSurfaceAlpha } from '@workbench/appearance'
 
 import { ElMessage } from 'element-plus'
-import { computed, onMounted } from 'vue'
+import { computed, onBeforeUnmount, onMounted } from 'vue'
 import AddProjectDialog from '@/components/AddProjectDialog.vue'
 import AiView from '@/components/AiView.vue'
 import AppHeader from '@/components/AppHeader.vue'
@@ -39,6 +39,7 @@ import { useMailStore } from '@/stores/mail'
 import { useNavStore } from '@/stores/nav'
 import { usePerksAutoStore } from '@/stores/perks-auto'
 import { useProjectsStore } from '@/stores/projects'
+import { useQuickPanelStore } from '@/stores/quick-panel'
 import { useSettingsStore } from '@/stores/settings'
 import { useUpdateStore } from '@/stores/update'
 import { useWeatherStore } from '@/stores/weather'
@@ -48,6 +49,7 @@ import { takeLoadWarnings } from '@/workbench/state'
 
 const store = useProjectsStore()
 const nav = useNavStore()
+const quickPanel = useQuickPanelStore()
 const settings = useSettingsStore()
 // 天气是顶栏问候语旁那一小段实况：启动时取一次、之后按自己的间隔续（只在填了城市时才出网）
 const weather = useWeatherStore()
@@ -119,7 +121,13 @@ const appStyle = computed(() => {
   return style
 })
 
+let offQuickPanelToggle: (() => void) | null = null
+let offQuickPanelClosed: (() => void) | null = null
+
 onMounted(() => {
+  // 快捷面板是独立窗口：主窗口只负责热键切换与开关状态复位，界面完全不受它影响
+  offQuickPanelToggle = window.workbench.onQuickPanelToggle(() => quickPanel.togglePanel())
+  offQuickPanelClosed = window.workbench.onQuickPanelClosed(() => quickPanel.handleHostClosed())
   // 启动时数据文件读不出来（且已按空数据起来）：把原因与坏文件备份位置告诉用户，
   // 别让人以为"项目凭空没了"。提示条在挂载后才弹，确保窗口看得见。
   for (const message of takeLoadWarnings())
@@ -145,6 +153,11 @@ onMounted(() => {
   // 语音识别（热键触发）：字已实时打进输入框、也在剪贴板里，成功不弹提示（噪音）；
   // 失败如实报出来，否则用户不知道为什么没出字
   window.workbench.onAsrError(({ message }) => ElMessage.error(message))
+})
+
+onBeforeUnmount(() => {
+  offQuickPanelToggle?.()
+  offQuickPanelClosed?.()
 })
 </script>
 

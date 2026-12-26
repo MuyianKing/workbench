@@ -10,6 +10,16 @@
 
 ## 约束
 
+- **手机端快捷指令（一键黑屏 / 一键关机）**：走已通过 SPAKE2 认证的被控会话信令
+  `{"type":"signal","connId":...,"data":{"kind":"host-action","action":"privacy"|"shutdown"}}`，
+  在 `ppdesk-core` 的 `VIEWER_KINDS` 里登记 `host-action`，只接受 `HState::Active` 的被控会话与
+  `privacy` / `shutdown` 两个动作，投 `Effect::HostAction` 由 `remote_action.rs` 执行；不依赖 WebRTC
+  数据通道建立（所以进画面就能点）。`privacy` 调 `privacy_screen::enable()` / `disable()` 切换本机黑屏；
+  `shutdown` 启用 `SeShutdownPrivilege` 后调 `InitiateSystemShutdownExW`（10 秒倒计时、强制关闭应用、不重启），
+  关机前先收掉隐私屏。执行完经 `host_report_action_state` 回 `signal.data = {kind:"host-action-state", action:"privacy", active}`，
+  手机端据此点亮黑屏图标（已黑屏时再点即恢复）；`privacy_screen::post` 用 `SendMessageTimeoutW` 等窗口线程处理完再回报，
+  避免回的是切换前的旧状态。GUI 与 `--remote-host` 无界面宿主共用同一执行端与隐私屏窗口线程；指令失败只写日志，不静默吞掉。
+  `remote_action.rs` 的 `Win32_System_Shutdown` 只给现有的 `windows-sys` 加 feature，不新增编译单元。
 - **协议与安全逻辑原样复用**：SPAKE2、`fmac` 对 DTLS 指纹签名、SDP 严格检查与远端证书核对都在 `ppdesk-auth` /
   `ppdesk-core` / `ppdesk-host` 里；不要跳过核对或改协议字段，否则无法与 PPDesk 互通、也会破坏中间人防护。
 - **会话与信令住 Rust**：`ppdesk_core::Core` 常驻（`remote::init` 创建），数据目录 `data/remote/`、日志
@@ -148,7 +158,7 @@
 - **连上后的断线恢复**（`ppdesk-host` 的 `session.rs`）：`disconnected` / `failed` 后 3s（`RESTART_AFTER_DISCONNECT`，短暂抖动
   ICE 自己会恢复）发第一次 ICE 重启，没等到 answer 每 15s（`ANSWER_WAIT`）重发，超过 `RECONNECT_WINDOW`（180s）才结束会话；
   控制端本机网络变化时经信令发 `renegotiate`（`reason: local-network-changed`），被控端立刻重启（两次至少隔
-  `RENEGOTIATE_GAP` 1s）——桌面版由 Rust 在本机地址变化时发，网页版在本机恢复通信时发（见 [desk-web.md](desk-web.md)）。
+  `RENEGOTIATE_GAP` 1s）——桌面版由 Rust 在本机地址变化时发；网页控制端已改为断线即关闭重连，不再走这条（见 [desk-web.md](desk-web.md)）。
   信令断开约 30s 后服务器判对端离线，被控端以 `peer-offline` 结束会话，之后 ICE 重启不可能成功、只能整条重连。
 - **文件传输背压**：被控端 `outgoing.rs` / `clip.rs` 的 `wait_ready` 最长等 60s；控制端 `hostRecv` 失败、取消、
   被新传输打断或断线收尾时（`viewer.js` 的 `hostRecvResume`）必须补发 `file-resume`，被控端 `on_net_lost`、`file`

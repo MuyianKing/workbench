@@ -35,6 +35,8 @@ export interface RemoteSessionOptions {
   onSignalLost?: () => void
   /** 信令断过又重新注册上（通话中）：这之后才发得出消息，网页版靠它请被控端立刻重启 ICE */
   onSignalingBack?: () => void
+  /** 被控端回报快捷指令后的最新状态（隐私屏图标点亮用） */
+  onHostActionState?: (action: string, active: boolean) => void
 }
 
 export interface ViewerSessionInfo {
@@ -446,6 +448,11 @@ export class RemoteSession {
           this.deliver({ kind: 'ice', candidate })
         break
       }
+      case 'host-action-state': {
+        if (this.state === 'active')
+          this.opts.onHostActionState?.(str(data.action, 32), data.active === true)
+        break
+      }
       case 'toast': {
         const msg = str(data.msg, 200)
         if (msg)
@@ -632,6 +639,19 @@ export class RemoteSession {
         connId: this.connId,
         data,
       })
+    })
+  }
+
+  /** 手机端快捷指令：走已认证的被控会话（signal.data.kind = host-action），不依赖 WebRTC 数据通道 */
+  sendHostAction(action: string): boolean {
+    if (action !== 'privacy' && action !== 'shutdown')
+      return false
+    if (this.state !== 'active')
+      return false
+    return this.sendRaw({
+      type: 'signal',
+      connId: this.connId,
+      data: { kind: 'host-action', action },
     })
   }
 

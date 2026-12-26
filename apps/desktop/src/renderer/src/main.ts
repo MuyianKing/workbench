@@ -7,6 +7,7 @@ import App from './App.vue'
 import { applyBootstrapTheme } from './bootstrap'
 import { installErrorReport } from './error-report'
 import { cleanupQoderResidue, initState, installTauriWorkbench } from './workbench'
+import { installQuickPanelHost } from './workbench/quick-panel-host'
 // Element Plus 按需引入：模板里的 <el-*> 由 vite.config.ts 的 Components 插件在编译期逐个换成
 // 单组件 import（连同该组件的 css），整包的 dist/index.css 不再引。剩下插件管不到的那几样
 // （命令式 API 与 v-loading 的样式）集中在 element-plus-styles.ts。
@@ -20,6 +21,8 @@ import './styles/global.css'
 // 先装后端适配层，再取首屏快照：getBootstrap 是同步读 window 上的注入值，
 // 顺序反了会读到 undefined，第一帧就会闪一次默认外观
 installTauriWorkbench()
+// 快捷面板是独立窗口：主窗口这侧装工作台 RPC 代理（面板的调用由这里真正的适配层执行、事件镜像过去）
+installQuickPanelHost()
 applyBootstrapTheme()
 
 const app = createApp(App).use(createPinia())

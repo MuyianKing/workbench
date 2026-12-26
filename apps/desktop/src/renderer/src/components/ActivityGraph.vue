@@ -17,7 +17,7 @@ import { buildActivityCalendar, describeDay, monthLabels } from '@workbench/core
  * 见 packages/core 的 describeDay）—— 一个数画不出「今天是在写东西还是在跑项目」。
  * 记一笔的动作分散在各自的模块里（workbench/activity.ts 是那个统一的出口）。
  */
-import { computed, nextTick, onActivated, ref } from 'vue'
+import { computed, nextTick, onActivated, onMounted, ref } from 'vue'
 import PanelLoading from '@/components/PanelLoading.vue'
 import { useWallClock } from '@/composables/use-wall-clock'
 import { useProjectsStore } from '@/stores/projects'
@@ -40,11 +40,12 @@ function scrollToLatest(): void {
 }
 
 /**
- * 用 onActivated 而不是 onMounted：首页被 KeepAlive 包着，切走的页面 DOM 会被整个摘下、
- * 切回时再插回去，元素的横向滚动位置就在这一摘一插之间被浏览器重置回最左，
- * 而 onMounted 只在首次挂载跑一次。onActivated 首次挂载同样触发，每次回到首页都会
- * 再跑一遍，正好把两种情况都接住。
+ * 两条路都要接住：
+ * - 首页被 KeepAlive 包着，切走的页面 DOM 会被整个摘下、切回时再插回去，横向滚动位置会被
+ *   浏览器重置回最左，所以每次回到首页都要靠 onActivated 再滚一次；
+ * - 快捷面板里这张卡片不在 KeepAlive 里，onActivated 根本不会触发，只有 onMounted 会跑。
  */
+onMounted(() => void nextTick(scrollToLatest))
 onActivated(() => void nextTick(scrollToLatest))
 
 /** 一列从上到下是周日到周六，只在周一 / 周三 / 周五标一下（GitHub 的做法） */

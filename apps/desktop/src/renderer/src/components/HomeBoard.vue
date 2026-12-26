@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { CardGrab, ColumnId, HomeCardId, HomeColumn, HomeRow, RowId, RowTarget } from '@workbench/appearance'
-import type { Component, CSSProperties } from 'vue'
+import type { CSSProperties } from 'vue'
 import { COLUMN_COUNT_MAX, COLUMN_COUNT_MIN, COLUMN_WIDTH_DEFAULT, columnHasVisibleCards, columnOfRow, HOME_CARD_LABELS, resizeColumnPair, rowBoxHeight, rowHeightMin, rowOf, visibleCardIdsInRow } from '@workbench/appearance'
 /**
  * 首页布局画布：若干栏并排，每栏里若干行上下摞，行里的卡片横向平分这一栏的宽度。
@@ -17,38 +17,16 @@ import { COLUMN_COUNT_MAX, COLUMN_COUNT_MIN, COLUMN_WIDTH_DEFAULT, columnHasVisi
  * 按左右换位 —— 于是「中栏上面一张宽卡、下面三张并排」拖得出来，不必再设「拆行」按钮。
  */
 import { computed, ref } from 'vue'
-import ActionsPanel from '@/components/ActionsPanel.vue'
-import ActivityGraph from '@/components/ActivityGraph.vue'
 import BoardCard from '@/components/BoardCard.vue'
 import BoardRow from '@/components/BoardRow.vue'
-import CommandPanel from '@/components/CommandPanel.vue'
-import HomeProjectsPanel from '@/components/HomeProjectsPanel.vue'
-import LocalServicesPanel from '@/components/LocalServicesPanel.vue'
-import NewsPanel from '@/components/NewsPanel.vue'
-import QuickLaunch from '@/components/QuickLaunch.vue'
-import SystemPanel from '@/components/SystemPanel.vue'
-import TodayWorkPanel from '@/components/TodayWorkPanel.vue'
-import TokenPanel from '@/components/TokenPanel.vue'
+// 十块卡片映射（随包组件）：首页画布与快捷面板共用一份，见 home-cards.ts
+import { HOME_CARD_COMPONENTS as CARDS } from '@/components/home-cards'
 import { startPointerDrag } from '@/composables/use-pointer-drag'
 import { useNavStore } from '@/stores/nav'
 import { useSettingsStore } from '@/stores/settings'
 
 const nav = useNavStore()
 const settings = useSettingsStore()
-
-/** 十块卡片各自画什么；名字取自 shared 的 HOME_CARD_LABELS（设置里的卡片清单也用它） */
-const CARDS: Record<HomeCardId, Component> = {
-  activity: ActivityGraph,
-  token: TokenPanel,
-  system: SystemPanel,
-  recent: HomeProjectsPanel,
-  actions: ActionsPanel,
-  quick: QuickLaunch,
-  commands: CommandPanel,
-  work: TodayWorkPanel,
-  news: NewsPanel,
-  services: LocalServicesPanel,
-}
 
 const editing = computed(() => nav.layoutEditing)
 

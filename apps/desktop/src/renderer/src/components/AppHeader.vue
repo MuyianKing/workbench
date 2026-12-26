@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Expand, Fold, Grid, List, Moon, Setting, Sunny, User } from '@element-plus/icons-vue'
+import { Expand, Fold, Grid, List, Monitor, Moon, Setting, Sunny, User } from '@element-plus/icons-vue'
 import { accountLabel } from '@workbench/auth'
 /**
  * 顶栏：欢迎语 + 右上几颗工具按钮。
@@ -11,7 +11,7 @@ import { accountLabel } from '@workbench/auth'
  * 最左边那颗是「隐藏 / 显示菜单」（折叠左侧导航栏），禅道那颗紧跟在它右边：
  * 禅道在应用里没有页签，那颗图标用系统浏览器打开禅道站点，入口就放在这一排里（见 docs/modules/zentao.md）。
  */
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import AccountDialog from '@/components/AccountDialog.vue'
 import HomeGreeting from '@/components/HomeGreeting.vue'
 import LayoutEditBar from '@/components/LayoutEditBar.vue'
@@ -95,6 +95,30 @@ const zentaoTitle = computed(() =>
     ? `打开禅道 · ${zentao.unread} 个未读`
     : '打开禅道',
 )
+
+/** 隐私屏：本机盖黑、远程仍可见；黑屏时按热键或这颗按钮都能恢复 */
+const privacyActive = ref(false)
+const privacyBusy = ref(false)
+onMounted(() => {
+  void window.workbench.privacyScreenActive().then((active) => {
+    privacyActive.value = active
+  })
+})
+async function togglePrivacy(): Promise<void> {
+  if (privacyBusy.value)
+    return
+  privacyBusy.value = true
+  try {
+    const result = await window.workbench.togglePrivacyScreen()
+    if (!result.ok)
+      notifyError(result.error ?? '切换隐私屏失败')
+    else
+      privacyActive.value = Boolean(result.data)
+  }
+  finally {
+    privacyBusy.value = false
+  }
+}
 </script>
 
 <template>
@@ -141,6 +165,16 @@ const zentaoTitle = computed(() =>
         :title="isDark ? '切换到亮色' : '切换到暗色'"
         :aria-label="isDark ? '切换到亮色' : '切换到暗色'"
         @click="toggleTheme"
+      />
+
+      <el-button
+        v-if="settings.settings.privacyScreenEnabled"
+        class="icon-btn"
+        :icon="Monitor"
+        :title="privacyActive ? '退出隐私屏' : '开启隐私屏（本机黑屏，远程可见）'"
+        :aria-label="privacyActive ? '退出隐私屏' : '开启隐私屏'"
+        :disabled="privacyBusy"
+        @click="togglePrivacy"
       />
 
       <span class="badge-host">

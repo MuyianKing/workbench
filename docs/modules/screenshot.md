@@ -21,7 +21,7 @@
   新图解码完（`pin_ready`）才显示窗口，遮罩因此能一直撑到钉图画出来。
 - 系统剪贴板自己写 Win32（CF_DIBV5 + CF_DIB + `PNG`），不走 `navigator.clipboard`；DPI 按截到那块屏写
   `96 × scale`（注意不是 72 DPI），PNG 另补 `pHYs`。
-- 三条热键（主界面 / 截图 / 语音）由渲染层推值、`apply_hotkeys(main, capture, asr)` 一次装齐；注册失败必须在界面上说出来。
+- **四条热键（主界面 / 截图 / 语音 / 隐私屏）由渲染层推值、`apply_hotkeys(main, capture, asr, privacy)` 一次装齐；注册失败必须在界面上说出来**。
 - 标注按这块屏的物理像素绝对坐标存与画，显示与导出共用 `drawAnnotations`。
 - 取字双引擎（微信优先、Windows OCR 回退）、只认横排、不许上云。
 - 本功能没有联网出口；唯一临时文件是微信取字的裁剪图（认完即删）。
@@ -100,7 +100,7 @@
 
 ### 全局热键
 
-- **三条全局快捷键一次性装齐，值由渲染层推**（`apply_hotkeys(main, capture, asr)`，Rust 不读设置）：插件是
+- **五条全局快捷键一次性装齐，值由渲染层推**（`apply_hotkeys(main, capture, asr, privacy, quickPanel)`，Rust 不读设置）：插件是
   「先全清再逐条注册」，分几次调会互相注销，只有 `main.rs` 的 `register_hotkeys` 动手。值也必须由渲染层给
   —— 默认值只活在 `@workbench/capture`，Rust 读盘会漏掉「刚加的字段还没写回」那段（首启按截图键没反应、
   之后也不再补注册，踩过）。旧的 `set_hotkey` / 无参 `apply_hotkeys()` 已删。

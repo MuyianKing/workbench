@@ -73,6 +73,7 @@ export default defineConfig({
         markdown: resolve(import.meta.dirname, 'src/renderer/markdown.html'),
         pdfExport: resolve(import.meta.dirname, 'src/renderer/pdf-export.html'),
         asr: resolve(import.meta.dirname, 'src/renderer/asr.html'),
+        quickPanel: resolve(import.meta.dirname, 'src/renderer/quick-panel.html'),
         remoteViewer: resolve(import.meta.dirname, 'src/renderer/remote-viewer.html'),
       },
     },

@@ -47,11 +47,14 @@ mod panic_log;
 mod paths;
 mod pi_skills;
 mod pin;
+mod privacy_screen;
 mod proc;
 mod project_git;
 mod qoder_cleanup;
+mod quick_panel;
 mod relay_core;
 mod remote;
+mod remote_action;
 mod remote_host;
 mod remote_service;
 mod native;
@@ -451,7 +454,7 @@ fn create_battery_tray(app: &AppHandle) -> tauri::Result<()> {
 /**
  * 一组全局快捷键（解析好之后的那份）。
  *
- * 两条各自独立：唤起/收起主窗口、起截图。**必须放在一处一起装**
+ * 五条各自独立：唤起/收起主窗口、截图、语音识别、隐私屏、快捷面板。**必须放在一处一起装**
  * —— 插件注册时用的是「先全清再逐条注册」，谁单独调一次都会把别人注销掉（见 register_hotkeys）。
  */
 #[derive(Default, Clone)]
@@ -459,6 +462,8 @@ struct HotkeySet {
     main: Option<Shortcut>,
     capture: Option<Shortcut>,
     asr: Option<Shortcut>,
+    privacy: Option<Shortcut>,
+    quick_panel: Option<Shortcut>,
 }
 
 /// 当前装着的那组快捷键。按下时按值比对派发（`Shortcut` 的 id 由修饰键与键码算出，同一串解析两次必然相等）。
@@ -473,6 +478,8 @@ fn parse_hotkeys(
     main: Option<String>,
     capture: Option<String>,
     asr: Option<String>,
+    privacy: Option<String>,
+    quick_panel: Option<String>,
 ) -> Result<HotkeySet, String> {
     let parse = |name: &str, raw: Option<String>| -> Result<Option<Shortcut>, String> {
         let Some(text) = raw.map(|value| value.trim().to_string()) else {
@@ -490,13 +497,15 @@ fn parse_hotkeys(
         main: parse("唤起窗口", main)?,
         capture: parse("截图", capture)?,
         asr: parse("语音识别", asr)?,
+        privacy: parse("隐私屏", privacy)?,
+        quick_panel: parse("快捷面板", quick_panel)?,
     })
 }
 
 /// 注册 / 更换**全部**全局快捷键（哪一项是 None 就是不要那一条）。
 ///
 /// 先全清再逐条注册：设置里改一次快捷键不该留下上一条还活着 —— 那样按新旧两个键都会触发，
-/// 很难查出原因。因此三条快捷键只能从这里一次性装好，调用方不许自己 register 一遍。
+/// 很难查出原因。因此五条快捷键只能从这里一次性装好，调用方不许自己 register 一遍。
 /// 单条失败（被别的程序占了）不拦其余的，最后把失败的几条一并报出来。
 ///
 /// **值由渲染层推、Rust 自己不读设置**：默认值（默认 F1）只活在 `@workbench/capture` 里，
@@ -511,6 +520,8 @@ fn register_hotkeys(app: &AppHandle, accelerators: HotkeySet) -> Result<(), Stri
         ("唤起窗口", accelerators.main),
         ("截图", accelerators.capture),
         ("语音识别", accelerators.asr),
+        ("隐私屏", accelerators.privacy),
+        ("快捷面板", accelerators.quick_panel),
     ] {
         let Some(shortcut) = shortcut else { continue };
         if manager.register(shortcut).is_err() {
@@ -661,7 +672,7 @@ fn main() {
         // 开机自启不在这里装插件：提权进程从 Run 注册表项起不来，改由 commands::set_autostart
         // 建任务计划程序里的登录任务（理由见那儿）。
         // 全局快捷键：唤起 / 收起窗口、起截图 —— 按值比对分派
-        // （三条快捷键的解析与注册都在 register_hotkeys 里）
+        // （五条快捷键的解析与注册都在 register_hotkeys 里）
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, shortcut, event| {
@@ -681,6 +692,18 @@ fn main() {
                         asr::toggle(app.clone());
                         return;
                     }
+                    if set.privacy.as_ref() == Some(shortcut) {
+                        // 隐私屏：只投递一条消息给专用窗口线程，热键回调不碰 HWND
+                        if let Err(err) = privacy_screen::toggle() {
+                            crate::error_log::error("隐私屏", err);
+                        }
+                        return;
+                    }
+                    if set.quick_panel.as_ref() == Some(shortcut) {
+                        // 快捷面板：热键只推事件给主窗口，开关与宽高由渲染层协调（见 quick_panel.rs）
+                        quick_panel::request_toggle(app);
+                        return;
+                    }
                     if set.main.as_ref() == Some(shortcut) {
                         toggle_main_window(app);
                     }
@@ -697,6 +720,7 @@ fn main() {
         .manage(capture::CaptureState::default())
         .manage(pin::Pins::default())
         .manage(ball::BallState::default())
+        .manage(quick_panel::QuickPanelState::default())
         .manage(video_window::VideoWindowState::default())
         .manage(md_window::MdWindows::default())
         .manage(zentao::ZentaoState::default())
@@ -898,6 +922,13 @@ fn main() {
             commands::app_pid,
             commands::set_autostart,
             commands::apply_hotkeys,
+            quick_panel::quick_panel_open,
+            quick_panel::quick_panel_resize,
+            quick_panel::quick_panel_resize_drag,
+            quick_panel::quick_panel_close,
+            quick_panel::quick_panel_view_ready,
+            commands::privacy_screen_toggle,
+            commands::privacy_screen_active,
             commands::resolve_quit_choice,
             commands::process_created_at,
             commands::kill_process_tree,
@@ -1092,7 +1123,18 @@ fn main() {
                 crate::error_log::error("语音识别", format!("预建指示窗失败：{message}"));
             }
 
-            // 全局快捷键不在这里装：两条的值（含默认值）只有渲染层那份收敛过的设置里有，
+            // 快捷面板：独立置顶无边框小窗，启动时隐藏建好（数据待首次呼出时才经主窗口 RPC 刷新）
+            if let Err(message) = quick_panel::create(&handle) {
+                crate::error_log::error("快捷面板", format!("预建面板窗失败：{message}"));
+            }
+
+            // 隐私屏：专用窗口线程跑消息循环，建黑窗与显隐都只在那一线程上做；
+            // 热键 / 命令线程只 PostMessage，跨线程不碰 HWND。
+            let _ = std::thread::Builder::new()
+                .name("privacy-screen".into())
+                .spawn(privacy_screen::run_message_loop);
+
+            // 全局快捷键不在这里装：五条的值（含默认值）只有渲染层那份收敛过的设置里有，
             // 它在 initState 之后会调 apply_hotkeys 推一次（见 workbench/index.ts 的
             // syncSystemIntegration）；Rust 去数据文件里读会漏掉「刚加的字段还没写回盘」那一段。
 
@@ -1116,6 +1158,7 @@ fn main() {
         .run(|app, event| {
             // 退出前同步落盘，防止防抖窗口内的改动丢失
             if let tauri::RunEvent::ExitRequested { .. } = event {
+                privacy_screen::shutdown();
                 remote::shutdown(app);
                 commands::flush_all();
             }
