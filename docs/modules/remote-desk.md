@@ -74,6 +74,16 @@
   `dpr`，旧控制端不带就不放宽；H.264 兜底不放宽（同码率下清晰度不够）。帧率上限两档都是 30，不靠它换流畅。
 - **锁屏输入**：安全桌面走 SYSTEM 辅助进程（`--ppdesk-input-helper`，`CreateProcessWithTokenW` 拉起，跟随输入桌面并注入；
   `Ctrl+Alt+Del` 经 `SendSAS`）；采集走 WGC（安全桌面）+ 会话合成光标。仅发布版（requireAdministrator）可用。
+  **安全桌面下新开会话也走 WGC 探测**：`dxgi::start` 启动前在安全桌面（登录界面 / 锁屏 / UAC）直接探 WGC，普通桌面按
+  DXGI → GDI → WGC；不能只探 DXGI / GDI，否则开机未登录时手机来连会直接以 `capture-failed` 结束
+  （控制端显示「对方电脑没有可显示的桌面」）。`Wgc::new` 不把 `GraphicsCaptureSession::IsSupported`
+  当硬门禁（SYSTEM 无界面宿主 / 安全桌面下它可能返回 Err，实际 DWM 合成仍可用），以真正建会话的结果为准；
+  探测最多重试 5 次（间隔 200ms），覆盖安全桌面刚建立时 DWM 未就绪。
+  **SYSTEM 宿主 + 安全桌面的 GDI 兜底**：开机服务的 `--remote-host`（SYSTEM）里 WGC 的 `CreateForMonitor`
+  会报 `0x80070424`（指定的服务未安装，CaptureService 在 SYSTEM 令牌下起不来），此时抓屏线程改用
+  `InputDesktopFollower`（`OpenInputDesktop(GENERIC_ALL)` + `SetThreadDesktop`，与锁屏输入辅助进程同法）
+  切到 `Winlogon` 输入桌面后用 GDI `BitBlt` 抓屏；探测阶段在独立线程上试，避免把 tokio worker 留在安全桌面。
+  离开安全桌面时切回原桌面并恢复 DXGI。
   安全桌面的鼠标坐标由辅助进程按目标主显示器自身宽高归一化并去掉 `MOUSEEVENTF_VIRTUALDESK`（固定映射到主屏）：
   Winlogon 桌面的虚拟屏范围 / DPI 口径与 SendInput 绝对坐标映射可能对不上，多显示器上按 `SM_*VIRTUALSCREEN`
   归一化会让锁屏指针整体偏移；目标 `bounds` 原点不是 (0,0)（副屏）时才回退虚拟桌面路径。

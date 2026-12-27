@@ -12,7 +12,7 @@ import { useSettingsStore } from '@/stores/settings'
  *
  * 窗口由 Rust 预热隐藏；收到 `quick-panel:enter` 后先把数据刷新一遍（首次初始化 store，
  * 之后每次刷新 + 重挂卡片），画好一帧再回 `quick_panel_view_ready`，Rust 才显示并滑入窗口。
- * 收到 `quick-panel:leave` 切到淡出态；滑出屏外后窗口被隐藏，组件本身保留到下次复用。
+ * 收到 `quick-panel:leave` 切到收起态（不再接指针，窗口滑出）；滑出屏外后窗口被隐藏，组件本身保留到下次复用。
  */
 import { invoke, listen } from '@/workbench/bridge'
 

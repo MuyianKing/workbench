@@ -26,6 +26,16 @@ import PanelLoading from '@/components/PanelLoading.vue'
 import ProjectCard from '@/components/ProjectCard.vue'
 import { useProjectsStore } from '@/stores/projects'
 
+const props = withDefaults(defineProps<{
+  /**
+   * 简化模式（快捷面板的简化模式打开时传 true，首页不传）：
+   * 项目卡用简化样式，网格固定一行两张。
+   */
+  simplified?: boolean
+}>(), {
+  simplified: false,
+})
+
 const store = useProjectsStore()
 
 const projects = computed(() => store.homeProjects)
@@ -36,8 +46,17 @@ const projects = computed(() => store.homeProjects)
     <!-- 启动首帧不说「还没有项目」：列表还在路上，与真的一个都没有是两回事 -->
     <PanelLoading v-if="!store.ready" text="正在读取项目…" />
 
-    <div v-else-if="projects.length" class="projects panel__scroll">
-      <ProjectCard v-for="project in projects" :key="project.id" :project="project" />
+    <div
+      v-else-if="projects.length"
+      class="projects panel__scroll"
+      :class="{ 'is-simplified': props.simplified }"
+    >
+      <ProjectCard
+        v-for="project in projects"
+        :key="project.id"
+        :project="project"
+        :simplified="props.simplified"
+      />
     </div>
 
     <p v-else class="panel__empty">
@@ -111,5 +130,11 @@ const projects = computed(() => store.homeProjects)
   scrollbar-width: none;
   /* 给卡片悬停时那 1px 的上浮留出位置：滚动容器会在自己的 padding 盒上把外溢裁掉 */
   padding-top: 1px;
+}
+
+/* 简化模式：固定一行两张，同排两张对齐等高 */
+.projects.is-simplified {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
 }
 </style>

@@ -21,7 +21,7 @@ export const useQuickPanelStore = defineStore('quick-panel', () => {
   const open = ref(false)
   /** 主窗口持有的「面板开着」标记（只有主窗口 openPanel 成功才置真；布局变化同步用它判据） */
   const hostOpen = ref(false)
-  /** 面板窗口的收起动画态（CSS 淡出用） */
+  /** 面板窗口的收起态（滑出期间不再接指针） */
   const closing = ref(false)
   /** 面板宽度（逻辑像素） */
   const width = ref(clampQuickPanelWidth(settings.settings.quickPanelWidth))
@@ -169,7 +169,7 @@ export const useQuickPanelStore = defineStore('quick-panel', () => {
     previewRows.value = null
   }
 
-  /** 面板窗口：Rust 通知要收起（播放淡出动画） */
+  /** 面板窗口：Rust 通知要收起（标记收起态，窗口滑出） */
   function leavePanel(): void {
     closing.value = true
     previewRows.value = null

@@ -55,8 +55,13 @@ pub struct Wgc {
 impl Wgc {
     /// 抓虚拟桌面坐标 (x, y) 所在的显示器（显示器左上角往里一个像素）
     pub fn new(x: i32, y: i32) -> Result<Wgc, String> {
-        if !GraphicsCaptureSession::IsSupported().unwrap_or(false) {
-            return Err("系统不支持 Windows Graphics Capture".into());
+        // `IsSupported` 只是保守门禁：安全桌面 / SYSTEM 无界面宿主下它可能返回 false 或 Err，
+        // 但 DWM 合成实际仍可用（实测 GUI 进程在安全桌面下 WGC 正常出帧）。不据此提前放弃，
+        // 继续真正建会话，让 CreateForMonitor / StartCapture 给出确切原因。
+        match GraphicsCaptureSession::IsSupported() {
+            Ok(true) => {}
+            Ok(false) => log::warn!("[capture] WGC IsSupported=false，继续尝试建立捕获会话"),
+            Err(e) => log::warn!("[capture] WGC IsSupported 查询失败（{e}），继续尝试建立捕获会话"),
         }
         // SAFETY: 标准 D3D11 / WinRT 互操作调用，返回值都经过检查
         unsafe {

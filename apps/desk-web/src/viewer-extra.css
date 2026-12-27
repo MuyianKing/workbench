@@ -1228,3 +1228,36 @@ body.state-streaming #quick-actions { display: flex; }
   transition: opacity 0.18s;
 }
 .qa-status.show { opacity: 1; }
+
+/* 关机确认弹窗：整屏遮罩 + 居中卡片，禁用按钮用危险色 */
+.qa-confirm {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: calc(24px + var(--safe-top)) calc(24px + var(--safe-right)) calc(24px + var(--safe-bottom)) calc(24px + var(--safe-left));
+  background: var(--scrim);
+  user-select: none;
+  -webkit-user-select: none;
+}
+.qa-confirm[hidden] { display: none; }
+.qa-confirm-card {
+  width: 320px;
+  max-width: 100%;
+  padding: 18px 16px 14px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--dialog-shadow);
+  text-align: left;
+}
+.qa-confirm-title { font-size: 16px; font-weight: 600; line-height: 1.35; color: var(--ink); }
+.qa-confirm-desc { margin-top: 8px; color: var(--ink-3); font-size: 12.5px; line-height: 1.55; }
+.qa-confirm-actions { display: flex; gap: 8px; margin-top: 18px; }
+.qa-confirm-actions .btn { flex: 1; height: 42px; padding: 0 12px; border-radius: 11px; font-size: 12.5px; }
+.qa-confirm-actions .btn.ghost { background: var(--surface-2); border-color: var(--line); color: var(--ink); }
+.qa-confirm-actions .btn.ghost:hover { background: var(--surface-3); }
+.qa-confirm-actions .btn.danger { background: var(--danger); border-color: transparent; color: #fff; }

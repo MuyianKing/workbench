@@ -27,7 +27,7 @@
     `quick-panel:enter` 并等 `quick_panel_view_ready`（最多 1.6s，期间每 100ms 重发 enter 防止面板刚建好还没挂监听）；
     面板收到 enter 后刷新数据（首次 `initPanel`，之后 `refreshPanel` + 重挂卡片）再回 ready；Rust 才摆到屏外、置顶显示、滑入。
   - 收起：面板内 Esc 经代理让主窗口调 `quick_panel_close`，或主窗口热键直接调它。Rust 先向面板窗发
-    `quick-panel:leave`（内容淡出）同时滑出屏外，然后藏窗，复位 `open` 并向主窗口发 `quick-panel:closed`（主窗口 store 复位开关态）。
+    `quick-panel:leave`（标记收起态、不再接指针）同时滑出屏外，然后藏窗，复位 `open` 并向主窗口发 `quick-panel:closed`（主窗口 store 复位开关态）。
   - 面板窗被 Alt+F4 等关闭：`CloseRequested` 拦截 → `force_close`（直接藏窗 + 发 closed 给主窗口，不滑出）。
 - **几何一律按客户区（inner）物理像素算，直接 `SetWindowPos`**：
   - `PanelRect` 的 x/y/宽高都是客户区（可见内容）物理像素；目标屏 `scale_factor` 先乘出物理宽高。
@@ -44,8 +44,10 @@
   `quick_panel_resize_drag` 在 worker 线程里按光标位移循环改窗口（约 60fps，`DRAG_TICK_MS = 16`），
   布局单列、宽度变化只改宽度，拖动中不重排不调 JS；松手后把最终**客户区逻辑宽度**落盘（经代理的 `updateSettings`），
   主窗口 `settings` store 同步收到 `settingsChanged`；Esc 由 Rust 退回原宽。
-- **动画**：滑入 200ms ease-out、滑出 150ms ease-in，屏外目标多退 32px 把隐形阴影边也甩出屏外；
-  淡出有 40ms 延迟，避免窗口还在屏上时内容先空成底色。面板窗口本身不是透明窗，动画是整扇窗水平滑动。
+- **动画**：只靠整扇窗水平滑动（Rust `animate_rect`），滑入 200ms ease-out、滑出 150ms ease-in，
+  屏外目标多退 32px 把隐形阴影边也甩出屏外；**根元素不做 CSS 透明度动画** —— 透明窗上 opacity 动画
+  在结束那一帧会闪一下（正好落在滑入最后阶段）。窗口创建时与每次 show 前调 `disable_transitions`
+  压掉系统默认显隐过渡；`animate_rect` 末帧在循环里已经摆好，不再补一次同尺寸 `SetWindowPos`（同理会闪）。
 - **快捷键允许单键**：设置里的录制器传 `allow-bare`，可以只按单个键（如 F2）或组合键；单按字母会全局占用键盘，界面里有提示。
 - **显示哪些卡片是独立配置**：`quickPanelCards` 从 `HOME_CARD_IDS` 里挑（默认「活跃度 / 我的项目 / 快捷启动 / 本地服务」四块，
   内部按 `HOME_CARD_IDS` 存），与首页的 `hidden` 开关互不影响；至少留一块（设置里最后一颗禁用、`sanitizeQuickPanelCards` 兜底）。
@@ -55,9 +57,14 @@
   `fixed` 用 `height` 像素（下限取该卡片的 `CARD_HEIGHT_MIN`、上限 `ROW_HEIGHT_MAX`）；`flex` 是自适应，
   吃掉面板剩余高度（`height` 只留作切回固定时的值，与首页 `HomeRow` 同一口径）。隐藏的卡片照样保留配置。
   存量老数据没有这个字段时十块都按 `QUICK_PANEL_CARD_HEIGHTS` 固定高度。
-- **宽度、热键、开关、卡片清单与行高配置都存本机数据文件**（`settings`，不进 theme.json 外观同步）：
+- **简化模式（`quickPanelSimplified`，默认关）**：只在快捷面板生效（设置 → 快捷面板的「简化模式」开关）。
+  开启后，「我的项目」卡里的每个项目卡改用简化样式（`ProjectCard` / `HomeProjectsPanel` 的 `simplified` prop，
+  只由 `QuickPanel` 传）：去掉类型标签、路径、包管理器 / Node 版本 / 端口元信息、重启、检测（放大镜）、
+  安装（下载）与「⋯」菜单，只留标识色圆点、项目名、运行状态、耗时、打开浏览器图标与启动 / 打包；
+  项目网格固定一行两张（`repeat(2, minmax(0, 1fr))`）。首页与项目页不传 `simplified`，行为不变。
+- **宽度、热键、开关、简化模式、卡片清单与行高配置都存本机数据文件**（`settings`，不进 theme.json 外观同步）：
   屏幕宽度与全局热键换台机器不成立，与 `envHomeServices` 同口径。宽度区间 200–1400、默认 390（按开发环境配置固化）。
-- **默认值按开发环境配置固化**：默认启用、快捷键 `F2`、宽度 `390`、显示「活跃度 / 我的项目 / 快捷启动 / 本地服务」四块，
+- **默认值按开发环境配置固化**：默认启用、快捷键 `F2`、宽度 `390`、简化模式关、显示「活跃度 / 我的项目 / 快捷启动 / 本地服务」四块，
   `quickPanelOrder` 中「我的项目」排最后，`quickPanelRows` 里「我的项目」默认自适应、其余按固定高度（活跃度 188 / 快捷启动 100 / 本地服务 136 等）。
 - **五条全局快捷键一次性装齐**（唤起窗口 / 截图 / 语音识别 / 隐私屏 / 快捷面板）：`apply_hotkeys(main, capture, asr, privacy, quickPanel)`，
   值由渲染层 `hotkeyArgs` 推、Rust 不读设置；快捷面板热键只向主窗口推 `quick-panel:toggle`，开/关由主窗口 store 决定并回叫窗口命令。
@@ -85,7 +92,7 @@
   `{ id, ok, result | error }`；主窗口 `events.emit` 镜像为 `quick-panel:event` `{ name, payload }`（只在面板开着时转发）。
   `onXxx` 方法在面板侧按事件名本地登记（`quick-panel-client.ts` 的 `EVENT_METHODS`），不会发给主窗口；
   主窗口在 RPC 执行完 `updateSettings` / `updateThemeConfig` 时各补发一条本地事件，让两边的 settings store 同步。
-- **设置**：设置面板「快捷面板」一屏（总开关、快捷键录制、宽度数字框、十块卡片开关网格，最后一块禁用）；
+- **设置**：设置面板「快捷面板」一屏（总开关、快捷键录制、宽度数字框、简化模式开关、十块卡片开关网格，最后一块禁用）；
   行高与顺序配置在面板内编辑图标里调（设置页只放说明，不重复一套控件）。
 - **能力**：`capabilities/quick-panel.json`（`windows: ["quick-panel"]`，`core:default + dialog:default`）；窗口位置 / 尺寸 / 置顶全由 Rust 设，前端不碰窗口控制 API。
 

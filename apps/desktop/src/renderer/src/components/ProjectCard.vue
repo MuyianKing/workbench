@@ -15,6 +15,11 @@ import { useTerminalStore } from '@/stores/terminal'
 
 const props = defineProps<{
   project: Project
+  /**
+   * 简化模式（只在快捷面板的简化模式下传 true）：去掉类型标签、路径、元信息、重启、
+   * 检测、安装与「⋯」菜单，只留项目名 / 状态 / 耗时与启动、打包两颗操作。
+   */
+  simplified?: boolean
 }>()
 const store = useProjectsStore()
 const terminal = useTerminalStore()
@@ -197,7 +202,7 @@ function onMore(command: string): void {
 <template>
   <BaseCard
     class="card"
-    :class="{ 'is-busy': isBusy }"
+    :class="{ 'is-busy': isBusy, 'is-simplified': simplified }"
     :tone="meta.tone"
     draggable="true"
     @click="open"
@@ -213,8 +218,9 @@ function onMore(command: string): void {
           {{ project.name }}
         </h3>
         <!-- 类型标签：只分 Node / Java / 其他，中性灰，不占运行状态与项目标识色 -->
-        <span class="card__type">{{ typeLabel }}</span>
+        <span v-if="!simplified" class="card__type">{{ typeLabel }}</span>
         <span
+          v-if="!simplified"
           class="state"
           :title="runtime?.external ? '由 Workbench 之外启动的服务' : undefined"
         >
@@ -236,37 +242,53 @@ function onMore(command: string): void {
     </template>
 
     <template #middle>
-      <div class="card__sub">
-        <span class="card__path mono truncate" :title="project.path">{{ project.path }}</span>
+      <!-- 简化模式：路径 / 元信息去掉，状态与耗时收成一行（不用状态胶囊） -->
+      <div v-if="simplified" class="card__brief">
+        <span
+          class="card__state"
+          :class="`card__state--${meta.tone}`"
+          :title="runtime?.external ? '由 Workbench 之外启动的服务' : undefined"
+        >
+          <i class="card__state-dot" />
+          {{ meta.label }}
+        </span>
         <span v-if="elapsed" class="card__elapsed mono">
           {{ elapsedLabel }} <b>{{ elapsed }}</b>
         </span>
       </div>
+      <template v-else>
+        <div class="card__sub">
+          <span class="card__path mono truncate" :title="project.path">{{ project.path }}</span>
+          <span v-if="elapsed" class="card__elapsed mono">
+            {{ elapsedLabel }} <b>{{ elapsed }}</b>
+          </span>
+        </div>
 
-      <ul class="card__meta mono">
-        <li v-if="isJava">
-          {{ project.framework || 'Java' }}
-        </li>
-        <li v-else>
-          {{ pm }}
-        </li>
-        <li v-if="!isJava && project.nodeVersion" class="card__node">
-          node {{ project.nodeVersion }}
-        </li>
-        <li v-if="displayPort">
-          :{{ displayPort }}
-        </li>
-      </ul>
+        <ul class="card__meta mono">
+          <li v-if="isJava">
+            {{ project.framework || 'Java' }}
+          </li>
+          <li v-else>
+            {{ pm }}
+          </li>
+          <li v-if="!isJava && project.nodeVersion" class="card__node">
+            node {{ project.nodeVersion }}
+          </li>
+          <li v-if="displayPort">
+            :{{ displayPort }}
+          </li>
+        </ul>
+      </template>
     </template>
 
     <template #bottom>
       <footer class="card__actions" @click.stop>
         <!-- 启动：自己的停止 / 重启只管 dev server，不和打包共用 -->
         <template v-if="startRunning">
-          <el-button size="small" :icon="VideoPause" @click="store.stop(project.id, 'start')">
+          <el-button class="stop-btn" size="small" :icon="VideoPause" @click="store.stop(project.id, 'start')">
             停止
           </el-button>
-          <el-tooltip content="重启" placement="top" :show-after="400">
+          <el-tooltip v-if="!simplified" content="重启" placement="top" :show-after="400">
             <el-button
               class="icon-btn"
               size="small"
@@ -340,6 +362,7 @@ function onMore(command: string): void {
         </el-dropdown>
 
         <el-tooltip
+          v-if="!simplified"
           content="检测运行状态（按监听端口判断项目是否已启动）"
           placement="top"
           :show-after="400"
@@ -354,7 +377,7 @@ function onMore(command: string): void {
           />
         </el-tooltip>
 
-        <el-tooltip :content="installing ? '停止安装' : '安装依赖'" placement="top" :show-after="400">
+        <el-tooltip v-if="!simplified" :content="installing ? '停止安装' : '安装依赖'" placement="top" :show-after="400">
           <el-button
             class="icon-btn"
             size="small"
@@ -366,6 +389,7 @@ function onMore(command: string): void {
         </el-tooltip>
 
         <el-dropdown
+          v-if="!simplified"
           trigger="click"
           placement="top-end"
           class="more"
@@ -439,6 +463,21 @@ function onMore(command: string): void {
 /* 忙碌时整卡不可点：压掉 BaseCard 给可交互卡的手型 */
 .card.is-busy.is-interactive {
   cursor: default;
+}
+
+/* ---------- 简化模式（快捷面板专用）：紧凑卡片，一行两张 ---------- */
+.card.is-simplified {
+  gap: var(--sp-2);
+  min-height: 0;
+  padding: var(--sp-2) var(--sp-2) var(--sp-2) calc(var(--sp-2) + var(--sp-1));
+}
+
+.card.is-simplified .card__head {
+  gap: var(--sp-1);
+}
+
+.card.is-simplified .card__name {
+  font-size: 14px;
 }
 
 /* ---------- 头部 ---------- */
@@ -564,6 +603,52 @@ function onMore(command: string): void {
   min-width: 0;
 }
 
+/* 简化模式：状态胶囊与耗时同处一行（省掉路径与元信息两行） */
+.card__brief {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  min-width: 0;
+  min-height: 16px;
+}
+
+/* 简化模式的状态：小圆点 + 文字，不套胶囊 */
+.card__state {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--fs-micro);
+  font-weight: 500;
+  line-height: 1;
+  color: var(--ink-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.card__state-dot {
+  flex-shrink: 0;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentcolor;
+}
+
+.card__state--run,
+.card__state--warn {
+  color: var(--st-run);
+}
+
+.card__state--ok {
+  color: var(--st-ok);
+}
+
+.card__state--fail {
+  color: var(--st-fail);
+}
+
 .card__path {
   flex: 1;
   /* 路径用正文字号（--fs-body 13px）：定高组合之一（见 .card 的 gap 注释） */
@@ -666,5 +751,77 @@ function onMore(command: string): void {
 
 .more {
   margin-left: auto;
+}
+
+/* 简化模式的操作区：无分隔线，启动 / 停止与打包两钮等宽撑满 */
+.card.is-simplified .card__actions {
+  gap: var(--sp-1);
+  margin-top: auto;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.card.is-simplified .card__actions > :deep(.el-button),
+.card.is-simplified .card__actions > :deep(.el-dropdown) {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.card.is-simplified .card__actions > :deep(.el-button) {
+  padding-right: var(--sp-2);
+  padding-left: var(--sp-2);
+}
+
+.card.is-simplified .card__actions > :deep(.el-dropdown) .el-button {
+  width: 100%;
+  padding-right: var(--sp-2);
+  padding-left: var(--sp-2);
+}
+
+.card.is-simplified .card__actions > :deep(.el-dropdown) .el-dropdown__caret-button {
+  width: 24px;
+  padding-right: 0;
+  padding-left: 0;
+}
+
+/*
+ * 简化模式的按钮轻量处理：去边框，默认透明；启动用主题色淡底，
+ * 停止用极浅墨色底，打包纯文字。悬停才略微加深。
+ */
+.card.is-simplified .card__actions :deep(.el-button) {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  color: var(--ink-3);
+}
+
+.card.is-simplified .card__actions :deep(.el-button--primary) {
+  background: color-mix(in srgb, var(--el-color-primary) 14%, transparent);
+  color: var(--el-color-primary);
+}
+
+.card.is-simplified .card__actions :deep(.el-button--primary:hover),
+.card.is-simplified .card__actions :deep(.el-button--primary:focus-visible) {
+  background: color-mix(in srgb, var(--el-color-primary) 20%, transparent);
+  color: var(--el-color-primary);
+}
+
+.card.is-simplified .card__actions .stop-btn {
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+  color: var(--ink-2);
+}
+
+.card.is-simplified .card__actions .stop-btn:hover {
+  background: color-mix(in srgb, var(--ink) 10%, transparent);
+  color: var(--ink-2);
+}
+
+.card.is-simplified .card__actions :deep(.el-button:not(.el-button--primary):not(.stop-btn):hover) {
+  background: var(--bg-subtle);
+  color: var(--ink-2);
+}
+
+.card.is-simplified .card__actions :deep(.el-button.is-disabled) {
+  opacity: 0.45;
 }
 </style>

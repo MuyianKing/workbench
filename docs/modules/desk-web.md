@@ -99,8 +99,10 @@ WebCrypto SPAKE2 / `fmac` + 浏览器原生 `RTCPeerConnection` 连 Workbench �
   `quick-actions:privacy-state` 事件），已黑屏时 `.qa-btn.on` 高亮，未黑屏时与常规按钮一致；点击即切换。
   点击调用 `RemoteSession.sendHostAction(action)`：仅 `state === 'active'` 且动作是 `privacy` / `shutdown` 时
   经已认证的被控会话发 `{"type":"signal","connId":...,"data":{"kind":"host-action","action":...}}`，
-  不依赖 WebRTC 数据通道；按钮发完自动收起并在**整屏正中**显示短暂提示（`.qa-status` 挂在 `body` 上、fixed 居中，
-  抽屉自身带 transform，不能作为它的子元素），发不出去显示「连接未就绪」。
+  不依赖 WebRTC 数据通道；**关机不可撤销，点击关机按钮先弹整屏确认弹窗 `#qa-confirm`**（遮罩 + 居中卡片，
+  标题「确认关闭电脑？」、说明 10 秒后关机、`取消` / `确认关机` 两个按钮，默认聚焦取消，点遮罩或按 Esc 取消，
+  离开流式时自动关闭），确认后才发送指令；黑屏 / 恢复点击即发。发送后按钮自动收起并在**整屏正中**显示短暂提示
+  （`.qa-status` 挂在 `body` 上、fixed 居中，抽屉自身带 transform，不能作为它的子元素），发不出去显示「连接未就绪」。
   被控端执行与白名单见 [remote-desk.md](remote-desk.md) 与 [privacy-screen.md](privacy-screen.md)。
 - 会话页视觉覆盖 `src/viewer-extra.css`（按 `theme.css` 令牌重做浮层，覆盖上游 `viewer.css`）：
   - 流程卡片：认证卡为白色 / 深色卡面 + 居中设备图标 / 名称 / ID + 大号验证码输入；取消 / 连接等宽；

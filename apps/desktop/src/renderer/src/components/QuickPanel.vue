@@ -112,6 +112,16 @@ const displayRows = computed<QuickPanelRow[]>(() => {
     .filter((row): row is QuickPanelRow => !!row)
 })
 
+/**
+ * 卡片组件收到的 props：简化模式只作用在「我的项目」卡上（首页 / 项目页不传 simplified）；
+ * 其它卡片不传，避免 simplified 变成它们根节点上的透传属性。
+ */
+function cardProps(card: HomeCardId): Record<string, unknown> {
+  return card === 'recent'
+    ? { simplified: settings.settings.quickPanelSimplified }
+    : {}
+}
+
 function startEdit(): void {
   editSnapshot = snapshotPanelConfig()
   editing.value = true
@@ -392,7 +402,7 @@ onBeforeUnmount(() => {
           @pointerdown="onCardPointerDown(row, $event)"
         >
           <div class="quick__card">
-            <component :is="HOME_CARD_COMPONENTS[row.card]" />
+            <component :is="HOME_CARD_COMPONENTS[row.card]" v-bind="cardProps(row.card)" />
           </div>
 
           <template v-if="editing">
@@ -452,44 +462,14 @@ onBeforeUnmount(() => {
   border-radius: var(--r-lg);
   background: var(--bg-canvas);
   color: var(--ink);
-  animation: quick-in 200ms ease-out both;
 }
 
 /*
- * 呼出：原生窗口从鼠标那一侧滑入（Rust animate_rect），内容同时淡入；
- * 收起：窗口向外滑出，内容同步淡出 —— 一起走完再换回主窗口，不突兀跳变。
+ * 呼出 / 收起只靠 Rust 的原生窗口滑入滑出（animate_rect），**根元素不做 CSS 透明度动画**：
+ * 面板窗口是透明窗，opacity 动画在结束那一帧会被合成器丢层闪一下（正好落在滑入最后阶段）。
  */
 .quick.is-closing {
   pointer-events: none;
-  /* 前 40ms 保持不透明，等窗口滑出去一截再淡出：避免最后阶段只剩一块空画布底色在屏上滑 */
-  animation: quick-out 110ms ease-in 40ms both;
-}
-
-@keyframes quick-in {
-  from {
-    opacity: 0;
-  }
-
-  to {
-    opacity: 1;
-  }
-}
-
-@keyframes quick-out {
-  from {
-    opacity: 1;
-  }
-
-  to {
-    opacity: 0;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .quick,
-  .quick.is-closing {
-    animation: none;
-  }
 }
 
 .quick__head {

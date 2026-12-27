@@ -94,6 +94,8 @@ export function sanitizeSettings(raw: unknown): StoredSettings {
   if (typeof value.quickPanelHotkey !== 'string' || !value.quickPanelHotkey.trim())
     value.quickPanelHotkey = DEFAULT_SETTINGS.quickPanelHotkey
   value.quickPanelWidth = sanitizeQuickPanelWidth(value.quickPanelWidth)
+  // 简化模式：老数据文件里没有，默认关（只有显式存过 true 才开）
+  value.quickPanelSimplified = value.quickPanelSimplified === true
   value.quickPanelCards = sanitizeQuickPanelCards(value.quickPanelCards)
   value.quickPanelRows = sanitizeQuickPanelRows(value.quickPanelRows)
   value.quickPanelOrder = sanitizeQuickPanelOrder(value.quickPanelOrder)

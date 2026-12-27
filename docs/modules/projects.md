@@ -121,6 +121,11 @@
   100% 时磨砂自然失效（用户要的实底）。卡片因此是**层叠上下文** —— 卡里要放浮动面板（popover 那类）得 Teleport 到
   body 画，不然会被后画的卡片盖住（同 global.css 里顶栏那条坑）。左沿 `border-left-width: 0` 与 `padding-left`
   多留 4px 的理由已收进 BaseCard 的文件头注释，这里不再复述。
+- **项目卡简化模式**：`ProjectCard` 接受 `simplified` prop（默认 `false`），`HomeProjectsPanel` 同名 prop 透传给自己那张项目网格；
+  只由快捷面板在「简化模式」下传 `true`（见 [quick-panel.md](quick-panel.md)）。简化卡去掉类型标签、路径、
+  包管理器 / Node 版本 / 端口元信息、重启、检测、安装与「⋯」菜单，状态改为小圆点 + 文字（不套胶囊），
+  无分隔线，只留项目名 / 状态 / 耗时 / 打开浏览器与等宽的启动、打包两钮（去边框：启动主题色淡底、停止浅墨底、打包纯文字），
+  网格固定一行两张；首页与项目页不传，行为不变。
 - **「添加项目」幽灵卡与其他项目卡同一份面底**：项目卡网格末尾那张虚线卡（点开添加弹窗）用 `background-color: rgba(...,--card-alpha)` +
   `backdrop-filter: var(--glass-filter)` + `box-shadow: var(--shadow-card)`，和 `BaseCard` 一样吃「卡片不透明度」设置与磨砂投影，
   只把实线边框换成虚线作为「添加」的辨识。原先是 `background: transparent` 裸压壁纸、字色靠 `--ink` 扛，2026-12 用户反馈

@@ -22,7 +22,8 @@
 //! - 路径变化写日志（「抓屏路径 A → B」），当前路径经 [`CaptureStream::path`] 给会话统计用。
 //! - 安全桌面（锁屏 / 登录界面 / UAC 确认框，输入桌面不是 `Default`）上 DXGI `DuplicateOutput` 报拒绝访问、
 //!   GDI `BitBlt` 失败，只有 WGC（DWM 合成）拿得到画面：此时只用 WGC（路径显示 `WGC(安全桌面)`），
-//!   离开安全桌面立刻恢复 DXGI 抓屏（见 [`super::secure_desktop_active`]）。
+//!   离开安全桌面立刻恢复 DXGI 抓屏（见 [`super::secure_desktop_active`]）；[`start`] 的启动探测同样直接探 WGC，
+//!   否则开机未登录时新开的被控会话会在探测阶段就失败。
 //! - 抓屏线程用 [`crate::catch_panic`] 包住，出错时经 [`CaptureStream::failed`] 报告，只结束本会话。
 
 use super::convert::GpuConvert;
@@ -92,11 +93,7 @@ pub fn start(display: &DisplayInfo, params: CaptureParams, sink: FrameSink) -> R
     let d = display.clone();
     let fps = params.fps.clamp(1, 60);
     // 先在调用线程里试一次，能立刻报告「抓不了」（例如显示器已拔掉）
-    let probe = Dxgi::new(&d).map(|_| ()).or_else(|e| {
-        log::warn!("[capture] DXGI 不可用（{e}），改用 GDI");
-        Gdi::grab(&d).map(|_| ())
-    });
-    probe?;
+    probe_capture(&d)?;
     let failed = Arc::new(Mutex::new(None));
     let fl = failed.clone();
     let path = Arc::new(Mutex::new(Path::Gdi.label()));
@@ -110,6 +107,58 @@ pub fn start(display: &DisplayInfo, params: CaptureParams, sink: FrameSink) -> R
         })
         .map_err(|e| format!("启动抓屏线程失败：{e}"))?;
     Ok(Box::new(WinCapture { stop, thread: Some(thread), size, failed, path }))
+}
+
+/// 启动前探测能不能抓屏：普通桌面 DXGI → GDI → WGC；安全桌面（登录界面 / 锁屏 / UAC）优先 WGC，
+/// WGC 不可用（SYSTEM 宿主下 CaptureService 起不来，报 0x80070424）且当前进程能打开输入桌面时，
+/// 用 `InputDesktopFollower` 切到输入桌面探 GDI（仅 SYSTEM 宿主有权限）。
+fn probe_capture(d: &DisplayInfo) -> Result<(), String> {
+    ensure_com();
+    if super::secure_desktop_active() {
+        return match wgc_probe(d) {
+            Ok(()) => Ok(()),
+            Err(e) => {
+                log::warn!("[capture] 安全桌面 WGC 不可用（{e}），尝试切输入桌面用 GDI 抓屏");
+                // 在独立线程上切换桌面，避免把 tokio worker 留在 Winlogon 桌面
+                let d = d.clone();
+                let err = e.clone();
+                std::thread::spawn(move || {
+                    let mut follower = super::InputDesktopFollower::new();
+                    if follower.ensure() {
+                        Gdi::grab(&d).map(|_| ()).map_err(|ge| format!("WGC 不可用（{err}）；输入桌面 GDI 也不可用（{ge}）"))
+                    } else {
+                        Err(format!("WGC 不可用（{err}）；无法切换输入桌面"))
+                    }
+                })
+                .join()
+                .unwrap_or_else(|_| Err(format!("WGC 不可用（{e}）；输入桌面探测线程异常")))
+            }
+        };
+    }
+    Dxgi::new(d).map(|_| ()).or_else(|e| {
+        log::warn!("[capture] DXGI 不可用（{e}），改用 GDI");
+        Gdi::grab(d).map(|_| ()).or_else(|ge| {
+            log::warn!("[capture] GDI 不可用（{ge}），改用 WGC");
+            wgc_probe(d)
+        })
+    })
+}
+
+/// 建一次 WGC 当探测：安全桌面刚建立 / 服务宿主刚拉起时 DWM 合成可能还没就绪，
+/// 最多试 5 次、每次间隔 200ms（实测约 200ms 后恢复）。
+fn wgc_probe(d: &DisplayInfo) -> Result<(), String> {
+    let (x, y) = (d.bounds.x as i32, d.bounds.y as i32);
+    let mut last = String::new();
+    for attempt in 0..5 {
+        match super::wgc::Wgc::new(x, y) {
+            Ok(_) => return Ok(()),
+            Err(e) => last = e,
+        }
+        if attempt < 4 {
+            std::thread::sleep(Duration::from_millis(200));
+        }
+    }
+    Err(format!("WGC 不可用（{last}）"))
 }
 
 /// WGC 建不起来 / 出错后多久再试
@@ -161,11 +210,13 @@ fn run(stop: Arc<AtomicBool>, d: DisplayInfo, size: (u32, u32), fps: u32, sink: 
     let mut probe_px: Option<Vec<u8>> = None;
     let mut secure = false;
     let mut last_secure_check: Option<Instant> = None;
+    let mut follower = super::InputDesktopFollower::new();
+    let mut gdi_on_input_desktop = false;
     while !stop.load(Ordering::SeqCst) {
         let now = Instant::now();
         // 安全桌面（锁屏 / 登录界面 / UAC 确认框）：输入桌面不是 Default。此时 DXGI DuplicateOutput 报拒绝访问、
-        // GDI BitBlt 失败，只有 WGC（DWM 合成）拿得到画面；离开安全桌面再恢复 DXGI 抓屏。
-        // 每 200ms 查一次输入桌面就够（抓屏循环里 WGC 连续出帧时转得很快）
+        // GDI BitBlt 失败，只有 WGC（DWM 合成）或切换到输入桌面后的 GDI（SYSTEM 宿主）拿得到画面；
+        // 离开安全桌面立刻恢复 DXGI 抓屏。每 200ms 查一次输入桌面就够（抓屏循环里 WGC 连续出帧时转得很快）
         let on_secure = if last_secure_check.is_some_and(|t| now.saturating_duration_since(t) < Duration::from_millis(200)) {
             secure
         } else {
@@ -181,28 +232,37 @@ fn run(stop: Arc<AtomicBool>, d: DisplayInfo, size: (u32, u32), fps: u32, sink: 
             if secure {
                 log::info!("[capture] 进入安全桌面（锁屏 / UAC），抓屏改用 WGC {}", d.id);
                 wgc_next_try = None;
+                wgc_err_logged = false;
             } else {
                 log::info!("[capture] 离开安全桌面，恢复 DXGI 抓屏 {}", d.id);
                 policy.dxgi_lost();
+                gdi_on_input_desktop = false;
+                follower.ensure();
             }
         }
         if secure {
+            // SYSTEM 无界面宿主：WGC 的 CaptureService 起不来时，切到输入桌面用 GDI 抓 Winlogon 画面
+            if !gdi_on_input_desktop && follower.ensure() {
+                gdi_on_input_desktop = true;
+            }
             if wgc.is_none() && wgc_next_try.is_none_or(|t| now >= t) {
                 match super::wgc::Wgc::new(d.bounds.x as i32, d.bounds.y as i32) {
                     Ok(w) => {
                         wgc = Some(w);
                         wgc_err_logged = false;
+                        gdi_on_input_desktop = false;
                     }
                     Err(e) => {
                         if !wgc_err_logged {
-                            log::warn!("[capture] 安全桌面下 WGC 不可用（{e}），稍后重试");
+                            log::warn!("[capture] 安全桌面下 WGC 不可用（{e}），{}",
+                                if gdi_on_input_desktop { "改用输入桌面 GDI 抓屏" } else { "稍后重试" });
                             wgc_err_logged = true;
                         }
                         wgc_next_try = Some(now + WGC_RETRY);
                     }
                 }
             }
-            let label = "WGC(安全桌面)";
+            let label = if gdi_on_input_desktop && wgc.is_none() { "GDI(安全桌面)" } else { "WGC(安全桌面)" };
             if logged_path != Some(label) {
                 log::info!("[capture] 抓屏路径 {} → {label} {} {}x{}", logged_path.unwrap_or("（开始）"), d.id, d.width, d.height);
                 *path_out.lock().unwrap_or_else(|p| p.into_inner()) = label;
@@ -229,6 +289,23 @@ fn run(stop: Arc<AtomicBool>, d: DisplayInfo, size: (u32, u32), fps: u32, sink: 
                         wgc = None;
                         wgc_next_try = Some(Instant::now() + WGC_RETRY);
                         pending_gpu = None;
+                    }
+                }
+            } else if gdi_on_input_desktop {
+                follower.ensure();
+                last_gdi = Some(Instant::now());
+                match Gdi::grab(&d) {
+                    Ok(g) => {
+                        let first = !desk_from_gdi;
+                        let changed = !first && desk.as_ref().is_some_and(|k| k.px != g.px);
+                        dirty |= first || changed;
+                        desk = Some(g);
+                        desk_from_gdi = true;
+                        pending_gpu = None;
+                    }
+                    Err(e) => {
+                        log::warn!("[capture] 安全桌面 GDI 抓屏失败 {e}");
+                        std::thread::sleep(Duration::from_millis(100));
                     }
                 }
             } else {

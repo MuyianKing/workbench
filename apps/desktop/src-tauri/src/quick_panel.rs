@@ -39,7 +39,7 @@ pub const EVENT_TOGGLE: &str = "quick-panel:toggle";
 pub const EVENT_CLOSED: &str = "quick-panel:closed";
 /// 通知面板窗口：要显示了（刷新数据、准备重绘）
 const EVENT_ENTER: &str = "quick-panel:enter";
-/// 通知面板窗口：要收起了（内容淡出）
+/// 通知面板窗口：要收起了（标记收起态，不再接指针）
 const EVENT_LEAVE: &str = "quick-panel:leave";
 
 /// 拖边缘时的轮询间隔：约 60fps。直接同步改窗口（见 apply_rect），主线程忙时自然放慢，不积压
@@ -444,7 +444,11 @@ fn animate_rect(
         }
         std::thread::sleep(Duration::from_millis(ANIM_TICK_MS));
     }
-    apply_rect(window, to)
+    // 末帧在循环里 t >= 1 时已经摆过了；再补一次同尺寸 SetWindowPos 会让透明窗在收尾重绘闪一下
+    if last_pos != Some((to.x, to.y)) {
+        apply_rect(window, to)?;
+    }
+    Ok(())
 }
 
 /// 启动时预建一扇隐藏的面板窗（只建一次，之后开关复用）。
@@ -468,6 +472,8 @@ pub fn create(app: &AppHandle) -> Result<(), String> {
         .on_navigation(crate::handle_navigation)
         .build()
         .map_err(|err| format!("创建快捷面板窗口失败：{err}"))?;
+    // 显隐过渡由 animate_rect 自己做；压掉系统默认的淡入淡出（同钉图 / 遮罩）
+    crate::capture::disable_transitions(&window);
 
     // 面板窗被系统关闭（Alt+F4 等）：等同收起，隐藏并通知主窗口复位开关状态
     let handle = app.clone();
@@ -565,6 +571,7 @@ pub fn open(app: &AppHandle, width: f64, height: f64, fill: bool) -> Result<(), 
     }
     let _ = set_topmost(&window, true);
     wait_for_rect(&window, &start_rect, 160);
+    crate::capture::disable_transitions(&window);
     let _ = window.show();
     wait_until_visible(&window, 160);
     let _ = window.set_focus();
@@ -587,7 +594,7 @@ fn reset_open_state(app: &AppHandle) {
     state.ready.store(false, Ordering::SeqCst);
 }
 
-/// 收起面板：通知面板淡出 → 滑出屏外 → 藏窗 → 复位状态并通知主窗口。
+/// 收起面板：通知面板标记收起态 → 滑出屏外 → 藏窗 → 复位状态并通知主窗口。
 pub fn close(app: &AppHandle) -> Result<(), String> {
     let state = app.state::<QuickPanelState>();
     let _anim = state.anim.lock().expect("锁中毒");

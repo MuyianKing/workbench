@@ -82,6 +82,11 @@ export interface AppSettings {
   quickPanelHotkey: string
   /** 快捷面板宽度（逻辑像素，480~1400） */
   quickPanelWidth: number
+  /**
+   * 快捷面板简化模式（默认关）：只在快捷面板生效 —— 「我的项目」卡换成简化项目卡
+   * （去掉类型 / 路径 / 元信息 / 重启 / 检测 / 安装 / 「⋯」）并一行排两张。
+   */
+  quickPanelSimplified: boolean
   /** 快捷面板上显示的卡片：从首页十块卡片里挑，独立于首页的隐藏开关 */
   quickPanelCards: HomeCardId[]
   /** 快捷面板每块卡片的高度模式与固定高度（固定 / 自适应），独立于首页布局 */
@@ -552,6 +557,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   quickPanelEnabled: true,
   quickPanelHotkey: 'F2',
   quickPanelWidth: QUICK_PANEL_WIDTH_DEFAULT,
+  quickPanelSimplified: false,
   quickPanelCards: [...DEFAULT_QUICK_PANEL_CARDS],
   quickPanelRows: sanitizeQuickPanelRows(undefined),
   quickPanelOrder: sanitizeQuickPanelOrder(undefined),

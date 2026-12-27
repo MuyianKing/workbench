@@ -124,6 +124,7 @@ describe('快捷面板设置', () => {
     expect(value.quickPanelEnabled).toBe(true)
     expect(value.quickPanelHotkey).toBe(DEFAULT_SETTINGS.quickPanelHotkey)
     expect(value.quickPanelWidth).toBe(QUICK_PANEL_WIDTH_DEFAULT)
+    expect(value.quickPanelSimplified).toBe(false)
     expect(value.quickPanelCards).toEqual([...DEFAULT_QUICK_PANEL_CARDS])
     expect(value.quickPanelRows).toEqual(DEFAULT_QUICK_PANEL_ROWS)
     expect(value.quickPanelOrder).toEqual([...DEFAULT_QUICK_PANEL_ORDER])
@@ -134,6 +135,7 @@ describe('快捷面板设置', () => {
       quickPanelEnabled: true,
       quickPanelHotkey: '  ',
       quickPanelWidth: 99999,
+      quickPanelSimplified: true,
       quickPanelCards: ['news', 'news', 'activity', 'bogus'],
       quickPanelRows: {
         activity: { mode: 'flex', height: 999999 },
@@ -144,6 +146,7 @@ describe('快捷面板设置', () => {
     expect(value.quickPanelEnabled).toBe(true)
     expect(value.quickPanelHotkey).toBe(DEFAULT_SETTINGS.quickPanelHotkey)
     expect(value.quickPanelWidth).toBe(QUICK_PANEL_WIDTH_MAX)
+    expect(value.quickPanelSimplified).toBe(true)
     expect(value.quickPanelCards).toEqual(['activity', 'news'])
     expect(value.quickPanelRows.activity.mode).toBe('flex')
     expect(value.quickPanelRows.activity.height).toBeGreaterThan(1000)
@@ -157,7 +160,7 @@ describe('快捷面板设置', () => {
     expect(sanitizeSettings({ quickPanelHotkey: 'Control+Shift+Q' }).quickPanelHotkey).toBe('Control+Shift+Q')
   })
 
-  it('五项都按本机设置存进数据文件，不会掉进外观白名单', () => {
+  it('六项都按本机设置存进数据文件，不会掉进外观白名单', () => {
     const rows = {
       ...DEFAULT_QUICK_PANEL_ROWS,
       activity: { mode: 'flex' as const, height: 200 },
@@ -166,6 +169,7 @@ describe('快捷面板设置', () => {
       quickPanelEnabled: true,
       quickPanelHotkey: 'Control+Shift+Q',
       quickPanelWidth: 900,
+      quickPanelSimplified: true,
       quickPanelCards: ['activity'],
       quickPanelRows: rows,
     })
@@ -174,6 +178,7 @@ describe('快捷面板设置', () => {
       quickPanelEnabled: true,
       quickPanelHotkey: 'Control+Shift+Q',
       quickPanelWidth: 900,
+      quickPanelSimplified: true,
       quickPanelCards: ['activity'],
       quickPanelRows: rows,
     })

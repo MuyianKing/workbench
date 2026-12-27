@@ -2,6 +2,7 @@
  * 手机端会话页的左侧快捷操作抽屉：默认收起成贴左边缘的 16×52 把手，位置在垂直中间，
  * 按住把手可上下拖动调整高度并记住纵向比例（与右侧工具栏同一套交互口径）。
  * 展开后只显示两个纯图标按钮：「一键黑屏（隐私屏）」与「一键关机」，没有文字。
+ * 关机不可撤销，点击后先弹确认弹窗，确认才发送指令。
  *
  * 指令走已通过 SPAKE2 认证的被控会话信令（`signal.data.kind = host-action`），
  * 不依赖 WebRTC 数据通道。黑屏图标的点亮状态由被控端回报的 `host-action-state` 驱动：
@@ -55,6 +56,51 @@ export function installQuickActions(session: QuickActionSession): void {
   status.className = 'qa-status'
   status.setAttribute('role', 'status')
   document.body.appendChild(status)
+
+  // 关机确认弹窗：同样挂在 body 上，盖住整屏
+  const confirm = document.createElement('div')
+  confirm.id = 'qa-confirm'
+  confirm.className = 'qa-confirm'
+  confirm.hidden = true
+  confirm.innerHTML = [
+    '<div class="qa-confirm-card" role="dialog" aria-modal="true" aria-labelledby="qa-confirm-title" aria-describedby="qa-confirm-desc">',
+    '<div class="qa-confirm-title" id="qa-confirm-title">确认关闭电脑？</div>',
+    '<div class="qa-confirm-desc" id="qa-confirm-desc">确认后会向对方电脑发送关机指令，10 秒后关机，未保存的工作可能丢失。</div>',
+    '<div class="qa-confirm-actions">',
+    '<button type="button" class="btn ghost" data-choice="cancel">取消</button>',
+    '<button type="button" class="btn danger" data-choice="confirm">确认关机</button>',
+    '</div>',
+    '</div>',
+  ].join('')
+  document.body.appendChild(confirm)
+  confirm.addEventListener('mousedown', e => e.preventDefault())
+  confirm.addEventListener('click', e => e.stopPropagation())
+  const cancelBtn = confirm.querySelector<HTMLButtonElement>('[data-choice="cancel"]')!
+  const confirmBtn = confirm.querySelector<HTMLButtonElement>('[data-choice="confirm"]')!
+
+  let confirmOpen = false
+  let confirmReturnFocus: HTMLElement | null = null
+
+  function openShutdownConfirm(): void {
+    if (confirmOpen)
+      return
+    confirmOpen = true
+    const active = document.activeElement
+    confirmReturnFocus = active instanceof HTMLElement
+      ? active
+      : null
+    confirm.hidden = false
+    cancelBtn.focus()
+  }
+
+  function closeShutdownConfirm(): void {
+    if (!confirmOpen)
+      return
+    confirmOpen = false
+    confirm.hidden = true
+    confirmReturnFocus?.focus()
+    confirmReturnFocus = null
+  }
 
   let fraction = 0.5
   try {
@@ -257,10 +303,12 @@ export function installQuickActions(session: QuickActionSession): void {
       const action = btn.dataset.action ?? ''
       if (action !== 'privacy' && action !== 'shutdown')
         return
+      if (action === 'shutdown') {
+        openShutdownConfirm()
+        return
+      }
       if (session.sendHostAction(action)) {
-        showStatus(action === 'shutdown'
-          ? '已发送关机指令'
-          : privacyActive ? '已发送恢复指令' : '已发送黑屏指令')
+        showStatus(privacyActive ? '已发送恢复指令' : '已发送黑屏指令')
         setOpen(false)
       }
       else {
@@ -269,10 +317,35 @@ export function installQuickActions(session: QuickActionSession): void {
     })
   })
 
+  cancelBtn.addEventListener('click', closeShutdownConfirm)
+  confirmBtn.addEventListener('click', () => {
+    closeShutdownConfirm()
+    if (session.sendHostAction('shutdown')) {
+      showStatus('已发送关机指令')
+      setOpen(false)
+    }
+    else {
+      showStatus('连接未就绪')
+    }
+  })
+  confirm.addEventListener('click', (e) => {
+    if (e.target === confirm)
+      closeShutdownConfirm()
+  })
+  window.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !confirmOpen)
+      return
+    e.preventDefault()
+    e.stopPropagation()
+    closeShutdownConfirm()
+  })
+
   window.addEventListener('resize', applyPosition)
   new MutationObserver(() => {
-    if (!document.body.classList.contains('state-streaming'))
+    if (!document.body.classList.contains('state-streaming')) {
       setOpen(false)
+      closeShutdownConfirm()
+    }
   }).observe(document.body, {
     attributes: true,
     attributeFilter: ['class'],
