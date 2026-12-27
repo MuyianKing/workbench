@@ -1490,6 +1490,12 @@ pub fn privacy_screen_active() -> bool {
     crate::privacy_screen::is_active()
 }
 
+/// 隐私屏遮蔽情况：已关暗的物理屏数量与不支持 DDC/CI 的屏幕名。
+#[tauri::command]
+pub fn privacy_screen_status() -> crate::privacy_brightness::Status {
+    crate::privacy_screen::status()
+}
+
 /// 渲染层回传的退出选择：stop（结束全部进程）/ direct（保留进程）/ cancel（不退出）
 #[tauri::command]
 pub fn resolve_quit_choice(app: AppHandle, choice: String) {

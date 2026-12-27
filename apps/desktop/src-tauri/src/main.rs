@@ -47,6 +47,7 @@ mod panic_log;
 mod paths;
 mod pi_skills;
 mod pin;
+mod privacy_brightness;
 mod privacy_screen;
 mod proc;
 mod project_git;
@@ -929,6 +930,7 @@ fn main() {
             quick_panel::quick_panel_view_ready,
             commands::privacy_screen_toggle,
             commands::privacy_screen_active,
+            commands::privacy_screen_status,
             commands::resolve_quit_choice,
             commands::process_created_at,
             commands::kill_process_tree,
@@ -1128,8 +1130,9 @@ fn main() {
                 crate::error_log::error("快捷面板", format!("预建面板窗失败：{message}"));
             }
 
-            // 隐私屏：专用窗口线程跑消息循环，建黑窗与显隐都只在那一线程上做；
-            // 热键 / 命令线程只 PostMessage，跨线程不碰 HWND。
+            // 隐私屏：上次进程被强杀 / 崩溃时把物理亮度还原；专用窗口线程跑消息循环，
+            // 建黑窗与显隐都只在那一线程上做，热键 / 命令线程只投递消息，不跨线程碰 HWND。
+            crate::privacy_brightness::recover_on_startup();
             let _ = std::thread::Builder::new()
                 .name("privacy-screen".into())
                 .spawn(privacy_screen::run_message_loop);

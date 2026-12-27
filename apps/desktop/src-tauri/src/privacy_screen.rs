@@ -1,20 +1,27 @@
 //! 隐私屏：物理屏幕纯黑遮挡，抓屏（远程协助 / 截图）仍看到真实桌面。
 //!
-//! 一体机没法单独把屏幕断电，所以做成「本机黑、远程可见」：盖一扇纯 Win32 黑窗，
-//! 覆盖虚拟桌面（含任务栏），对用户是黑屏；同时设
-//! `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)`，让 DXGI / WGC / GDI 抓屏
-//! 跳过这扇窗，远程协助控制端看到的仍是真实桌面，鼠标键盘照常操作。
+//! **主遮蔽是 DDC/CI 关物理背光**（见 `privacy_brightness.rs`）：把每块显示器的亮度
+//! 降到 0，与窗口 Z 序、桌面边界、抓屏链路都无关，所以开始菜单、锁屏、UAC 同样暗下来，
+//! 而 DXGI / WGC / GDI 抓屏仍拿到真实桌面，鼠标键盘照常操作。
 //!
-//! **为什么不用 WebView2 窗口**：隐私屏不需要 HTML / JS，一扇 WebView2 要几十 MB
-//! 内存、建窗要百毫秒级；纯 `CreateWindowExW` + `BLACK_BRUSH` 是零依赖、毫秒级，
-//! 也不需要新增 HTML 入口、capability 或 CSP 来源。
+//! **黑窗是兜底与辅助层**：不支持 DDC/CI 的屏幕靠一扇纯 Win32 黑窗挡住普通桌面；
+//! 同时黑窗设 `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)`，让抓屏跳过它，
+//! 并配合透明系统光标藏住本机指针。
 //!
-//! **为什么不用 `SC_MONITORPOWER` 关显示器**：那会让物理显示器断电，多数机器上
-//! 抓屏也随之中断（远程画面冻住或全黑），而且只能靠动鼠标唤醒 —— 与「远程仍可操作」
-//! 相反。
+//! **为什么不再用 Winlogon 辅助窗盖锁屏**：`HWND_TOPMOST` 只在普通桌面窗口带
+//! （band 1）内置顶；开始菜单在更高的 Immersive band，LogonUI / UAC 在独立安全桌面
+//! 且同样处在更高 band。实测管理员进程调未公开的 `SetWindowBand` 返回拒绝访问。
+//! 因此纯用户态窗口无论怎么提权、切桌面都盖不住锁屏，只能靠物理背光层解决。
+//!
+//! **为什么不用 WebView2 窗口**：隐私屏不需要 HTML / JS，一扇纯 Win32 黑窗是零依赖、
+//! 毫秒级，不新增 HTML 入口 / capability / CSP 来源。
+//!
+//! **为什么不用 `SC_MONITORPOWER` 关显示器**：实测本机进 DPMS off 后软件无法唤醒
+//! （广播、`SendInput`、按键全无效，必须物理动鼠标），且 DPMS 期间 DDC/CI 失效，
+//! 亮度恢复命令被丢弃，因此绝不使用。
 //!
 //! **输入穿透**：`HTTRANSPARENT` **只对同一线程里的窗口生效**（见 MSDN `WM_NCHITTEST`），
-//! 黑窗在专用线程上，下面是别的线程 / 进程的窗口，所以不能用它。改用
+//! 黑窗在专用线程上，下面是别的线程 / 进程的窗口，所以不能用。改用
 //! `WS_EX_LAYERED | WS_EX_TRANSPARENT` + `SetLayeredWindowAttributes(alpha = 255)`：
 //! 窗口保持**完全不透明纯黑**，而按 MSDN `Window Features → Layered Windows`，分层窗带
 //! `WS_EX_TRANSPARENT` 时忽略形状、把鼠标事件直接传给下层窗口（跨线程 / 进程有效）。
@@ -26,7 +33,7 @@
 //! 这只影响本机显示；远程协助控制端用自己的系统光标（见 `ppdesk-media` 的光标同步），不受影响。
 //!
 //! **窗口线程**：黑窗与消息窗都建在 dedicated 线程上并跑自己的消息循环；
-//! 热键 / 命令线程只 `PostMessageW` 投递显隐请求，不跨线程碰 HWND。
+//! 热键 / 命令线程只 `SendMessageTimeoutW` 投递显隐请求，不跨线程碰 HWND。
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -34,24 +41,27 @@ use std::sync::{Mutex, OnceLock};
 use windows_sys::Win32::Foundation::{GetLastError, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{GetStockObject, BLACK_BRUSH};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::UI::HiDpi::{SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CallWindowProcW, CopyImage, CreateCursor, CreateWindowExW, DefWindowProcW, DestroyCursor,
     DestroyWindow, DispatchMessageW, GetAncestor, GetClassInfoExW, GetDesktopWindow, GetMessageW,
-    GetSystemMetrics, GetWindow, GetWindowLongPtrW, GetWindowRect, IsWindow, IsWindowVisible,
-    LoadCursorW, PostMessageW, RegisterClassExW, SendMessageTimeoutW, SetLayeredWindowAttributes,
-    SetSystemCursor, SetWindowDisplayAffinity, SetWindowLongPtrW, SetWindowPos, ShowWindow,
+    GetSystemMetrics, GetWindow, GetWindowLongPtrW, GetWindowLongW, GetWindowRect, IsWindow,
+    IsWindowVisible, KillTimer, LoadCursorW, PostMessageW, RegisterClassExW, SendMessageTimeoutW,
+    SetLayeredWindowAttributes, SetSystemCursor, SetWindowDisplayAffinity, SetWindowLongPtrW,
+    SetWindowPos, SetTimer, ShowWindow,
     SMTO_ABORTIFHUNG, SystemParametersInfoW, TranslateMessage, GA_ROOT, GW_HWNDNEXT,
-    GWLP_USERDATA, GWLP_WNDPROC, HWND_MESSAGE, HWND_TOPMOST, IMAGE_CURSOR, LR_COPYRETURNORG,
-    LWA_ALPHA,
+    GWL_EXSTYLE, GWLP_USERDATA, GWLP_WNDPROC, HWND_MESSAGE, HWND_NOTOPMOST, HWND_TOPMOST,
+    IMAGE_CURSOR, LR_COPYRETURNORG, LWA_ALPHA,
     MA_NOACTIVATE, MSG, OCR_APPSTARTING, OCR_CROSS, OCR_HAND, OCR_HELP, OCR_IBEAM, OCR_NORMAL,
     OCR_NO, OCR_SIZEALL, OCR_SIZENESW, OCR_SIZENS, OCR_SIZENWSE, OCR_SIZEWE, OCR_UP, OCR_WAIT,
     SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_HIDE,
-    SWP_NOACTIVATE, SWP_SHOWWINDOW, SPIF_SENDCHANGE, SPIF_UPDATEINIFILE, SPI_SETCURSORS,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SPIF_SENDCHANGE,
+    SPIF_UPDATEINIFILE, SPI_SETCURSORS,
     WDA_EXCLUDEFROMCAPTURE, WM_APP, WM_DISPLAYCHANGE, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN,
     WM_LBUTTONUP, WM_MBUTTONDBLCLK, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE,
     WM_MOUSEWHEEL, WM_MOUSEHWHEEL, WM_RBUTTONDBLCLK, WM_RBUTTONDOWN, WM_RBUTTONUP,
-    WM_XBUTTONDBLCLK, WM_XBUTTONDOWN, WM_XBUTTONUP, WNDCLASSEXW, WNDPROC, WS_EX_LAYERED,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
+    WM_TIMER, WM_XBUTTONDBLCLK, WM_XBUTTONDOWN, WM_XBUTTONUP, WNDCLASSEXW, WNDPROC, WS_EX_LAYERED,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 
 /// 黑窗的窗口类名与隐藏消息窗的类名（进程内唯一）
@@ -71,6 +81,11 @@ const MESSAGE_CLASS_NAME: &[u16] = &[
 const WM_PRIVACY_SHOW: u32 = WM_APP + 1;
 const WM_PRIVACY_HIDE: u32 = WM_APP + 2;
 const WM_PRIVACY_REFRESH: u32 = WM_APP + 3;
+
+/// 置顶看门狗定时器的 ID 与周期（毫秒）：窗口已置顶时什么也不做，
+/// 只有被别的全屏 / 置顶窗抢掉 Z 序时才重新压回最上层。
+const TOPMOST_TIMER_ID: usize = 1;
+const TOPMOST_TIMER_MS: u32 = 1000;
 
 // 系统光标表里会被用到的 14 种形状（与 ppdesk-media/src/cursor.rs 的 IDS 一致）
 const CURSOR_IDS: &[u32] = &[
@@ -97,21 +112,30 @@ const CURSOR_IDS: &[u32] = &[
 struct PrivacyState {
     /// 当前是否处于隐私屏（业务语义，不靠枚举窗口猜）
     active: AtomicBool,
+    /// 切换锁：黑屏 / 亮屏切换进行中忽略新的切换请求。
+    /// 热键线程、Tauri 命令线程、手机端快捷指令可能并发调用，若不加锁，
+    /// 在 `show_locked` 尚未完成时 `active` 已被提前置 true，后来的 toggle 会反向投递 HIDE，
+    /// 导致黑屏过程中触发亮屏、或亮屏（恢复亮度）过程中再次触发黑屏。
+    transitioning: Mutex<()>,
     /// 黑窗句柄（`HWND as usize`，只在窗口线程读写）
     shield: Mutex<Option<usize>>,
-    /// 隐藏消息窗（`HWND as usize`），收 WM_DISPLAYCHANGE 与上面三条自定义消息
+    /// 隐藏消息窗（`HWND as usize`），收置顶看门狗的 WM_TIMER 与三条自定义消息
     message_hwnd: Mutex<Option<usize>>,
     /// 进入隐私屏前用户自定义的光标（id → 句柄），退出时逐个还原；空 = 还没藏过光标
     saved_cursors: Mutex<Option<Vec<(u32, usize)>>>,
+    /// DDC/CI 物理背光状态（只在窗口线程读写）
+    dim: Mutex<crate::privacy_brightness::DimState>,
 }
 
 impl PrivacyState {
     fn new() -> Self {
         Self {
             active: AtomicBool::new(false),
+            transitioning: Mutex::new(()),
             shield: Mutex::new(None),
             message_hwnd: Mutex::new(None),
             saved_cursors: Mutex::new(None),
+            dim: Mutex::new(crate::privacy_brightness::DimState::new()),
         }
     }
 }
@@ -125,8 +149,20 @@ pub fn is_active() -> bool {
     state().active.load(Ordering::SeqCst)
 }
 
-/// 虚拟桌面（物理像素）。进程是 Per-Monitor-V2 DPI 感知的，GetSystemMetrics
-/// 报的就是物理像素，与 `screen::virtual_desktop()` 同一坐标系。
+/// 当前隐私屏的遮蔽情况，给界面提示「哪些屏不支持物理黑屏」。
+pub fn status() -> crate::privacy_brightness::Status {
+    let st = is_active();
+    let dim = state().dim.lock().expect("隐私屏锁中毒");
+    crate::privacy_brightness::Status {
+        active: st,
+        dimmed: dim.dimmed().len(),
+        unsupported: dim.unsupported().to_vec(),
+    }
+}
+
+/// 虚拟桌面（物理像素）。进程是 Per-Monitor-V2 DPI 感知的（GUI 由 tao 设置，
+/// 无界面宿主由 `ensure_dpi_aware` 设置），GetSystemMetrics 报的就是物理像素，
+/// 与 `screen::virtual_desktop()` 同一坐标系。
 fn virtual_desktop() -> RECT {
     unsafe {
         RECT {
@@ -230,17 +266,35 @@ unsafe extern "system" fn message_wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, 
                 crate::error_log::error("隐私屏", format!("开启失败：{err}"));
                 state().active.store(false, Ordering::SeqCst);
             }
+            else {
+                let st = status();
+                if !st.unsupported.is_empty() {
+                    crate::error_log::warn("隐私屏", format!("以下显示器不支持物理黑屏，仅黑窗兜底：{}", st.unsupported.join("、")));
+                }
+            }
             0
         }
         WM_PRIVACY_HIDE => {
             hide_locked();
             0
         }
+        WM_TIMER if wparam == TOPMOST_TIMER_ID => {
+            if state().active.load(Ordering::SeqCst) {
+                let hwnd = *state().shield.lock().expect("隐私屏锁中毒");
+                if let Some(h) = hwnd {
+                    let rect = virtual_desktop();
+                    if let Err(err) = ensure_topmost(h as HWND, &rect) {
+                        crate::error_log::error("隐私屏", format!("维持置顶失败：{err}"));
+                    }
+                }
+                // 锁屏 / 唤醒输入等会让系统调亮，看门狗每秒把已关暗的屏压回亮度 0
+                crate::privacy_brightness::maintain(&state().dim);
+            }
+            0
+        }
         WM_PRIVACY_REFRESH | WM_DISPLAYCHANGE => {
             if state().active.load(Ordering::SeqCst) {
-                if let Err(err) = show_locked() {
-                    crate::error_log::error("隐私屏", format!("刷新显示器几何失败：{err}"));
-                }
+                refresh_geometry();
             }
             0
         }
@@ -377,6 +431,86 @@ fn restore_system_cursors() {
     }
 }
 
+/// 把黑窗摆到当前虚拟桌面并压回最顶层。
+///
+/// 两个实际缺陷都在这里兜住：
+/// - 单靠 `SetWindowPos(HWND_TOPMOST)` 在某些时候（窗口刚建好、别的程序激活 / 提权窗抢焦点）
+///   不会真正给黑窗挂上 `WS_EX_TOPMOST`，结果 Z 序落在 ZCode 之类前台窗下面，出现「部分软件还亮着」；
+///   而且 `show_locked` 第一次显示时 `state().shield` 还没写入，看门狗必须把 HWND 传进来。
+/// - 消息窗是 `HWND_MESSAGE`，收不到广播的 `WM_DISPLAYCHANGE`，插拔显示器 / 改缩放后黑窗会留着旧几何。
+///   所以每次都按 `virtual_desktop()` 核对几何、显式清一下再置顶，并回读 `WS_EX_TOPMOST`。
+fn ensure_topmost(hwnd: HWND, rect: &RECT) -> Result<(), String> {
+    if unsafe { IsWindow(hwnd) == 0 } {
+        return Ok(());
+    }
+    let width = rect.right - rect.left;
+    let height = rect.bottom - rect.top;
+    unsafe {
+        let mut cur = RECT::default();
+        if width > 0
+            && height > 0
+            && (GetWindowRect(hwnd, &mut cur) == 0
+                || cur.left != rect.left
+                || cur.top != rect.top
+                || cur.right != rect.right
+                || cur.bottom != rect.bottom)
+        {
+            let _ = SetWindowPos(
+                hwnd,
+                HWND_TOPMOST,
+                rect.left,
+                rect.top,
+                width,
+                height,
+                SWP_SHOWWINDOW | SWP_NOACTIVATE,
+            );
+        }
+        // 先确保 WS_EX_TOPMOST 真的挂上（HWND_NOTOPMOST → HWND_TOPMOST，**不能带 SWP_NOZORDER**，
+        // 否则 hWndInsertAfter 被忽略，切换就成了空操作）；已经在置顶带时直接抬到该带最上层。
+        let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW | SWP_NOACTIVATE;
+        if GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST == 0 {
+            for attempt in 0..3 {
+                let _ = SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, flags);
+                let _ = SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, flags);
+                if GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST != 0 {
+                    break;
+                }
+                if attempt < 2 {
+                    std::thread::sleep(std::time::Duration::from_millis(40));
+                }
+            }
+        }
+        else {
+            let _ = SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, flags);
+        }
+        if GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST == 0 {
+            return Err("黑窗没能置顶（WS_EX_TOPMOST 未生效）".into());
+        }
+    }
+    Ok(())
+}
+
+/// 只按当前虚拟桌面几何摆位黑窗，不重复关屏 / 写恢复记录（显示变化与 WM_DISPLAYCHANGE 用）。
+fn refresh_geometry() {
+    let rect = virtual_desktop();
+    let width = rect.right - rect.left;
+    let height = rect.bottom - rect.top;
+    if width <= 0 || height <= 0 {
+        return;
+    }
+    let slot = state().shield.lock().expect("隐私屏锁中毒");
+    let Some(hwnd) = *slot else {
+        return;
+    };
+    let hwnd = hwnd as HWND;
+    unsafe {
+        let _ = SetWindowPos(hwnd, HWND_TOPMOST, rect.left, rect.top, width, height, SWP_SHOWWINDOW | SWP_NOACTIVATE);
+    }
+    if let Err(err) = ensure_topmost(hwnd, &rect) {
+        crate::error_log::error("隐私屏", format!("刷新显示器几何失败：{err}"));
+    }
+}
+
 /// 按虚拟桌面几何摆位并置顶显示；已存在的窗复用，不重建。
 fn show_locked() -> Result<(), String> {
     hide_system_cursors();
@@ -384,6 +518,7 @@ fn show_locked() -> Result<(), String> {
     let width = rect.right - rect.left;
     let height = rect.bottom - rect.top;
     if width <= 0 || height <= 0 {
+        restore_system_cursors();
         return Err("拿不到显示器尺寸".into());
     }
     let slot = state().shield.lock().expect("隐私屏锁中毒");
@@ -398,7 +533,20 @@ fn show_locked() -> Result<(), String> {
         },
     };
     unsafe {
-        SetWindowPos(hwnd, HWND_TOPMOST, rect.left, rect.top, width, height, SWP_SHOWWINDOW | SWP_NOACTIVATE);
+        let _ = SetWindowPos(hwnd, HWND_TOPMOST, rect.left, rect.top, width, height, SWP_SHOWWINDOW | SWP_NOACTIVATE);
+    }
+    // 黑窗已瞬间盖住普通桌面，再降物理背光覆盖锁屏 / 开始菜单（显示器固件对亮度变化
+    // 有几百毫秒渐变，若先降亮度再显窗，这段渐变会暴露成「半透明过渡」）
+    if let Err(err) = crate::privacy_brightness::dim_all(&state().dim) {
+        crate::error_log::warn("隐私屏", format!("物理背光关闭失败，改用黑窗兜底：{err}"));
+    }
+    if let Err(err) = ensure_topmost(hwnd, &rect) {
+        unsafe {
+            ShowWindow(hwnd, SW_HIDE);
+        }
+        crate::privacy_brightness::restore_all(&state().dim);
+        restore_system_cursors();
+        return Err(err);
     }
     drop(slot);
     *state().shield.lock().expect("隐私屏锁中毒") = Some(hwnd as usize);
@@ -407,6 +555,13 @@ fn show_locked() -> Result<(), String> {
 }
 
 fn hide_locked() {
+    unsafe {
+        let hwnd = state().message_hwnd.lock().expect("隐私屏锁中毒").unwrap_or(0) as HWND;
+        if !hwnd.is_null() {
+            KillTimer(hwnd, TOPMOST_TIMER_ID);
+        }
+    }
+    crate::privacy_brightness::restore_all(&state().dim);
     let mut slot = state().shield.lock().expect("隐私屏锁中毒");
     if let Some(hwnd) = slot.take() {
         unsafe {
@@ -417,8 +572,20 @@ fn hide_locked() {
     state().active.store(false, Ordering::SeqCst);
 }
 
+/// 让当前进程成为 Per-Monitor-V2 DPI 感知。
+///
+/// GUI 入口由 tao 自己设；`--remote-host` 无界面宿主（SYSTEM，服务在 WinSta0\Default 拉起）
+/// 不进 Tauri，默认 DPI 不感知，`GetSystemMetrics(SM_*VIRTUALSCREEN)` 会返回缩放后的逻辑尺寸，
+/// 黑窗盖不住高 DPI 屏的全部区域。必须在建黑窗之前调用一次。
+fn ensure_dpi_aware() {
+    unsafe {
+        let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    }
+}
+
 /// 在专用线程上建好消息窗并跑消息循环，永不返回（应用退出时进程结束）。
 pub fn run_message_loop() {
+    ensure_dpi_aware();
     // 黑窗的窗口类默认过程必须是 DefWindowProcW：子类化时会把「原过程」存进
     // GWLP_USERDATA，若注册类时就填 shield_wndproc，原过程就是自己，消息会无限递归爆栈。
     if let Err(err) = ensure_class(MESSAGE_CLASS_NAME, Some(message_wndproc))
@@ -448,6 +615,9 @@ pub fn run_message_loop() {
         }
         *state().message_hwnd.lock().expect("隐私屏锁中毒") = Some(hwnd as usize);
 
+        // 置顶看门狗：只在黑屏期间跑，hide_locked 时收掉
+        SetTimer(hwnd, TOPMOST_TIMER_ID, TOPMOST_TIMER_MS, None);
+
         let mut msg = MSG::default();
         loop {
             if GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) <= 0 {
@@ -475,7 +645,12 @@ fn post(message: u32) -> Result<(), String> {
 }
 
 /// 开启隐私屏（异步投递给窗口线程执行）。
+///
+/// 持切换锁期间，并发的切换请求直接返回，不排队也不反向触发。
 pub fn enable() -> Result<(), String> {
+    let Ok(_guard) = state().transitioning.try_lock() else {
+        return Ok(());
+    };
     if is_active() {
         return Ok(());
     }
@@ -489,6 +664,9 @@ pub fn enable() -> Result<(), String> {
 
 /// 关闭隐私屏。
 pub fn disable() -> Result<(), String> {
+    let Ok(_guard) = state().transitioning.try_lock() else {
+        return Ok(());
+    };
     if !is_active() {
         return Ok(());
     }
@@ -496,22 +674,22 @@ pub fn disable() -> Result<(), String> {
 }
 
 /// 开启 / 关闭切换，返回切换后的状态。
+///
+/// 切换锁在 `enable` / `disable` 内统一获取，覆盖热键、Tauri 命令与手机端快捷指令三个入口；
+/// 整条链路含 `post` 的同步等待，期间并发请求直接返回当前真实状态。
 pub fn toggle() -> Result<bool, String> {
     if is_active() {
         disable()?;
-        Ok(false)
     }
     else {
         enable()?;
-        Ok(true)
     }
+    Ok(is_active())
 }
 
 /// 退出前收掉黑窗（窗口线程收到消息后可能来不及处理，进程退出时系统会一并销毁）。
 pub fn shutdown() {
-    if is_active() {
-        let _ = post(WM_PRIVACY_HIDE);
-    }
+    let _ = disable();
 }
 
 #[cfg(test)]
@@ -534,5 +712,15 @@ mod tests {
     fn 窗口类名以空字符结尾() {
         assert_eq!(CLASS_NAME.last(), Some(&0));
         assert_eq!(MESSAGE_CLASS_NAME.last(), Some(&0));
+    }
+
+    #[test]
+    fn 切换锁持有期间忽略并发切换() {
+        let _guard = state().transitioning.lock().expect("锁中毒");
+        // 模拟切换进行中：三个入口都不应反向投递显隐消息
+        assert!(toggle().is_ok());
+        assert!(enable().is_ok());
+        assert!(disable().is_ok());
+        assert!(!is_active());
     }
 }

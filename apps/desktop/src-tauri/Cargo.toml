@@ -95,6 +95,9 @@ schannel = "0.1"
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Globalization",
+    # 隐私屏通过 DDC/CI 关物理背光（dxva2.dll 的 Get/SetMonitorBrightness），
+    # 只给已有的 windows-sys 加 feature，不新增编译单元
+    "Win32_Devices_Display",
     # 腾讯云 ASR 的麦克风采集（asr_audio.rs）：waveIn* 系列在 Win32_Media_Audio 下
     # （winmm.dll）。只给已有的 windows-sys 加 feature，不新增 crate
     "Win32_Media_Audio",
@@ -137,6 +140,10 @@ windows-sys = { version = "0.61", features = [
     # 窗口事件）。光标位置走 screen.rs 的 GetCursorPos，在已经开着的 WindowsAndMessaging 里。
     # 同样只是给已在这里的 windows-sys 加 feature，不新增编译单元
     "Win32_UI_Input_KeyboardAndMouse",
+    # 隐私屏在无界面宿主（--remote-host，不进 Tauri/tao）里也要按物理像素量虚拟桌面，
+    # 否则 SYSTEM 进程默认 DPI 不感知，GetSystemMetrics 返回缩放后的逻辑尺寸，黑窗盖不全。
+    # 只给已有的 windows-sys 加 feature，不新增编译单元
+    "Win32_UI_HiDpi",
     "Win32_UI_Shell",
     "Win32_UI_Shell_Common",
     "Win32_UI_WindowsAndMessaging",

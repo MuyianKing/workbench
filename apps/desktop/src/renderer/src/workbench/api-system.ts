@@ -1,4 +1,4 @@
-import type { AppSettings, EffectiveTheme, InstallablePackageManager, PortCheckResult, QuickPanelDragResult, UpdateProgress, UpdateRelease, WindowState, WorkbenchApi } from '@/types'
+import type { AppSettings, EffectiveTheme, InstallablePackageManager, PortCheckResult, PrivacyScreenStatus, QuickPanelDragResult, UpdateProgress, UpdateRelease, WindowState, WorkbenchApi } from '@/types'
 import { ok } from '@workbench/core'
 import { notifyWarning } from '@/notify'
 import { errorText, guard, invoke, listen } from './bridge'
@@ -274,6 +274,7 @@ export const systemApi = {
   togglePrivacyScreen: () =>
     guard(invoke<boolean>('privacy_screen_toggle'), '切换隐私屏失败'),
   privacyScreenActive: () => invoke<boolean>('privacy_screen_active'),
+  privacyScreenStatus: () => invoke<PrivacyScreenStatus>('privacy_screen_status'),
   openQuickPanel: (width: number, height: number, fill = false) =>
     guard(invoke<null>('quick_panel_open', { width, height, fill }), '打开快捷面板失败'),
   resizeQuickPanel: (width: number, height: number, fill = false, anchor?: 'left' | 'right') =>

@@ -17,7 +17,7 @@ import HomeGreeting from '@/components/HomeGreeting.vue'
 import LayoutEditBar from '@/components/LayoutEditBar.vue'
 import SettingsDialog from '@/components/SettingsDialog.vue'
 import UnreadBadge from '@/components/UnreadBadge.vue'
-import { notifyError } from '@/notify'
+import { notifyError, notifyWarning } from '@/notify'
 import { useAuthStore } from '@/stores/auth'
 import { useNavStore } from '@/stores/nav'
 import { useSettingsStore } from '@/stores/settings'
@@ -110,10 +110,16 @@ async function togglePrivacy(): Promise<void> {
   privacyBusy.value = true
   try {
     const result = await window.workbench.togglePrivacyScreen()
-    if (!result.ok)
+    if (!result.ok) {
       notifyError(result.error ?? '切换隐私屏失败')
-    else
-      privacyActive.value = Boolean(result.data)
+      return
+    }
+    privacyActive.value = Boolean(result.data)
+    if (result.data) {
+      const status = await window.workbench.privacyScreenStatus()
+      if (status.unsupported.length)
+        notifyWarning(`以下显示器不支持物理黑屏，仅黑窗兜底：${status.unsupported.join('、')}`)
+    }
   }
   finally {
     privacyBusy.value = false

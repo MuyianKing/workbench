@@ -11,6 +11,14 @@ import type {
   WindowState,
 } from '../index'
 
+export interface PrivacyScreenStatus {
+  active: boolean
+  /** 已通过 DDC/CI 关暗的物理屏数量 */
+  dimmed: number
+  /** DDC/CI 不可用、只能靠黑窗兜底的屏幕描述 */
+  unsupported: string[]
+}
+
 export interface AsrIndicatorSnapshot {
   /** 麦克风响度，RMS 0.1 精度（0~1000） */
   level: number
@@ -179,6 +187,8 @@ export interface SystemChannel {
   togglePrivacyScreen: () => Promise<Result<boolean>>
   /** 隐私屏当前是否开启（顶栏按钮图标与状态用） */
   privacyScreenActive: () => Promise<boolean>
+  /** 隐私屏遮蔽情况：已关暗的物理屏数量与仅靠黑窗兜底的屏幕名 */
+  privacyScreenStatus: () => Promise<PrivacyScreenStatus>
 
   /** 语音识别的凭据是否齐全（读 oauth.local.json 内嵌配置；设置页显示状态用） */
   asrConfigState: () => Promise<Result<AsrConfigState>>
