@@ -12,6 +12,8 @@
  * 只在触屏设备上插入（与右侧键盘工具栏同一判据），桌面浏览器不显示。
  */
 
+import { createDeferredActions } from './deferred-actions'
+
 interface QuickActionSession {
   sendHostAction: (action: string) => boolean
 }
@@ -121,7 +123,6 @@ export function installQuickActions(session: QuickActionSession): void {
     metrics: Metrics
   } | null = null
   let dragRaf = 0
-  let suppressClickUntil = 0
   let statusTimer: ReturnType<typeof setTimeout> | undefined
   let privacyActive = false
 
@@ -177,8 +178,41 @@ export function installQuickActions(session: QuickActionSession): void {
     toggle.title = collapsed ? '展开快捷操作' : '收起快捷操作'
     toggle.setAttribute('aria-label', toggle.title)
     toggle.setAttribute('aria-expanded', String(!collapsed))
+    if (collapsed)
+      actions.disarm()
+    else
+      actions.arm()
     requestAnimationFrame(applyPosition)
   }
+
+  // 展开后下一次 pointerdown 才给图标绑事件：展开把手那一下的合成 click 落到首按钮时它还无处理器
+  let actionController: AbortController | null = null
+  const actions = createDeferredActions(() => {
+    actionController = new AbortController()
+    const signal = actionController.signal
+    drawer.querySelectorAll<HTMLButtonElement>('.qa-btn').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation()
+        const action = btn.dataset.action ?? ''
+        if (action !== 'privacy' && action !== 'shutdown')
+          return
+        if (action === 'shutdown') {
+          openShutdownConfirm()
+          return
+        }
+        if (session.sendHostAction(action)) {
+          showStatus(privacyActive ? '已发送恢复指令' : '已发送黑屏指令')
+          setOpen(false)
+        }
+        else {
+          showStatus('连接未就绪')
+        }
+      }, { signal })
+    })
+  }, () => {
+    actionController?.abort()
+    actionController = null
+  })
 
   function showStatus(text: string): void {
     status.textContent = text
@@ -275,46 +309,14 @@ export function installQuickActions(session: QuickActionSession): void {
       }
       return
     }
-    if (!cancelled) {
-      suppressClickUntil = Date.now() + 250
-      window.setTimeout(() => {
-        suppressClickUntil = 0
-      }, 260)
+    if (!cancelled)
       setOpen(drawer.classList.contains('collapsed'))
-    }
   }
   toggle.addEventListener('pointerup', e => endDrag(e, false))
   toggle.addEventListener('pointercancel', e => endDrag(e, true))
   toggle.addEventListener('lostpointercapture', (e) => {
     if (drag)
       endDrag(e, true)
-  })
-  toggle.addEventListener('click', (e) => {
-    if (Date.now() < suppressClickUntil) {
-      suppressClickUntil = 0
-      e.preventDefault()
-      e.stopPropagation()
-    }
-  })
-
-  drawer.querySelectorAll<HTMLButtonElement>('.qa-btn').forEach((btn) => {
-    btn.addEventListener('click', (e) => {
-      e.stopPropagation()
-      const action = btn.dataset.action ?? ''
-      if (action !== 'privacy' && action !== 'shutdown')
-        return
-      if (action === 'shutdown') {
-        openShutdownConfirm()
-        return
-      }
-      if (session.sendHostAction(action)) {
-        showStatus(privacyActive ? '已发送恢复指令' : '已发送黑屏指令')
-        setOpen(false)
-      }
-      else {
-        showStatus('连接未就绪')
-      }
-    })
   })
 
   cancelBtn.addEventListener('click', closeShutdownConfirm)

@@ -94,6 +94,8 @@ WebCrypto SPAKE2 / `fmac` + 浏览器原生 `RTCPeerConnection` 连 Workbench �
 - 左侧快捷操作抽屉 `src/quick-actions.ts`：触屏会话页在左侧插入默认收起的抽屉 `#quick-actions`（把手 16×52，
   只在 `body.state-streaming` 显示，与右侧键盘工具栏对称），**默认在垂直中间**，按住把手可上下拖动并记住纵向比例
   `desk-web.quickActionsY`（同一套 pointer capture + `requestAnimationFrame` + `transform` 口径）。
+  展开时图标按钮先无事件，下次 `pointerdown` 才由 `src/deferred-actions.ts` 动态绑定；
+  收起时解绑（展开把手那一下的合成 click 落到首按钮上时它还无处理器，见 `src/deferred-actions.ts`）。
   点开只有两个**纯图标按钮**（无文字）：黑屏 / 恢复、关机。黑屏图标的点亮由被控端回报的
   `signal.data.kind = "host-action-state"` 驱动（`RemoteSessionOptions.onHostActionState` →
   `quick-actions:privacy-state` 事件），已黑屏时 `.qa-btn.on` 高亮，未黑屏时与常规按钮一致；点击即切换。
@@ -135,13 +137,13 @@ WebCrypto SPAKE2 / `fmac` + 浏览器原生 `RTCPeerConnection` 连 Workbench �
   面板派发 `ppdesk-type-text`，由 `viewer.js` 发 `{t:'type', text}` 逐字注入（不依赖剪贴板同步，锁屏 / 密码框可用）；
   旧版被控端没有该能力时回退原流程：把文字写进系统剪贴板（Android 壳的 `window.DeskNative`，浏览器走
   `navigator.clipboard`），由 `bridge.ts` 读剪贴板时派发的 `desk-web:clipboard-read` 事件确认 `viewer.js` 已把 `clip`
-  发往被控端，等 320ms 后在当前指针位置合成 Ctrl+V（`kd`/`ku`）粘贴，成功后清空文本框；剪贴板同步关闭 / 超时 /
+  发往被控端，等 320ms 后在当前指针位置合成 Ctrl+V（`kd`/`ku`）粘贴，成功后清空文本框并关闭输入面板（`setOpen(false)`，同时收起系统输入法）；剪贴板同步关闭 / 超时 /
   读回内容不一致时在状态位提示。面板与右侧工具栏均为不透明实底（无毛玻璃；深色主题近纯黑、浅色主题白），面板顶部
   带小把手 `.osk-grip`；输入面板铺满整屏宽度（背景延伸到挖孔 / 圆角下面），输入框与底部按钮距左右边各 10px、底部按 `--safe-bottom` 内缩，
   右侧收起后的竖条把手与顶部收起把手同款（52×16 / 16×52、实底、同一边框与投影、
   14px 箭头）；右侧工具栏的收起把手可上下拖动调整纵向位置（位置按占屏高
   比例存 `localStorage` 的 `desk-web.sideRailY`，收起 / 展开 / 转屏后按比例重新摆位，拖动超过 6px 算拖动、否则算
-  点击展开 / 收起）；离开流式时面板自动收起。拖动走指针捕获 + `touch-action: none`（`#side-toolbar`），
+  点击展开 / 收起）；右侧工具栏图标同样走 `src/deferred-actions.ts`，展开后下次 `pointerdown` 才绑定事件，避免误触首按钮；离开流式时面板自动收起。拖动走指针捕获 + `touch-action: none`（`#side-toolbar`），
   位置用 `transform: translate3d` 由 `requestAnimationFrame` 每帧最多写一次（高度与安全区在拖动开始时缓存，
   避免每帧 `getBoundingClientRect` / `getComputedStyle` 强制回排），并把把手区域经
   `DeskNative.setGestureExclusionRect` 报给 Android 壳排除在系统右侧边缘手势 / 厂商侧边栏之外

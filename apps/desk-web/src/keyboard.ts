@@ -13,6 +13,7 @@
  */
 
 import { canLockOrientation, isOrientationLocked, setGestureExclusionRect, setOrientationLock } from './bridge'
+import { createDeferredActions } from './deferred-actions'
 
 const CLIP_READ_TIMEOUT_MS = 1500
 // 被控端收到 clip 后在 spawn_blocking 里写系统剪贴板，留一点时间再发 Ctrl+V
@@ -134,8 +135,6 @@ export function installVirtualKeyboard(): void {
     metrics: RailMetrics
   } | null = null
   let railDragRaf = 0
-  // 展开 / 收起右侧工具栏后，这次点击可能落在刚挪到手指下的键盘按钮上：短时间内吞掉这次 click
-  let suppressRailClickUntil = 0
 
   const streaming = (): boolean => document.body.classList.contains('state-streaming')
 
@@ -220,7 +219,7 @@ export function installVirtualKeyboard(): void {
       }
       input.value = ''
       autoGrow()
-      setStatus('已发送')
+      setOpen(false)
       return
     }
     const clipBtn = document.getElementById('btn-clip')
@@ -276,7 +275,7 @@ export function installVirtualKeyboard(): void {
       sending = false
       input.value = ''
       autoGrow()
-      setStatus('已发送')
+      setOpen(false)
     }, PASTE_DELAY_MS)
   })
 
@@ -368,8 +367,59 @@ export function installVirtualKeyboard(): void {
     railToggle.title = v ? '展开右侧工具栏' : '收起右侧工具栏'
     railToggle.setAttribute('aria-label', railToggle.title)
     railToggle.setAttribute('aria-expanded', String(!v))
+    if (v)
+      actions.disarm()
+    else
+      actions.arm()
     requestAnimationFrame(applyRailPosition)
   }
+
+  // 展开后下一次 pointerdown 才给图标绑事件：展开把手那一下的合成 click 落到首按钮时它还无处理器
+  let actionController: AbortController | null = null
+  const actions = createDeferredActions(() => {
+    actionController = new AbortController()
+    const signal = actionController.signal
+    btn.addEventListener('click', (e) => {
+      e.preventDefault()
+      e.stopPropagation()
+      const next = !open
+      setOpen(next)
+      if (next)
+        setRailCollapsed(true)
+    }, { signal })
+    if (lockBtn) {
+      let orientationLocked = isOrientationLocked()
+      const renderOrientationLock = (): void => {
+        lockBtn.classList.toggle('active', orientationLocked)
+        lockBtn.setAttribute('aria-pressed', String(orientationLocked))
+        const label = orientationLocked ? '解锁屏幕方向' : '锁定屏幕方向'
+        lockBtn.title = label
+        lockBtn.setAttribute('aria-label', label)
+      }
+      renderOrientationLock()
+      lockBtn.addEventListener('click', (e) => {
+        e.preventDefault()
+        e.stopPropagation()
+        orientationLocked = setOrientationLock(!orientationLocked)
+        renderOrientationLock()
+      }, { signal })
+    }
+    backBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault()
+      e.stopPropagation()
+      stopBackspace()
+      backBtn.classList.add('active')
+      if (streaming())
+        tapRemoteKey('Backspace')
+      backspaceHold = window.setTimeout(() => {
+        backspaceHold = 0
+        backspaceRepeat = window.setInterval(tapRemoteKey, REPEAT_INTERVAL_MS, 'Backspace')
+      }, REPEAT_DELAY_MS)
+    }, { signal })
+  }, () => {
+    actionController?.abort()
+    actionController = null
+  })
 
   function toggleRail(): void {
     setRailCollapsed(!rail.classList.contains('collapsed'))
@@ -381,31 +431,6 @@ export function installVirtualKeyboard(): void {
     applyRailPosition()
   })
 
-  btn.addEventListener('click', (e) => {
-    e.preventDefault()
-    e.stopPropagation()
-    const next = !open
-    setOpen(next)
-    if (next)
-      setRailCollapsed(true)
-  })
-  if (lockBtn) {
-    let orientationLocked = isOrientationLocked()
-    const renderOrientationLock = (): void => {
-      lockBtn.classList.toggle('active', orientationLocked)
-      lockBtn.setAttribute('aria-pressed', String(orientationLocked))
-      const label = orientationLocked ? '解锁屏幕方向' : '锁定屏幕方向'
-      lockBtn.title = label
-      lockBtn.setAttribute('aria-label', label)
-    }
-    renderOrientationLock()
-    lockBtn.addEventListener('click', (e) => {
-      e.preventDefault()
-      e.stopPropagation()
-      orientationLocked = setOrientationLock(!orientationLocked)
-      renderOrientationLock()
-    })
-  }
   // 收起把手：点一下展开 / 收起；按住上下拖可把工具栏挪到右侧任意高度（位置按纵向比例记住）
   railToggle.addEventListener('pointerdown', (e) => {
     if (railDrag)
@@ -475,16 +500,10 @@ export function installVirtualKeyboard(): void {
       reportGestureExclusion()
       return
     }
-    if (!cancelled) {
-      suppressRailClickUntil = Date.now() + 250
-      window.setTimeout(() => {
-        suppressRailClickUntil = 0
-      }, 260)
+    if (!cancelled)
       toggleRail()
-    }
-    else {
+    else
       reportGestureExclusion()
-    }
   }
   railToggle.addEventListener('pointerup', e => endRailDrag(e, false))
   railToggle.addEventListener('pointercancel', e => endRailDrag(e, true))
@@ -492,13 +511,6 @@ export function installVirtualKeyboard(): void {
     if (railDrag)
       endRailDrag(e, true)
   })
-  rail.addEventListener('click', (e) => {
-    if (Date.now() < suppressRailClickUntil) {
-      suppressRailClickUntil = 0
-      e.preventDefault()
-      e.stopPropagation()
-    }
-  }, true)
   if ('ResizeObserver' in window) {
     new ResizeObserver(() => applyRailPosition()).observe(rail)
   }
@@ -512,18 +524,6 @@ export function installVirtualKeyboard(): void {
     })
   }
 
-  backBtn.addEventListener('pointerdown', (e) => {
-    e.preventDefault()
-    e.stopPropagation()
-    stopBackspace()
-    backBtn.classList.add('active')
-    if (streaming())
-      tapRemoteKey('Backspace')
-    backspaceHold = window.setTimeout(() => {
-      backspaceHold = 0
-      backspaceRepeat = window.setInterval(tapRemoteKey, REPEAT_INTERVAL_MS, 'Backspace')
-    }, REPEAT_DELAY_MS)
-  })
   window.addEventListener('pointerup', stopBackspace, true)
   window.addEventListener('pointercancel', stopBackspace, true)
   window.addEventListener('blur', stopBackspace)
