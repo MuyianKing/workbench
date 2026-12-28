@@ -24,7 +24,7 @@
 ## 1. 项目边界
 
 - 定位：Windows 桌面应用（Tauri 2 + WebView2），一个窗口里管项目、记工作、写笔记、看 AI 用量；pnpm workspace monorepo
-  （应用在 `apps/desktop/`，纯逻辑按域拆在 `packages/` 的 20 个 `@workbench/*` 包，见 §2），`Cargo.lock` 要提交；
+  （应用在 `apps/desktop/`，纯逻辑按域拆在 `packages/` 的 21 个 `@workbench/*` 包，见 §2），`Cargo.lock` 要提交；
   例外：`apps/desktop/scripts/vendor-pi.mjs` 内部装 Pi 仍走 `npm install`（`apps/desktop/resources/pi/` 整树打进安装包，不用符号链接布局）。
 - **发布态应用清单 `requireAdministrator`（`app.manifest`，只在 release 档注入）**，整个应用以管理员运行；
   debug 不注入。**开机自启不许写 Run 注册表项**（提权进程经 Run 项由 CreateProcess 拉起直接失败）：托盘界面走
@@ -58,7 +58,7 @@
   Pi 是唯一内置编码 Agent、只服务 AI 助手页 —— **别再引第二个编辑器 / Agent**。TBuddy 网关见 [gateway.md](docs/modules/gateway.md)，
   其余见 [projects.md](docs/modules/projects.md)、[screenshot.md](docs/modules/screenshot.md)、[ai.md](docs/modules/ai.md)，动手前先读。
 - 测试用 Vitest（各包子目录 `vitest.config.ts` 是配置来源；根 `pnpm test` 走根 `vitest.config.ts` 的 `test.projects`，
-  把 22 个项目配置（20 个域包 + `apps/desktop`、`apps/desk-web`）收进**一个**进程跑全量，别退回 `pnpm -r test`；
+  把 23 个项目配置（21 个域包 + `apps/desktop`、`apps/desk-web`）收进**一个**进程跑全量，别退回 `pnpm -r test`；
   渲染层用例在 `@workbench/desktop`、网页控制端用例在 `@workbench/desk-web`）+ `cargo test`（同文件 `#[cfg(test)] mod tests`）。
   TypeScript 锁 6.0.x、vue-tsc 跟到 3.4.2（升级须连 `pnpm run typecheck` 一起验，理由见 [build-performance.md](docs/dev-notes/build-performance.md)）。
 - 仅 Windows，不做 macOS / Linux 适配。
@@ -67,11 +67,12 @@
 
 - 总览：monorepo。桌面应用自包含在 `apps/desktop/` —— Rust 在 `src-tauri/src/`、渲染层在 `src/renderer/`（源码 `src/renderer/src/`：组件 `components/`、
   store `stores/`、交互骨架 `composables/`、适配层 `workbench/`、设计令牌与全局样式 `styles/`）、随包资源 `resources/`、构建脚本 `scripts/`；
-  跨页面复用的类型 / 契约 / 纯逻辑按域拆在 `packages/` 的 20 个 `@workbench/*` 包（`core` 是平台原语，其余按业务域；逐包逐文件见 [directory.md](docs/directory.md)）。
-- 渲染层有九个 HTML 入口（`apps/desktop/vite.config.ts` 的 `rollupOptions.input`，清单见 [directory.md](docs/directory.md)）：
-  除主界面 `index.html` 外，其余八个是独立窗口 / 独立入口、各自 JS 上下文，只装适配层、不装 store、不 initState
+  跨页面复用的类型 / 契约 / 纯逻辑按域拆在 `packages/` 的 21 个 `@workbench/*` 包（`core` 是平台原语，其余按业务域；逐包逐文件见 [directory.md](docs/directory.md)）。
+- 渲染层有十二个 HTML 入口（`apps/desktop/vite.config.ts` 的 `rollupOptions.input`，清单见 [directory.md](docs/directory.md)）：
+  除主界面 `index.html` 外，其余十一个是独立窗口 / 独立入口、各自 JS 上下文，只装适配层、不装 store、不 initState
   （细则见 [screenshot.md](docs/modules/screenshot.md)、[float-ball.md](docs/modules/float-ball.md)、[video.md](docs/modules/video.md)、
-  [notes.md](docs/modules/notes.md)、[asr.md](docs/modules/asr.md)、[remote-desk.md](docs/modules/remote-desk.md)；
+  [notes.md](docs/modules/notes.md)、[asr.md](docs/modules/asr.md)、[remote-desk.md](docs/modules/remote-desk.md)、
+  [quick-panel.md](docs/modules/quick-panel.md)、[file-search.md](docs/modules/file-search.md)；
   `pdf-export.html` 是已移除的 PDF 静默导出遗留的空白入口，无运行期引用）。
 - **禅道不在应用里打开**：顶栏图标（通知点击也走它）把部署根下「我的地盘」（my.html）交给系统默认浏览器；应用里不做禅道页签、
   不嵌 iframe、也不建独立窗口。浏览器里没有应用登录态：**不做自动登录、不把账号密码拼进地址**，由用户自己登一次；

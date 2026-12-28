@@ -154,6 +154,9 @@ AI 热点与天气只 GET 白名单里的公开源，AI 助手发给你自己配
 - `theme.json`：外观设置与首页布局（明暗、主题色、背景、导航菜单、卡片显隐与顺序等），随外观同步到 `config/<设备id>.json`。
 - `mail-watch.json` / `environment.json`：邮件后台检查进度（各账户 UIDVALIDITY 与最大 UID）、环境页的 MySQL / Redis 可执行文件
   路径缓存；都可重建，**只在本机**、不进同步仓库。
+- `file-search.sqlite`：Everything 式文件搜索的**全盘文件名索引**（NTFS USN 日志 + FTS5，只有文件名与路径，不读文件内容、
+  不联网；排除目录 / 隐藏开关 / 历史 / 收藏住 `workbench-data.json` 的 `fileSearch`）。可从设置重建，**只在本机**、
+  不进同步仓库（见 [「文件搜索」](modules/file-search.md)）。
 - `wb-gateway/`：TBuddy 网关的独立运行时状态树 —— `settings.json`（端口与密钥）、`accounts/`、`usage.jsonl`（本机请求流水）、
   `models.json`（上游模型目录缓存）、`activity.jsonl`（签到尝试记录）、`perks-auto.json`（福利自动跑的日期标记）。
 - `remote/`：远程协助的本地配置与状态（`config.json`）、日志（`logs/ppdesk.log`）与接收剪贴板的暂存分片（`clip-staging/`）。

@@ -75,6 +75,7 @@ export default defineConfig({
         asr: resolve(import.meta.dirname, 'src/renderer/asr.html'),
         quickPanel: resolve(import.meta.dirname, 'src/renderer/quick-panel.html'),
         remoteViewer: resolve(import.meta.dirname, 'src/renderer/remote-viewer.html'),
+        search: resolve(import.meta.dirname, 'src/renderer/search.html'),
       },
     },
   },

@@ -73,6 +73,31 @@ export interface EnvSnapshot {
   scannedAt: number
 }
 
+export interface FileSearchHit {
+  name: string
+  path: string
+  isDir: boolean
+}
+
+export interface FileSearchStatus {
+  phase: string
+  indexed: number
+  startedAt: number
+  scanned: number
+  currentVolume: string
+  error: string
+  volumes: FileSearchVolume[]
+  excludes: string[]
+  includeHidden: boolean
+}
+
+export interface FileSearchVolume {
+  root: string
+  status: string
+  error: string
+  nextUsn: number
+}
+
 export interface ImageMigrationResult {
   moved: number
   rewritten: number

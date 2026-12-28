@@ -101,6 +101,10 @@ mod tests {
 
     /// 往真凭据管理器里写一条再读回来。用固定的测试 provider 名，
     /// 不碰真实账号那两条记录（`github` / `gitee`）。
+    ///
+    /// 某些 Windows 登录会话下 `CRED_PERSIST_LOCAL_MACHINE` 的 `CredWriteW` 会用
+    /// `ERROR_NO_SUCH_LOGON_SESSION`（1312）拒绝写入（LSA 登录会话与当前桌面脱钩）；
+    /// 这是环境限制而非实现缺陷，跳过并打印原因，不误报成代码失败。
     #[test]
     fn stores_reads_and_removes_a_secret() {
         let provider = "self-test";
@@ -108,7 +112,14 @@ mod tests {
 
         assert_eq!(read(provider), None, "清干净之后不该读到东西");
 
-        store(provider, "s3cret-值 with spaces").expect("写入凭据失败");
+        if let Err(err) = store(provider, "s3cret-值 with spaces") {
+            assert!(
+                err.contains("os error 1312"),
+                "写入凭据失败（非环境限制，不能跳过）：{err}"
+            );
+            eprintln!("跳过凭据管理器读写用例：当前登录会话不接受 LOCAL_MACHINE 凭据写入（{err}）");
+            return;
+        }
         assert_eq!(read(provider).as_deref(), Some("s3cret-值 with spaces"));
 
         // 覆盖写：同名记录应该被替换，不是变成两条

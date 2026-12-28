@@ -90,7 +90,7 @@ export function resolveTheme(theme: AppSettings['theme']): EffectiveTheme {
 }
 
 /**
- * 五条全局快捷键的值。
+ * 六条全局快捷键的值。
  *
  * **值由这一侧给**（Rust 不读设置）：默认值（截图是 F1）只活在 `@workbench/capture` 里，
  * Rust 去数据文件里读的话，「刚加上的字段还没被写回盘」那一段读到的是空的 ——
@@ -104,6 +104,7 @@ export function hotkeyArgs(settings: AppSettings): Record<string, string | null>
     asr: settings.asrEnabled ? settings.asrHotkey : null,
     privacy: settings.privacyScreenEnabled ? settings.privacyScreenHotkey : null,
     quickPanel: settings.quickPanelEnabled ? settings.quickPanelHotkey : null,
+    fileSearch: settings.fileSearchEnabled ? settings.fileSearchHotkey : null,
   }
 }
 
@@ -129,7 +130,7 @@ export async function syncSystemIntegration(settings: AppSettings): Promise<void
   }
 
   try {
-    // 五条一起装：插件注册是「先全清再逐条注册」，分几次调会互相注销（见 main.rs）
+    // 六条一起装：插件注册是「先全清再逐条注册」，分几次调会互相注销（见 main.rs）
     await invoke('apply_hotkeys', hotkeyArgs(settings))
   }
   catch (error) {

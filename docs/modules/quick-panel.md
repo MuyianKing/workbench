@@ -70,7 +70,7 @@
   屏幕宽度与全局热键换台机器不成立，与 `envHomeServices` 同口径。宽度区间 200–1400、默认 390（按开发环境配置固化）。
 - **默认值按开发环境配置固化**：默认启用、快捷键 `F2`、宽度 `390`、简化模式关、显示「活跃度 / 我的项目 / 快捷启动 / 本地服务」四块，
   `quickPanelOrder` 中「我的项目」排最后，`quickPanelRows` 里「我的项目」默认自适应、其余按固定高度（活跃度 188 / 快捷启动 100 / 本地服务 136 等）。
-- **五条全局快捷键一次性装齐**（唤起窗口 / 截图 / 语音识别 / 隐私屏 / 快捷面板）：`apply_hotkeys(main, capture, asr, privacy, quickPanel)`，
+- **六条全局快捷键一次性装齐**（唤起窗口 / 截图 / 语音识别 / 隐私屏 / 快捷面板 / 文件搜索）：`apply_hotkeys(main, capture, asr, privacy, quickPanel, fileSearch)`，
   值由渲染层 `hotkeyArgs` 推、Rust 不读设置；快捷面板热键只向主窗口推 `quick-panel:toggle`，开/关由主窗口 store 决定并回叫窗口命令。
 - **布局（定死单列）**：`quickPanelLayout(cards, rows, cardGap)` 一行一块卡片；固定行按自身像素高、自适应行按卡片下限
   （`CARD_HEIGHT_MIN`）计基准，总高 = 36px 标题行 + 上下 12px 内边距 + 各行高 + 行间距，与宽度无关、不做多列网格。

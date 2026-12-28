@@ -31,6 +31,7 @@ import * as design from './design'
 import { environmentApi } from './env'
 import { emit } from './events'
 import * as events from './events'
+import { fileSearchApi } from './file-search'
 import { gatewayApi } from './gateway'
 import * as git from './git'
 import * as kb from './kb'
@@ -310,6 +311,7 @@ const implementedApi = {
   ...markdownWindowApi,
   ...backgroundApi,
   ...environmentApi,
+  ...fileSearchApi,
   ...systemApi,
   ...eventsApi,
   ...remoteApi,
@@ -379,7 +381,13 @@ export async function reapOrphansOnStart(): Promise<void> {
     return
 
   // 顺带把系统集成项对齐一次（开机自启 / 快捷键可能在应用之外被改过）
-  void syncSystemIntegration(state.settings())
+  const settings = state.settings()
+  void syncSystemIntegration(settings)
+  // 后台起 USN 索引并推本机排除目录 / 隐藏文件开关（不阻塞启动）
+  void fileSearchApi.searchConfigure(settings.fileSearch.excludes, settings.fileSearch.includeHidden)
+    .then(() => fileSearchApi.searchStart())
+  void fileSearchApi.onSearchStatus(payload => events.emit('searchStatus', payload))
+  void fileSearchApi.onSearchWindowShow(() => events.emit('searchWindowShow', null))
 
   try {
     const result = await orphan.reap()

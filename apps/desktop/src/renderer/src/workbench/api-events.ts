@@ -42,6 +42,11 @@ export const eventsApi = {
   onActivityChanged: (handler: () => void) => events.subscribe('activityChanged', handler),
   onSettingsChanged: (handler: Parameters<WorkbenchApi['onSettingsChanged']>[0]) =>
     events.subscribe('settingsChanged', handler),
+  /** 文件搜索后端的索引状态与呼出通知由适配层转成主窗口本地事件，再镜像给搜索窗 */
+  onSearchStatus: (handler: Parameters<WorkbenchApi['onSearchStatus']>[0]) =>
+    events.subscribe('searchStatus', handler),
+  onSearchWindowShow: (handler: Parameters<WorkbenchApi['onSearchWindowShow']>[0]) =>
+    events.subscribe('searchWindowShow', handler),
   onTheme: (handler: Parameters<WorkbenchApi['onTheme']>[0]) =>
     events.subscribe('theme', handler),
 

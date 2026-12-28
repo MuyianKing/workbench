@@ -100,7 +100,7 @@
 
 ### 全局热键
 
-- **五条全局快捷键一次性装齐，值由渲染层推**（`apply_hotkeys(main, capture, asr, privacy, quickPanel)`，Rust 不读设置）：插件是
+- **六条全局快捷键一次性装齐，值由渲染层推**（`apply_hotkeys(main, capture, asr, privacy, quickPanel, fileSearch)`，Rust 不读设置）：插件是
   「先全清再逐条注册」，分几次调会互相注销，只有 `main.rs` 的 `register_hotkeys` 动手。值也必须由渲染层给
   —— 默认值只活在 `@workbench/capture`，Rust 读盘会漏掉「刚加的字段还没写回」那段（首启按截图键没反应、
   之后也不再补注册，踩过）。旧的 `set_hotkey` / 无参 `apply_hotkeys()` 已删。

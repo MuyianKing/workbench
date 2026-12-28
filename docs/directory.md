@@ -96,16 +96,19 @@ apps/desktop/            桌面应用（自包含：渲染层 + Rust + 随包资
                          另注册 / 删除资源管理器「发送到远程」右键菜单（HKLM\Software\Classes\*\shell\WorkbenchSendRemote，--send-remote）—— 注解见 modules/float-ball.md、remote-desk.md
   capabilities/          能力白名单
 
-  src/renderer/           九个 HTML 入口：index.html（主界面）、capture.html（截图遮罩）、
+  src/renderer/           十二个 HTML 入口：index.html（主界面）、capture.html（截图遮罩）、
                          pin.html（钉图）、ball.html（网速球）、video.html（独立视频窗口）、
                          markdown.html（资源管理器「打开方式」的独立 Markdown 编辑窗口）、
                          pdf-export.html（旧 PDF 静默导出的空白入口，已无运行期引用）、asr.html（语音识别指示窗）、
-                         remote-viewer.html（远程协助控制端窗口）。
-                         后八个是独立窗口 / 独立入口、各自的 JS 上下文，只装适配层、不装 store
+                         quick-panel.html（快捷面板）、remote-viewer.html（远程协助控制端窗口）、
+                         search.html（文件搜索窗）。
+                         除主界面外都是独立窗口 / 独立入口、各自的 JS 上下文，只装适配层、不装 store
                          （见 modules/screenshot.md、modules/float-ball.md、modules/video.md、
-                         modules/notes.md、modules/asr.md、modules/remote-desk.md）
+                         modules/notes.md、modules/asr.md、modules/remote-desk.md、
+                         modules/quick-panel.md、modules/file-search.md）
   src/renderer/src/       Vue 应用（组件 / Pinia store / 设计令牌）；各独立入口源码在
-                         asr/ ball/ capture/ markdown-window/ pin/ remote-viewer/ video-window/
+                         asr/ ball/ capture/ markdown-window/ pin/ quick-panel/ remote-viewer/
+                         search/ video-window/
   workbench/             window.workbench 的适配层（原 preload + 主进程逻辑的替代品）：
                          底座五件（bridge / events / state / session / scanner）的注解见
                          modules/ipc-and-state.md，各模块适配文件的注解
@@ -137,7 +140,7 @@ apps/desk-web/           远程协助网页控制端（C 方案最小版）：�
                          WebSocket 信令 + WebCrypto SPAKE2 + 原生 RTCPeerConnection；含
                          android/ WebView 壳、入口 / 会话页、连接历史、固定密码与触屏输入 —— 注解见 modules/desk-web.md
 
-packages/                按域拆出的 20 个 @workbench/* 包（TS 源码直出、各自带 vitest；
+packages/                按域拆出的 21 个 @workbench/* 包（TS 源码直出、各自带 vitest；
                          包之间与应用都只按包名走各自的 index.ts 桶导入）：
   core/                  平台原语：Result 与 ok/fail、base64 与 delay、端口与项目路径、dev-port、扫描
                          （scanner，fs 注入）、命令与快捷启动的收敛、图标缓存、残留进程判定、

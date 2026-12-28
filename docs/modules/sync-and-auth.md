@@ -122,6 +122,9 @@
   `Workbench/<平台>/token` 这一条普通凭据里。**必须一起存** —— access_token 会过期（Gitee 官方写明一天），手里没有
   refresh_token 就没法在过期那天自己缓过来；老版本存的是裸 token，读的时候按「有 token、但不知道有效期」兼容（那种凭据
   过期后只能重新登录，提示里会说清）。
+- **写入用 `CRED_PERSIST_LOCAL_MACHINE`**，凭据随机器留存、仍由 DPAPI 按当前用户加密。少数 Windows 登录会话
+  （LSA 登录会话与当前桌面脱钩）会让 `CredWriteW` 报 `ERROR_NO_SUCH_LOGON_SESSION`（1312），此时读写用例
+  （`credentials::tests::stores_reads_and_removes_a_secret`）按环境限制跳过并打印原因；其余写入失败照常报错。
 - 同步时把 token 交给 git 必须用 **host 限定**的配置键（`http.https://github.com/.extraheader`），经 `GIT_CONFIG_*` 环境变量
   注入（见 `oauth::git_credentials`）。写成全局 `http.extraheader` 会把 token 发给**任何**远端；写成 `-c` 参数会让它出现在进程
   命令行里。

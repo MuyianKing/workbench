@@ -12,6 +12,7 @@ import type { AiProvider, AiSession } from '@workbench/ai'
 import type { AccentInkMode, AppearanceSettingKey, HomeCardId, QuickPanelRows, ThemeSource, TopBarStyle, ViewId } from '@workbench/appearance'
 import type { ProjectSort } from '@workbench/core'
 import type { EnvServiceId } from '@workbench/environment'
+import type { FileSearchConfig } from '@workbench/file-search'
 import type { KbSourceLink } from '@workbench/kb'
 import type { MailAccount, MailContact } from '@workbench/mail'
 import type { NotePageSize } from '@workbench/notes'
@@ -93,6 +94,13 @@ export interface AppSettings {
   quickPanelRows: QuickPanelRows
   /** 快捷面板卡片的完整排列顺序（拖动换序；隐藏卡片也保留位置） */
   quickPanelOrder: HomeCardId[]
+  /**
+   * Everything 式文件搜索（见 docs/modules/file-search.md）：总开关、全局快捷键，
+   * 以及索引排除目录 / 隐藏文件开关 / 查询历史 / 收藏。只对本机成立，不进外观同步。
+   */
+  fileSearchEnabled: boolean
+  fileSearchHotkey: string
+  fileSearch: FileSearchConfig
   /**
    * 笔记编辑器的自定义快捷键表（动作名 → 组合键串）。
    *
@@ -561,6 +569,14 @@ export const DEFAULT_SETTINGS: AppSettings = {
   quickPanelCards: [...DEFAULT_QUICK_PANEL_CARDS],
   quickPanelRows: sanitizeQuickPanelRows(undefined),
   quickPanelOrder: sanitizeQuickPanelOrder(undefined),
+  fileSearchEnabled: true,
+  fileSearchHotkey: 'Control+Shift+F',
+  fileSearch: {
+    excludes: [],
+    includeHidden: false,
+    history: [],
+    favorites: [],
+  },
   captureSaveDir: CAPTURE_SAVE_DIR_DEFAULT,
   capturePinOpacity: CAPTURE_PIN_OPACITY_DEFAULT,
   captureMagnifier: CAPTURE_MAGNIFIER_DEFAULT,

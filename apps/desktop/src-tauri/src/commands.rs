@@ -1473,8 +1473,9 @@ pub fn apply_hotkeys(
     asr: Option<String>,
     privacy: Option<String>,
     quick_panel: Option<String>,
+    file_search: Option<String>,
 ) -> Result<(), String> {
-    let set = crate::parse_hotkeys(main, capture, asr, privacy, quick_panel)?;
+    let set = crate::parse_hotkeys(main, capture, asr, privacy, quick_panel, file_search)?;
     crate::register_hotkeys(&app, set)
 }
 

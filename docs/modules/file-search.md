@@ -1,0 +1,73 @@
+# 文件搜索（file-search）
+
+Everything 式全盘文件名搜索：全局热键呼出独立搜索窗，输入即出结果，双击打开 / 右键在资源管理器定位。
+
+## 约束
+
+关键落点：`apps/desktop/src-tauri/src/file_search.rs`、`apps/desktop/src/renderer/src/components/SearchWindow.vue`、
+`apps/desktop/src/renderer/src/search/main.ts`、`workbench/search-client.ts` + `workbench/search-host.ts`、
+`packages/file-search/src/`（`query.ts` / `state.ts`）、`components/settings/FileSearchPane.vue`、`types/settings.ts`、
+`persisted-data.ts`。
+
+- **自建索引，不依赖外部 Everything / `es.exe`**：预装外部程序只有 git（AGENTS.md 第 1 节），
+  也**不新增 Rust 编译单元** —— Win32 USN API 由既有的 `windows-sys` 加 feature（`Win32_System_Ioctl` /
+  `Win32_System_IO` / `Win32_System_WindowsProgramming`）提供，索引库用已在图里的 `rusqlite`（bundled SQLite 3.55，
+  自带 FTS5 trigram；额外开 `functions` feature 只为注册 `REGEXP`），正则用已在图里的 `regex`。
+- **只索引文件名与路径，不读文件内容、不联网**：全在本机，索引库落数据目录 `file-search.sqlite`
+  （安装版 `%APPDATA%\Workbench\data`，开发版 `%APPDATA%\Workbench-dev\data`），与 `assetProtocol.scope` 留空、CSP 不变的口径一致。
+- **USN 仅覆盖 NTFS 固定盘**：`GetLogicalDriveStringsW` + `GetDriveTypeW(DRIVE_FIXED)` 枚举本地盘，
+  不支持 USN 的卷（非 NTFS / 没开日志 / 打不开卷）在状态里如实标 `unsupported` 或 `error`，不谎称「全盘已索引」。
+  发布态以管理员运行，USN 查询可用；普通权限下如实报错误。
+- **独立搜索窗（label `search`，入口 `search.html`）只装 RPC 代理、不装 store、不 initState**：
+  与主窗口 / 快捷面板同一条规矩 —— 窗口有独立 JS 上下文，`window.workbench` 由 `search-client.ts` 代理，
+  经 Tauri 事件交给主窗口 `search-host.ts` 用真实适配层执行，主窗口是唯一写者。
+  窗口的位置 / 尺寸 / 置顶 / 显隐全由 Rust 管（`capabilities/search.json` 不给窗口控制权限）。
+- **默认热键 `Control+Shift+F`**，与其余五条全局快捷键一次性在 `parse_hotkeys` / `register_hotkeys` / `apply_hotkeys`
+  里注册（插件先全清再逐条注册，不许单独 register）。空串 / 关闭开关收敛成 null。
+- **索引与查询都不阻塞主线程**：首次建库与每 2 秒的 USN 增量同步都在 `file-search-index` 后台线程；
+  `#[tauri::command(async)]` 用于所有磁盘 / SQL 命令。状态变化只推给开着的搜索窗与主窗口。
+- **设置只对本机成立**：`fileSearchEnabled` / `fileSearchHotkey` / `fileSearch`（排除目录、隐藏 / 系统文件开关、
+  查询历史与收藏）住 `workbench-data.json`，不进 `theme.json` 外观同步；收敛在 `@workbench/file-search` 的 `state.ts`。
+
+## 实现
+
+- **建库**：对每个 NTFS 卷 `FSCTL_ENUM_USN_DATA` 遍历 MFT 记录，先按行数暂存 `pending` 表，
+  再由 `resolve_paths` 沿 `parent_key` 拼出绝对路径（最多回溯 16 层，防止环状引用；按 `(root, record_key)` 定位，
+  避免跨卷文件引用号撞车），按排除目录 / 隐藏系统开关过滤后写 `files` 表。
+  `files_fts` 是 `tokenize='trigram'` 的外部内容 FTS5 表，靠三个 trigger 同步增删改。
+- **增量**：每 2 秒 `FSCTL_READ_USN_JOURNAL` 从上次 `next_usn` 读起，按 `(root, record_key)` 合并同批变更，
+  处理删除 / 改名 / 目录子树前缀迁移（`USN_REASON_FILE_DELETE` / `Rename_New_Name`）；USN 日志失效时记错误待重建。
+- **查询**：`@workbench/file-search` 的 `parseQuery` 拆出裸词、引号短语、`ext:` / `path:` / `file:` / `dir:` /
+  `case:` / `nocase:`；长度 >= 3 的词走 FTS5 trigram `MATCH`，短词退化为 `LIKE` 前后缀匹配，
+  可选 `REGEXP`（SQLite 自定义标量函数）；按 `length(name) / length(path) / name` 排序，最多 500 条。
+  结果列表按 30px 固定行高做虚拟切片。
+- **交互**：Enter 打开、Shift+Enter / 右键在资源管理器定位、Esc 收起、失焦自动收起；
+  空查询时显示收藏与历史，输入即搜记入历史；设置页「文件搜索」配总开关、热键、排除目录、
+  隐藏 / 系统文件开关、索引状态与「重建索引」。排除目录按路径段前缀匹配（`C:\Windows` 不误排 `C:\WindowsApps`）。
+
+## 涉及文件
+
+```
+  packages/file-search/src/query.ts              查询语法拆分与本地匹配（+ query.test.ts）
+  packages/file-search/src/state.ts              排除目录 / 隐藏开关 / 历史 / 收藏收敛（+ state.test.ts）
+  apps/desktop/src-tauri/src/file_search.rs      USN 全盘索引、FTS5 查询、独立搜索窗与命令（+ 单测）
+  apps/desktop/src-tauri/capabilities/search.json
+  apps/desktop/src-tauri/Cargo.toml              windows-sys feature / rusqlite functions / regex
+  apps/desktop/src-tauri/src/main.rs             第六热键、命令注册、setup 预建搜索窗
+  apps/desktop/src-tauri/src/commands.rs         apply_hotkeys 增加 file_search 参数
+  apps/desktop/vite.config.ts                    新增 search.html 入口
+  apps/desktop/src/renderer/search.html
+  apps/desktop/src/renderer/src/search/main.ts
+  apps/desktop/src/renderer/src/components/SearchWindow.vue
+  apps/desktop/src/renderer/src/components/settings/FileSearchPane.vue
+  apps/desktop/src/renderer/src/components/SettingsDialog.vue
+  apps/desktop/src/renderer/src/types/api/file-search.ts
+  apps/desktop/src/renderer/src/types/settings.ts
+  apps/desktop/src/renderer/src/types/contract.generated.ts
+  apps/desktop/src/renderer/src/persisted-data.ts
+  apps/desktop/src/renderer/src/workbench/file-search.ts
+  apps/desktop/src/renderer/src/workbench/search-client.ts
+  apps/desktop/src/renderer/src/workbench/search-host.ts
+  apps/desktop/src/renderer/src/workbench/index.ts / api-events.ts / api-system.ts / events.ts
+  apps/desktop/src/renderer/src/main.ts
+```

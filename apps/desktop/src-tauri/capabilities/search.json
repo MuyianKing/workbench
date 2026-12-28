@@ -1,0 +1,10 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "search",
+  "description": "文件搜索独立窗口的能力：核心 API（事件订阅 / emit，用来和主窗口做工作台 RPC 代理与状态订阅）。窗口位置 / 尺寸 / 置顶 / 显隐全由 Rust 管，前端不碰窗口控制 API，所以那几项权限一个都不给。打开 / 定位文件走自定义命令，不走 opener ACL。",
+  "windows": ["search"],
+  "permissions": [
+    "core:default",
+    "dialog:default"
+  ]
+}

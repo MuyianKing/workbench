@@ -29,6 +29,7 @@
     "@workbench/core": "workspace:*",
     "@workbench/environment": "workspace:*",
     "@workbench/etf": "workspace:*",
+    "@workbench/file-search": "workspace:*",
     "@workbench/git": "workspace:*",
     "@workbench/kb": "workspace:*",
     "@workbench/mail": "workspace:*",

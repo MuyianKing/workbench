@@ -27,7 +27,7 @@
 - **本机隐私屏热键在钩子里自己识别**：物理修饰键全被吞掉后系统 `RegisterHotKey` 看不到完整组合（实测吞掉后 `WM_HOTKEY` 不来）。键盘钩子自己用 8 位左 / 右修饰键位（`HELD_MODIFIERS`）跟踪物理 Ctrl / Alt / Shift / Win，主键 keydown 时与当前隐私屏快捷键（`register_hotkeys` 每次重装时经 `set_privacy_hotkey` 同步的 `Shortcut`，`Code` → VK 映射在 `privacy_input.rs` 的 `code_to_vk`）精确比对，匹配就 `PostMessageW(WM_PRIVACY_HIDE)` 投递给隐私屏窗口线程（不等待，钩子回调要快），`HOTKEY_FIRED` 防长按连发；物理键仍被吞掉。远程注入的同一组合键带标记放行，照常走系统全局热键（`main.rs` 的 `privacy` 分支）。隐私屏没启用 / 没配快捷键时这类钩子不存在，热键正常走全局注册。
 - **钩子拦不到的边界**：`Ctrl+Alt+Del`（SAS）由 Winlogon 直接处理，`WH_KEYBOARD_LL` 拦不了；锁屏 / UAC 是 Winlogon 的独立桌面，装在默认桌面上的钩子也看不见那里的物理输入（真锁屏本身另有密码保护）。锁屏的远程输入走 `--ppdesk-input-helper`（SYSTEM、跟随输入桌面注入），不受钩子影响。
 - **默认关**：设置 → 隐私屏里打开总开关后才注册热键（默认 `Ctrl+Alt+B`），不会自己把屏幕黑掉；关闭总开关时自动退出当前黑屏。顶栏按钮只在启用后出现。
-- 五条全局快捷键（唤起窗口 / 截图 / 语音识别 / 隐私屏 / 快捷面板）**必须一次装齐**（`register_hotkeys` 先全清再逐条注册），值由渲染层 `hotkeyArgs` 推、Rust 不读设置。
+- 六条全局快捷键（唤起窗口 / 截图 / 语音识别 / 隐私屏 / 快捷面板 / 文件搜索）**必须一次装齐**（`register_hotkeys` 先全清再逐条注册），值由渲染层 `hotkeyArgs` 推、Rust 不读设置。
 - **手机端一键黑屏**：通过已认证的远程协助会话下发 `host-action: privacy`，由 `remote_action.rs` 调
   `privacy_screen::enable()` / `disable()` 切换（见 [remote-desk.md](remote-desk.md) 与 [desk-web.md](desk-web.md)）；
   不依赖本机是否启用了隐私屏总开关 / 全局热键。关机前 `remote_action::shutdown()` 会先收掉黑窗。

@@ -6328,6 +6328,7 @@ dependencies = [
  "ppdesk-rtc",
  "ppdesk-signal",
  "ppdesk-viewer",
+ "regex",
  "rusqlite",
  "schannel",
  "serde",

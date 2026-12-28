@@ -13,6 +13,7 @@ import type { AuthChannel } from './auth'
 import type { BallChannel } from './ball'
 import type { CaptureChannel } from './capture'
 import type { EnvironmentChannel } from './environment'
+import type { FileSearchChannel } from './file-search'
 import type { GatewayChannel } from './gateway'
 import type { GitChannel } from './git'
 import type { KbChannel } from './kb'
@@ -30,6 +31,7 @@ import type { VideoChannel } from './video'
 import type { WorkLogChannel } from './work-log'
 import type { ZentaoChannel } from './zentao'
 
+export type { FileSearchQuerySpec } from './file-search'
 export type { AsrIndicatorSnapshot, PrivacyScreenStatus, QuickPanelDragResult } from './system'
 
 export interface WorkbenchApi
@@ -39,6 +41,7 @@ export interface WorkbenchApi
   BallChannel,
   CaptureChannel,
   EnvironmentChannel,
+  FileSearchChannel,
   GatewayChannel,
   GitChannel,
   KbChannel,

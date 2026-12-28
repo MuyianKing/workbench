@@ -26,6 +26,7 @@ mod encoding;
 mod env;
 mod error_log;
 mod etf;
+mod file_search;
 mod fs_util;
 mod hang_watch;
 mod http;
@@ -466,6 +467,7 @@ struct HotkeySet {
     asr: Option<Shortcut>,
     privacy: Option<Shortcut>,
     quick_panel: Option<Shortcut>,
+    file_search: Option<Shortcut>,
 }
 
 /// 当前装着的那组快捷键。按下时按值比对派发（`Shortcut` 的 id 由修饰键与键码算出，同一串解析两次必然相等）。
@@ -482,6 +484,7 @@ fn parse_hotkeys(
     asr: Option<String>,
     privacy: Option<String>,
     quick_panel: Option<String>,
+    file_search: Option<String>,
 ) -> Result<HotkeySet, String> {
     let parse = |name: &str, raw: Option<String>| -> Result<Option<Shortcut>, String> {
         let Some(text) = raw.map(|value| value.trim().to_string()) else {
@@ -501,6 +504,7 @@ fn parse_hotkeys(
         asr: parse("语音识别", asr)?,
         privacy: parse("隐私屏", privacy)?,
         quick_panel: parse("快捷面板", quick_panel)?,
+        file_search: parse("文件搜索", file_search)?,
     })
 }
 
@@ -526,6 +530,7 @@ fn register_hotkeys(app: &AppHandle, accelerators: HotkeySet) -> Result<(), Stri
         ("语音识别", accelerators.asr),
         ("隐私屏", accelerators.privacy),
         ("快捷面板", accelerators.quick_panel),
+        ("文件搜索", accelerators.file_search),
     ] {
         let Some(shortcut) = shortcut else { continue };
         if manager.register(shortcut).is_err() {
@@ -706,6 +711,13 @@ fn main() {
                     if set.quick_panel.as_ref() == Some(shortcut) {
                         // 快捷面板：热键只推事件给主窗口，开关与宽高由渲染层协调（见 quick_panel.rs）
                         quick_panel::request_toggle(app);
+                        return;
+                    }
+                    if set.file_search.as_ref() == Some(shortcut) {
+                        // 文件搜索：直接呼出独立搜索窗（不切主窗口，见 file_search.rs）
+                        if let Err(err) = crate::file_search::search_window_show(app.clone()) {
+                            crate::error_log::error("文件搜索", err);
+                        }
                         return;
                     }
                     if set.main.as_ref() == Some(shortcut) {
@@ -931,6 +943,16 @@ fn main() {
             quick_panel::quick_panel_resize_drag,
             quick_panel::quick_panel_close,
             quick_panel::quick_panel_view_ready,
+            file_search::search_start,
+            file_search::get_search_status,
+            file_search::search_rebuild,
+            file_search::search_configure,
+            file_search::file_search_query,
+            file_search::file_search_open,
+            file_search::file_search_reveal,
+            file_search::file_search_copy_path,
+            file_search::search_window_show,
+            file_search::search_window_hide,
             commands::privacy_screen_toggle,
             commands::privacy_screen_active,
             commands::privacy_screen_status,
@@ -1131,6 +1153,11 @@ fn main() {
             // 快捷面板：独立置顶无边框小窗，启动时隐藏建好（数据待首次呼出时才经主窗口 RPC 刷新）
             if let Err(message) = quick_panel::create(&handle) {
                 crate::error_log::error("快捷面板", format!("预建面板窗失败：{message}"));
+            }
+
+            // 文件搜索：独立搜索窗预建隐藏，热键呼出不用现等 WebView2
+            if let Err(message) = file_search::create_window(&handle) {
+                crate::error_log::error("文件搜索", format!("预建搜索窗失败：{message}"));
             }
 
             // 隐私屏：上次进程被强杀 / 崩溃时把物理亮度还原；专用窗口线程跑消息循环，

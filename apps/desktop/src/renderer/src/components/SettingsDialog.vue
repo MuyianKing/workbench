@@ -23,6 +23,7 @@ import AboutPane from './settings/AboutPane.vue'
 import AppearancePane from './settings/AppearancePane.vue'
 import AsrPane from './settings/AsrPane.vue'
 import CapturePane from './settings/CapturePane.vue'
+import FileSearchPane from './settings/FileSearchPane.vue'
 import GeneralPane from './settings/GeneralPane.vue'
 import MenuPane from './settings/MenuPane.vue'
 import PrivacyPane from './settings/PrivacyPane.vue'
@@ -40,7 +41,7 @@ const visible = computed({
   },
 })
 
-type SettingsTab = 'appearance' | 'menu' | 'general' | 'capture' | 'asr' | 'privacy' | 'quickPanel' | 'zentao' | 'about'
+type SettingsTab = 'appearance' | 'menu' | 'general' | 'capture' | 'asr' | 'privacy' | 'quickPanel' | 'fileSearch' | 'zentao' | 'about'
 
 const tabs: Array<{ value: SettingsTab, label: string }> = [
   { value: 'general', label: '通用' },
@@ -48,6 +49,7 @@ const tabs: Array<{ value: SettingsTab, label: string }> = [
   { value: 'asr', label: '语音' },
   { value: 'privacy', label: '隐私屏' },
   { value: 'quickPanel', label: '快捷面板' },
+  { value: 'fileSearch', label: '文件搜索' },
   { value: 'zentao', label: '禅道' },
   { value: 'appearance', label: '外观' },
   { value: 'menu', label: '菜单' },
@@ -113,6 +115,7 @@ watch(
         <AsrPane v-show="activeTab === 'asr'" />
         <PrivacyPane v-show="activeTab === 'privacy'" />
         <QuickPanelPane v-show="activeTab === 'quickPanel'" />
+        <FileSearchPane v-show="activeTab === 'fileSearch'" />
         <ZentaoPane v-show="activeTab === 'zentao'" :open="visible" />
         <MenuPane v-show="activeTab === 'menu'" />
         <GeneralPane v-show="activeTab === 'general'" :open="visible" />

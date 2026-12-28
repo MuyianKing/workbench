@@ -216,6 +216,9 @@ importers:
       '@workbench/etf':
         specifier: workspace:*
         version: link:../../packages/etf
+      '@workbench/file-search':
+        specifier: workspace:*
+        version: link:../../packages/file-search
       '@workbench/git':
         specifier: workspace:*
         version: link:../../packages/git
@@ -363,6 +366,12 @@ importers:
         version: 5.1.2(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(yaml@2.9.1))
 
   packages/etf:
+    devDependencies:
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(yaml@2.9.1))
+
+  packages/file-search:
     devDependencies:
       vitest:
         specifier: ^5.1.2

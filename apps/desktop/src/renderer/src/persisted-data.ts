@@ -19,6 +19,7 @@ import { sanitizeAccount } from '@workbench/auth'
 import { CAPTURE_HOTKEY_DEFAULT, sanitizeCaptureHotkey, sanitizeCaptureMagnifier, sanitizeCapturePinOpacity, sanitizeCaptureSaveDir } from '@workbench/capture'
 import { pruneDays, sanitizeActivity, sanitizeCommands, sanitizeIconCache, sanitizeProjectSort, sanitizeQuickApps } from '@workbench/core'
 import { sanitizeEnvHomeServices } from '@workbench/environment'
+import { sanitizeFileSearchConfig } from '@workbench/file-search'
 import { sanitizeGitRepoRoot, sanitizeRepoHistory } from '@workbench/git'
 import { sanitizeKbSourceLinks } from '@workbench/kb'
 import { sanitizeMailAccounts, sanitizeMailBulkSenders, sanitizeMailContacts, sanitizeMailPollMinutes } from '@workbench/mail'
@@ -99,6 +100,11 @@ export function sanitizeSettings(raw: unknown): StoredSettings {
   value.quickPanelCards = sanitizeQuickPanelCards(value.quickPanelCards)
   value.quickPanelRows = sanitizeQuickPanelRows(value.quickPanelRows)
   value.quickPanelOrder = sanitizeQuickPanelOrder(value.quickPanelOrder)
+  // 文件搜索：开关默认开、热键默认 Ctrl+Shift+F，索引配置 / 历史 / 收藏整份收敛
+  value.fileSearchEnabled = value.fileSearchEnabled !== false
+  if (typeof value.fileSearchHotkey !== 'string' || !value.fileSearchHotkey.trim())
+    value.fileSearchHotkey = DEFAULT_SETTINGS.fileSearchHotkey
+  value.fileSearch = sanitizeFileSearchConfig(value.fileSearch)
   // 笔记编辑器的自定义快捷键：动作清单 / 空串禁用 / 输出排序的收敛都在 @workbench/notes；
   // 键串认不认得不在这一层（匹配层查不到就当作没配，走 Vditor 内置键位）
   value.editorHotkeys = sanitizeEditorHotkeys(value.editorHotkeys)
