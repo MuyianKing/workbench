@@ -20,6 +20,10 @@
   `quick-panel-host.ts`，由主窗口真实的适配层执行并回包；`onXxx` 订阅在面板本地登记，主窗口 `events.emit`
   的消息镜像过去。**主窗口始终是唯一写者**，两边都能看到最新状态；面板里还有自己的 `settings` / `projects` 等 store，
   只负责展示与把交互转给主窗口。`project.initPanel()` / `refreshPanel()` 是给面板的取数入口（不跑残留清理等启动副作用）。
+- **背景与首页一致**：`.quick-panel-root` 画与主窗口 `.app` 同一套背景（同一张壁纸 + 同一层画布色蒙版，
+  `--ws-image` / `--ws-veil-alpha` 来自 settings store，遮罩色取 tokens.css 的 `--ws-veil-rgb`），
+  `.quick` 自身改透明，卡片与卡片间距处透出壁纸，面板里的卡片因此和首页一样隔着毛玻璃压在壁纸上；
+  独立 WebView 与主窗口共享同一份 `asset_protocol_scope`，wallpaper 的按文件授权两边都能读。
 - **面板窗口预热**：启动时 `quick_panel::create` 在 setup 里隐藏建好（与 asr 指示窗同一套），首次呼出不用等 WebView2；
   页面先装好 RPC 客户端并等主窗口握手（`quick-panel:hello` / `quick-panel:host-ready`），暂不取数。
 - **呼出 / 收起流程**：

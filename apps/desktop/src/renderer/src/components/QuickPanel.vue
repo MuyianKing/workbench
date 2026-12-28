@@ -460,7 +460,8 @@ onBeforeUnmount(() => {
   min-height: 0;
   overflow: hidden;
   border-radius: var(--r-lg);
-  background: var(--bg-canvas);
+  /* 背景由 QuickPanelApp 的 .quick-panel-root 铺在下面，卡片与间距处透出同一张壁纸 */
+  background: transparent;
   color: var(--ink);
 }
 
