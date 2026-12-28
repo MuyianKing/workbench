@@ -31,8 +31,12 @@
   侧 —— 迁 Tauri 时漏过一次，症状是贡献图不再变深。它只是首页那张图的**来源之一**（另有工作日志 / 新建笔记 / AI 助手跑
   一轮 / 知识库整理，见 [home.md](home.md)），写账与广播成对走
   [workbench/activity.ts](../../apps/desktop/src/renderer/src/workbench/activity.ts)。
-- **「VS Code 打开」走 `vscode://` 协议**（`system.rs` 直启 ShellExecute），不去找 `Code.exe` 的安装路径；
-  **不要照着再引别的编辑器**（VS Code 是唯一那个可选外部程序）。
+- **「VS Code 打开」走 `vscode://` 协议**（`system.rs`），不去找 `Code.exe` 的安装路径；
+  **不要照着再引别的编辑器**（VS Code 是唯一那个可选外部程序）。发布版带 `requireAdministrator`，
+  从提权进程直接 `ShellExecuteW` 打开 `vscode://` 会拉起提权 VS Code，连不上用户已有普通窗口的 IPC 管道
+  （弹「Another instance of Code is already running as administrator.」）；因此优先借桌面 shell
+  （`GetShellWindow` → `explorer.exe`）的中等完整性令牌，用 `CreateProcessWithTokenW` 起 Explorer 打开协议 URL，
+  拿不到令牌时回退 `ShellExecuteW` 并按错误码给提示。
 - **项目仓库平时只读，唯一的写入口是项目卡「⋯」里的 git pull**：用户点它才在项目目录里直启
   `git pull --ff-only`（`project_git.rs` 的 `pull`），只快进，不合并 / 不 rebase / 不 autostash —— 分叉、工作区不干净、
   不是仓库都收敛成一句提示交给用户处理。凭据只用系统 git 已存的那一套，**不注入同步仓库的账号 token**；
@@ -106,7 +110,8 @@
   才列出，绑定给别处的项目隐藏（见 [work-log.md](work-log.md)），不改工作页的项目显示，也不新增网络出口。
 - 目录被移动或删除时卡片标记「路径无效」并屏蔽操作，支持「重新定位」。
 - 项目卡的「⋯」里有**VS Code 打开**：走 `vscode://file/<路径>/` 协议，不去猜 `Code.exe` 装在哪 —— 只有协议处理器是
-  「这台机器现在用哪个 VS Code」的可靠答案。路径按 URL 规则转义、结尾 `/` 表示目录；没装时按 ShellExecute 错误码给一句
+  「这台机器现在用哪个 VS Code」的可靠答案。路径按 URL 规则转义、结尾 `/` 表示目录；发布版以管理员运行，借桌面 shell 的
+  中等完整性令牌起 Explorer 打开协议，避免 VS Code 提权实例与已有普通窗口冲突；没装时按 ShellExecute 错误码给一句
   明确提示，而不是点了没反应。
 - 同一份菜单里还有 **git pull**：在项目目录里跑一次 `git pull --ff-only`，拉到新提交与「已经是最新版本」各给一条提示，
   失败原样带回 git 的话（分叉 / 未提交改动 / 没连上游）。拉取期间卡片上那颗「⋯」按钮转圈、菜单项禁用，

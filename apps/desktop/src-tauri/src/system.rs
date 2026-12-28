@@ -305,12 +305,128 @@ fn vscode_uri(path: &str) -> String {
     format!("vscode://file/{body}/")
 }
 
+/// 借当前桌面 shell（explorer.exe）的中等完整性令牌，拉起 `vscode://` 协议。
+///
+/// 发布版应用带 `requireAdministrator`（`app.manifest`），从本进程直接 `ShellExecuteW` 打开
+/// `vscode://` 会让 VS Code 以提权实例启动，连不上用户已有普通窗口的 IPC 管道，弹
+/// 「Another instance of Code is already running as administrator.」。
+/// 这里拿 `GetShellWindow` 对应进程的令牌，用 `CreateProcessWithTokenW` 起一份 Explorer
+/// 去打开协议 URL —— 与用户从任务栏点开 VS Code 是同一完整性级别（Medium），能接进已有窗口。
+/// 拿不到 shell 令牌、或协议没关联程序时回退到调用方的 `ShellExecuteW`，由它给出明确错误。
+fn open_protocol_deelevated(url: &str) -> Result<(), String> {
+    use windows_sys::Win32::Foundation::{CloseHandle, ERROR_SUCCESS};
+    use windows_sys::Win32::Security::{
+        DuplicateTokenEx, SecurityImpersonation, TokenPrimary, TOKEN_ALL_ACCESS, TOKEN_DUPLICATE, TOKEN_QUERY,
+    };
+    use windows_sys::Win32::System::Registry::{
+        RegCloseKey, RegOpenKeyExW, RegQueryValueExW, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_QUERY_VALUE,
+    };
+    use windows_sys::Win32::System::Threading::{
+        CreateProcessWithTokenW, OpenProcess, OpenProcessToken, PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION,
+        QueryFullProcessImageNameW,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetShellWindow, GetWindowThreadProcessId};
+
+    // 先按协议查关联程序：没装 VS Code 时直接失败，交给 ShellExecute 报 31（没有关联）。
+    // AssocQueryStringW 对 URL 协议在这台机器上返回 ERROR_NO_ASSOCIATION（0x80070483），
+    // 用 HKCU/HKLM 的 vscode\shell\open\command 才是协议处理器实际登记的地方。
+    let subkey = wide(r"Software\Classes\vscode\shell\open\command");
+    let has_handler = [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE].iter().any(|root| unsafe {
+        let mut hkey = std::ptr::null_mut();
+        if RegOpenKeyExW(*root, subkey.as_ptr(), 0, KEY_QUERY_VALUE, &mut hkey) != ERROR_SUCCESS {
+            return false;
+        }
+        let mut len = 0u32;
+        let ok = RegQueryValueExW(hkey, std::ptr::null(), std::ptr::null(), std::ptr::null_mut(), std::ptr::null_mut(), &mut len)
+            == ERROR_SUCCESS
+            && len > 2;
+        RegCloseKey(hkey);
+        ok
+    });
+    if !has_handler {
+        return Err("vscode:// 没有关联程序".to_string());
+    }
+
+    let shell = unsafe { GetShellWindow() };
+    if shell.is_null() {
+        return Err("没有桌面 shell 窗口".to_string());
+    }
+    let mut shell_pid: u32 = 0;
+    unsafe { GetWindowThreadProcessId(shell, &mut shell_pid) };
+    if shell_pid == 0 {
+        return Err("取不到桌面 shell 的进程号".to_string());
+    }
+    let proc = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, shell_pid) };
+    if proc.is_null() {
+        return Err(format!("打开桌面 shell 进程失败：{}", std::io::Error::last_os_error()));
+    }
+    let mut tok: windows_sys::Win32::Foundation::HANDLE = std::ptr::null_mut();
+    if unsafe { OpenProcessToken(proc, TOKEN_DUPLICATE | TOKEN_QUERY, &mut tok) } == 0 {
+        unsafe { CloseHandle(proc) };
+        return Err(format!("读取桌面 shell 令牌失败：{}", std::io::Error::last_os_error()));
+    }
+    let mut exe_buf = [0u16; 1024];
+    let mut exe_len = exe_buf.len() as u32;
+    let exe_ok = unsafe { QueryFullProcessImageNameW(proc, 0, exe_buf.as_mut_ptr(), &mut exe_len) };
+    unsafe { CloseHandle(proc) };
+    if exe_ok == 0 || exe_len == 0 {
+        unsafe { CloseHandle(tok) };
+        return Err(format!("取桌面 shell 路径失败：{}", std::io::Error::last_os_error()));
+    }
+    let exe = String::from_utf16_lossy(&exe_buf[..exe_len as usize]);
+    // CreateProcessWithTokenW 需要 TOKEN_ASSIGN_PRIMARY 的副本（本进程是管理员，能提权复制）
+    let mut dup: windows_sys::Win32::Foundation::HANDLE = std::ptr::null_mut();
+    let dup_ok = unsafe {
+        DuplicateTokenEx(
+            tok,
+            TOKEN_ALL_ACCESS,
+            std::ptr::null(),
+            SecurityImpersonation,
+            TokenPrimary,
+            &mut dup,
+        )
+    };
+    unsafe { CloseHandle(tok) };
+    if dup_ok == 0 {
+        return Err(format!("复制桌面 shell 令牌失败：{}", std::io::Error::last_os_error()));
+    }
+
+    let mut cmd = wide(&format!("\"{exe}\" \"{url}\""));
+    let mut pi: PROCESS_INFORMATION = unsafe { std::mem::zeroed() };
+    let ok = unsafe {
+        CreateProcessWithTokenW(
+            dup,
+            0,
+            wide(&exe).as_ptr(),
+            cmd.as_mut_ptr(),
+            0,
+            std::ptr::null(),
+            std::ptr::null(),
+            std::ptr::null(),
+            &mut pi,
+        )
+    };
+    let err = std::io::Error::last_os_error();
+    unsafe {
+        CloseHandle(dup);
+        if ok != 0 {
+            CloseHandle(pi.hProcess);
+            CloseHandle(pi.hThread);
+        }
+    }
+    if ok == 0 {
+        return Err(format!("借桌面 shell 打开协议失败：{err}"));
+    }
+    Ok(())
+}
+
 /// 在 VS Code 里打开一个目录。
 ///
 /// 认的是 VS Code 自己注册的 `vscode://` 协议，而不是去找 `Code.exe` 或 PATH 里的 `code`：
 /// 它装到哪个盘（本机就装在 D 盘）、PATH 里有没有那个 `code`，都由用户装的时候定，
 /// 只有协议处理器是「这台机器现在用哪个 VS Code」的可靠答案。
-/// 没装、或协议没有关联程序时 ShellExecute 直接给错误码（31 = 没有关联），这里翻成一句人话 ——
+/// 发布版以管理员运行，所以优先借桌面 shell 的中等完整性令牌打开协议，避免 VS Code 提权实例
+/// 与已有普通窗口冲突；借不到令牌时回退 `ShellExecuteW`，并把错误码（31 = 没有关联）翻成人话 ——
 /// 静默无反应是这类动作最难排查的形态。
 pub fn open_in_vscode(path: &str) -> Result<(), String> {
     use windows_sys::Win32::UI::Shell::ShellExecuteW;
@@ -320,8 +436,13 @@ pub fn open_in_vscode(path: &str) -> Result<(), String> {
         return Err(format!("目录不存在或已被移动：{path}"));
     }
 
+    let uri = vscode_uri(path);
+    if open_protocol_deelevated(&uri).is_ok() {
+        return Ok(());
+    }
+
     let operation = wide("open");
-    let target = wide(&vscode_uri(path));
+    let target = wide(&uri);
     // 返回值是个 HINSTANCE 形状的整数：大于 32 才算成功，其余是错误码（文档给的 0/2/3/5/…）
     let outcome = unsafe {
         ShellExecuteW(

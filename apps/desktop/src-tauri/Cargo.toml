@@ -126,6 +126,9 @@ windows-sys = { version = "0.61", features = [
     # 不引日期格式化 crate
     "Win32_System_SystemInformation",
     "Win32_System_Threading",
+    # 项目卡「VS Code 打开」借桌面 shell 令牌时先查 vscode:// 协议处理器（system.rs），
+    # 只给已有的 windows-sys 加 feature，不新增编译单元
+    "Win32_System_Registry",
     # 手机端快捷指令「一键关机」（InitiateSystemShutdownExW / OpenProcessToken）：只给已有的
     # windows-sys 加 feature，不新增 crate / 编译单元
     "Win32_System_Shutdown",
