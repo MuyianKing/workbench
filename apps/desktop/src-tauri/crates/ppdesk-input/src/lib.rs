@@ -21,6 +21,8 @@ mod mac;
 mod win;
 #[cfg(windows)]
 pub mod win_helper;
+#[cfg(windows)]
+pub use win::REMOTE_INPUT_TAG;
 
 use serde_json::{json, Map, Value};
 use std::collections::VecDeque;

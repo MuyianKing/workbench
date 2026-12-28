@@ -29,6 +29,12 @@ pub struct WinBackend {
     primary_logged: bool,
 }
 
+/// 远程注入事件的 `dwExtraInfo` 标记：隐私屏本机输入拦截钩子据此放行远程控制端
+/// （PC / 手机）的 `SendInput`，只挡物理键鼠。取 32 位固定魔数（"WBPD"）：64 位值在
+/// 低层鼠标钩子里会被截成低 32 位（实测 `MSLLHOOKSTRUCT.dwExtraInfo` 只剩 `0x534B494E`），
+/// 32 位常量键盘与鼠标两侧都能原样比较。
+pub const REMOTE_INPUT_TAG: usize = 0x5742_5044;
+
 impl WinBackend {
     pub fn new(follow_desktop: bool) -> Result<WinBackend, String> {
         Ok(WinBackend {
@@ -57,7 +63,7 @@ impl WinBackend {
     fn mouse(&mut self, dx: i32, dy: i32, data: i32, flags: MOUSE_EVENT_FLAGS) {
         let i = INPUT {
             r#type: INPUT_MOUSE,
-            Anonymous: INPUT_0 { mi: MOUSEINPUT { dx, dy, mouseData: data as u32, dwFlags: flags, time: 0, dwExtraInfo: 0 } },
+            Anonymous: INPUT_0 { mi: MOUSEINPUT { dx, dy, mouseData: data as u32, dwFlags: flags, time: 0, dwExtraInfo: REMOTE_INPUT_TAG } },
         };
         self.send(&[i]);
     }
@@ -140,7 +146,7 @@ impl Backend for WinBackend {
         }
         let i = INPUT {
             r#type: INPUT_KEYBOARD,
-            Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(vk), wScan: scan, dwFlags: flags, time: 0, dwExtraInfo: 0 } },
+            Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(vk), wScan: scan, dwFlags: flags, time: 0, dwExtraInfo: REMOTE_INPUT_TAG } },
         };
         self.send(&[i]);
     }
@@ -185,7 +191,7 @@ pub(crate) fn primary_absolute(x: f64, y: f64, bounds: &Bounds) -> Option<(i32, 
 fn key_input(vk: u16, scan: u16, flags: KEYBD_EVENT_FLAGS) -> INPUT {
     INPUT {
         r#type: INPUT_KEYBOARD,
-        Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(vk), wScan: scan, dwFlags: flags, time: 0, dwExtraInfo: 0 } },
+        Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(vk), wScan: scan, dwFlags: flags, time: 0, dwExtraInfo: REMOTE_INPUT_TAG } },
     }
 }
 

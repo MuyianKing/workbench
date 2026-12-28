@@ -48,6 +48,7 @@ mod paths;
 mod pi_skills;
 mod pin;
 mod privacy_brightness;
+mod privacy_input;
 mod privacy_screen;
 mod proc;
 mod project_git;
@@ -513,6 +514,8 @@ fn parse_hotkeys(
 /// Rust 去盘上读的话，「刚加上的字段还没被写回盘」这一段时间就是空的 —— 首启时按 F1 没反应，
 /// 而且之后再没有任何东西会去补注册（踩过一次，就是照着盘读的写法）。
 fn register_hotkeys(app: &AppHandle, accelerators: HotkeySet) -> Result<(), String> {
+    // 隐私屏输入拦截钩子靠这份配置识别本机隐私屏热键（物理按键全被吞掉时系统热键不会触发）
+    crate::privacy_input::set_privacy_hotkey(accelerators.privacy);
     let manager = app.global_shortcut();
     let _ = manager.unregister_all();
 

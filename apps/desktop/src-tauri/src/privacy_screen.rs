@@ -2,7 +2,8 @@
 //!
 //! **主遮蔽是 DDC/CI 关物理背光**（见 `privacy_brightness.rs`）：把每块显示器的亮度
 //! 降到 0，与窗口 Z 序、桌面边界、抓屏链路都无关，所以开始菜单、锁屏、UAC 同样暗下来，
-//! 而 DXGI / WGC / GDI 抓屏仍拿到真实桌面，鼠标键盘照常操作。
+//! 而 DXGI / WGC / GDI 抓屏仍拿到真实桌面。开启期间本机物理键鼠由 `privacy_input`
+//! 的低层钩子拦住（放行远程注入与本机隐私屏热键），远程控制端照常操作。
 //!
 //! **黑窗是兜底与辅助层**：不支持 DDC/CI 的屏幕靠一扇纯 Win32 黑窗挡住普通桌面；
 //! 同时黑窗设 `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)`，让抓屏跳过它，
@@ -20,7 +21,8 @@
 //! （广播、`SendInput`、按键全无效，必须物理动鼠标），且 DPMS 期间 DDC/CI 失效，
 //! 亮度恢复命令被丢弃，因此绝不使用。
 //!
-//! **输入穿透**：`HTTRANSPARENT` **只对同一线程里的窗口生效**（见 MSDN `WM_NCHITTEST`），
+//! **输入穿透**：黑窗的鼠标透传是给远程注入用的（本机物理输入由 `privacy_input` 的低层
+//! 钩子拦掉）；`HTTRANSPARENT` **只对同一线程里的窗口生效**（见 MSDN `WM_NCHITTEST`），
 //! 黑窗在专用线程上，下面是别的线程 / 进程的窗口，所以不能用。改用
 //! `WS_EX_LAYERED | WS_EX_TRANSPARENT` + `SetLayeredWindowAttributes(alpha = 255)`：
 //! 窗口保持**完全不透明纯黑**，而按 MSDN `Window Features → Layered Windows`，分层窗带
@@ -35,7 +37,7 @@
 //! **窗口线程**：黑窗与消息窗都建在 dedicated 线程上并跑自己的消息循环；
 //! 热键 / 命令线程只 `SendMessageTimeoutW` 投递显隐请求，不跨线程碰 HWND。
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use windows_sys::Win32::Foundation::{GetLastError, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
@@ -139,6 +141,9 @@ impl PrivacyState {
         }
     }
 }
+
+/// 隐藏消息窗句柄的原子副本：输入钩子线程在回调里无锁取它投递关闭请求。
+static MESSAGE_HWND: AtomicUsize = AtomicUsize::new(0);
 
 fn state() -> &'static PrivacyState {
     static STATE: OnceLock<PrivacyState> = OnceLock::new();
@@ -551,10 +556,15 @@ fn show_locked() -> Result<(), String> {
     drop(slot);
     *state().shield.lock().expect("隐私屏锁中毒") = Some(hwnd as usize);
     state().active.store(true, Ordering::SeqCst);
+    // 本机物理键鼠由 privacy_input 的低层钩子拦住（放行带标记的远程注入与本机隐私屏热键）
+    if let Err(err) = crate::privacy_input::install() {
+        crate::error_log::error("隐私屏", format!("本机输入拦截启用失败：{err}"));
+    }
     Ok(())
 }
 
 fn hide_locked() {
+    crate::privacy_input::uninstall();
     unsafe {
         let hwnd = state().message_hwnd.lock().expect("隐私屏锁中毒").unwrap_or(0) as HWND;
         if !hwnd.is_null() {
@@ -614,6 +624,7 @@ pub fn run_message_loop() {
             return;
         }
         *state().message_hwnd.lock().expect("隐私屏锁中毒") = Some(hwnd as usize);
+        MESSAGE_HWND.store(hwnd as usize, Ordering::SeqCst);
 
         // 置顶看门狗：只在黑屏期间跑，hide_locked 时收掉
         SetTimer(hwnd, TOPMOST_TIMER_ID, TOPMOST_TIMER_MS, None);
@@ -642,6 +653,17 @@ fn post(message: u32) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// 本机隐私屏热键在输入钩子里匹配成功：投递 WM_PRIVACY_HIDE 请求关闭隐私屏。
+/// 只投递不等待 —— 钩子回调必须立刻返回，实际关屏由窗口线程处理。
+pub(crate) fn request_hide_from_hook() {
+    let hwnd = MESSAGE_HWND.load(Ordering::SeqCst);
+    if hwnd != 0 {
+        unsafe {
+            PostMessageW(hwnd as HWND, WM_PRIVACY_HIDE, 0, 0);
+        }
+    }
 }
 
 /// 开启隐私屏（异步投递给窗口线程执行）。

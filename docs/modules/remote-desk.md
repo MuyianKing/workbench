@@ -74,6 +74,9 @@
   `dpr`，旧控制端不带就不放宽；H.264 兜底不放宽（同码率下清晰度不够）。帧率上限两档都是 30，不靠它换流畅。
 - **锁屏输入**：安全桌面走 SYSTEM 辅助进程（`--ppdesk-input-helper`，`CreateProcessWithTokenW` 拉起，跟随输入桌面并注入；
   `Ctrl+Alt+Del` 经 `SendSAS`）；采集走 WGC（安全桌面）+ 会话合成光标。仅发布版（requireAdministrator）可用。
+  **远程注入统一带 `dwExtraInfo` 标记**（`ppdesk-input::REMOTE_INPUT_TAG = 0x5742_5044`，键盘 / 鼠标 / Unicode 文本三条路径都写）：
+  隐私屏期间的本机键鼠拦截钩子凭它放行远程控制端（PC / 手机）的输入（见 [privacy-screen.md](privacy-screen.md)）；
+  桌面侧应用进程与 SYSTEM 辅助进程共用 `WinBackend`，两侧都带。值必须是 32 位 —— 鼠标低层钩子会把 `dwExtraInfo` 截成低 32 位。
   **安全桌面下新开会话也走 WGC 探测**：`dxgi::start` 启动前在安全桌面（登录界面 / 锁屏 / UAC）直接探 WGC，普通桌面按
   DXGI → GDI → WGC；不能只探 DXGI / GDI，否则开机未登录时手机来连会直接以 `capture-failed` 结束
   （控制端显示「对方电脑没有可显示的桌面」）。`Wgc::new` 不把 `GraphicsCaptureSession::IsSupported`
