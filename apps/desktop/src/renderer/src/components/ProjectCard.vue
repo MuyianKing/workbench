@@ -730,11 +730,47 @@ function onMore(command: string): void {
  * 两种形态要长得一样，所以选择器写在一起。
  */
 
+/*
+ * split-button 内部的 .el-button-group 由 Element Plus 自己渲染（display:inline-block + float:left），
+ * 在窄卡片的操作行里会被压到只剩一颗箭头宽，把「打包」和下拉箭头叠成上下两块。
+ * 改成不收缩的 inline-flex、两颗按钮取消 float，整颗拆分按钮跟随 flex-wrap 整块换行。
+ */
+.build-split :deep(.el-button-group) {
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.build-split :deep(.el-button-group > .el-button) {
+  float: none;
+  flex-shrink: 0;
+}
+
 /* Element Plus 把箭头按钮写死成 32px 宽，收到和其它图标按钮一样的 24px */
 .build-split :deep(.el-dropdown__caret-button) {
   width: 24px;
   padding-left: 0;
   padding-right: 0;
+}
+
+/* 点过下拉后焦点留在箭头按钮上，EP 的 2px 焦点环会一直挂在按钮周围；
+   与 global.css 里输入类控件的口径一致，去掉这圈 outline，保留 1px 细边框 */
+.build-split :deep(.el-dropdown__caret-button:focus-visible) {
+  outline: none;
+}
+
+/*
+ * split-button 是两颗独立 .el-button 拼成的，EP 的 :hover 逐颗生效，鼠标放主按钮上
+ * 只有「打包」亮、放到箭头上只有箭头亮，中间还夹着 caret 的 1px 分隔线，看着像两块。
+ * 把 hover 挂到按钮组上让整颗一起响应，并去掉那条分隔线。
+ */
+.build-split :deep(.el-dropdown__caret-button::before) {
+  display: none;
+}
+
+.build-split :deep(.el-button-group:hover > .el-button) {
+  color: var(--el-button-hover-text-color);
+  border-color: var(--el-button-hover-border-color);
+  background-color: var(--el-button-hover-bg-color);
 }
 
 /* 图标和文字用 flex 排，间距跟详情页的打包按钮一致（5px） */
@@ -773,15 +809,36 @@ function onMore(command: string): void {
 }
 
 .card.is-simplified .card__actions > :deep(.el-dropdown) .el-button {
-  width: 100%;
   padding-right: var(--sp-2);
   padding-left: var(--sp-2);
 }
 
+/*
+ * 简化模式里上面那条 width: 100% 会把 split-button 的主按钮撑满整颗下拉，
+ * 把下拉箭头挤出卡片外（卡片裁切后看起来就像箭头没了）。
+ * 主按钮让出宽度给箭头，箭头固定 24px 不参与拉伸。
+ */
+.card.is-simplified .card__actions > :deep(.el-dropdown) .el-button-group {
+  display: inline-flex;
+  width: 100%;
+  min-width: 0;
+}
+
+.card.is-simplified .card__actions > :deep(.el-dropdown) .el-button-group > .el-button:first-child {
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
+}
+
 .card.is-simplified .card__actions > :deep(.el-dropdown) .el-dropdown__caret-button {
   width: 24px;
+  flex-shrink: 0;
   padding-right: 0;
   padding-left: 0;
+}
+
+.card.is-simplified .card__actions > :deep(.el-dropdown) .el-dropdown__caret-button:focus-visible {
+  outline: none;
 }
 
 /*
@@ -817,6 +874,12 @@ function onMore(command: string): void {
 }
 
 .card.is-simplified .card__actions :deep(.el-button:not(.el-button--primary):not(.stop-btn):hover) {
+  background: var(--bg-subtle);
+  color: var(--ink-2);
+}
+
+/* 简化模式下整颗 split-button 一起响应 hover，不分成「打包」与箭头两半 */
+.card.is-simplified .card__actions > :deep(.el-dropdown:hover) .el-button {
   background: var(--bg-subtle);
   color: var(--ink-2);
 }

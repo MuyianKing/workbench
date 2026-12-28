@@ -146,7 +146,15 @@
   筛选栏「运行中」计数）取忙碌分项里优先级最高的一项（启动 > 打包 > 安装 > 自定义 / 独立命令），都没在跑才取最后
   变化的那一项。
 - 抽屉顶部那排主操作统一 `size="small"`：420 宽的抽屉里默认尺寸放不下四颗，打包那组的 split-button 箭头（浮动子项）会被
-  挤到下一行。
+  挤到下一行。项目卡同样用 `flex-wrap: wrap` 让操作区整颗控件换行、绝不压窄；多条打包命令时的 split-button
+  内部 `.el-button-group` 由 Element Plus 渲染成 `inline-block + float:left`，窄卡下会被压塌、让「打包」和下拉箭头上下叠开，
+  所以 `.build-split` 里把它改成不收缩的 `inline-flex`、两颗按钮取消 `float`（`ProjectCard.vue`）。
+  简化模式另有 `.el-dropdown .el-button { width: 100% }` 会把 split-button 的主按钮撑满、把箭头挤出被裁切的卡片外，
+  因此简化模式下按钮组 `width: 100%` + 主按钮 `flex: 1 1 0`、箭头固定 24px 不收缩。
+  点过箭头后焦点留在它上面，EP 的 2px `:focus-visible` 焦点环（`--el-color-primary-light-5`）会一直挂在按钮周围，
+  与 `global.css` 里输入类控件的口径一致，在 `.build-split` 与简化模式下都去掉箭头的 `outline`。
+  split-button 的两颗按钮各自吃 EP 的 `:hover`，移上去只亮半边、中间还夹着 caret 的 1px 分隔线，
+  所以把 hover 挂到整个按钮组 / 下拉上让两颗一起响应，并隐藏 caret 的 `::before` 分隔线。
 - 打包成功后自动打开产物目录（探测顺序：手动配置 > 构建配置 `outDir` > `dist` 等常见目录 > 项目根目录），可项目级关闭；
   输出目录除了手填也能直接**选目录**：选项目内的会落成相对写法（如 `dist`），项目挪位置也不失效，选到项目外才记绝对路径，
   填了输出目录时输入框下方显示拼好的实际路径（留空不显示）。
