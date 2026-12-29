@@ -832,8 +832,11 @@ body.is-resizing-video-float * {
  * 铺在色块上的文字色 `--el-color-white` 由 accent-color.ts 按主色深浅挑白字还是近黑字
  * （见 inkOnAccent），所以浅色的主题色上也读得清 —— **别改成写死的 `#fff`**。
  * 排版（字号 / 内边距 / 外边距）由各调用方在自己的 scoped 样式里微调。
+ *
+ * 选择器都带 `:root` 提一级权重：EP 的组件 css 由按需插件随组件模块加载，落在 global.css
+ * 之后，同权重（都是单级 `.el-segmented`）的规则会被 EP 的默认圆角与配色盖掉。
  */
-.el-segmented {
+:root .el-segmented {
   --el-segmented-bg-color: var(--bg-inset);
   --el-segmented-color: var(--ink-3);
   --el-segmented-item-hover-color: var(--ink);
@@ -847,9 +850,9 @@ body.is-resizing-video-float * {
   border-radius: var(--r-pill);
 }
 
-/* 尺寸档的类在 EP 里也是单级选择器，与上面那条同权 —— 显式列出来，不靠加载顺序 */
-.el-segmented--small,
-.el-segmented--large {
+/* 尺寸档的类在 EP 里也是单级选择器，一并列出来（带 :root 压过 EP 的默认圆角） */
+:root .el-segmented--small,
+:root .el-segmented--large {
   border-radius: var(--r-pill);
 }
 
@@ -858,13 +861,14 @@ body.is-resizing-video-float * {
  * （`.el-segmented--small .el-segmented__item`），比单级的 `.el-segmented__item` 更具体 ——
  * 只覆盖单级的话，`size="small"` 的外壳是胶囊、里面那颗选中药丸却只剩 3px
  * （素材管理这一处就是这一档），看着内侧比外侧方。药丸是 999px，内外同取它自然同心。
+ * 带 `:root` 后每一档都比 EP 对应那条更具体，不依赖样式加载先后。
  */
-.el-segmented__item,
-.el-segmented__item-selected,
-.el-segmented--small .el-segmented__item,
-.el-segmented--small .el-segmented__item-selected,
-.el-segmented--large .el-segmented__item,
-.el-segmented--large .el-segmented__item-selected {
+:root .el-segmented__item,
+:root .el-segmented__item-selected,
+:root .el-segmented--small .el-segmented__item,
+:root .el-segmented--small .el-segmented__item-selected,
+:root .el-segmented--large .el-segmented__item,
+:root .el-segmented--large .el-segmented__item-selected {
   border-radius: var(--r-pill);
 }
 

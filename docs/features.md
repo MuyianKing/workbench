@@ -123,7 +123,8 @@
   `.nav__item.is-active` 两处。
 - **分段控件（`el-segmented`）的选中项是主色实心块** —— Element Plus 的原样，也是「主题色接管交互态」的选中态：配了主题色
   就是主题色高亮，没配时主色是中性近黑 / 近白，不引入彩色。铺在上面的字取 `--el-color-white`（同一条自动判定），别写死
-  白色。样式口径在 [global.css](../apps/desktop/src/renderer/src/styles/global.css) 的 `.el-segmented` 一处。
+  白色。样式口径在 [global.css](../apps/desktop/src/renderer/src/styles/global.css) 的 `:root .el-segmented` 一处；
+  选择器必须带 `:root`（比 EP 按需加载的组件 css 高一级权重），否则外壳与内层药丸会被 EP 默认的 4px 圆角盖掉。
 - **列表选中行的底色**（`--bg-selected`）不铺满主色，而是按同一档浓度混出的主色浅底 —— 换主题色只换色相、深浅不变（亮色
   留一半主色，暗色约四成半，见 `accent-color.ts`）。**浓度按压在毛玻璃上定，不是按纯白卡片定**：卡片默认只有 20% 白底，
   磨开的壁纸会透上来，原先亮色只混两成主色（绿主题下是 `#e2f0e6`）与那层浅底几乎同亮，选中态就消失了；中性灰那档
