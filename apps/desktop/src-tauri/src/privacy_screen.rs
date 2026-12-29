@@ -43,6 +43,7 @@ use std::sync::{Mutex, OnceLock};
 use windows_sys::Win32::Foundation::{GetLastError, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{GetStockObject, BLACK_BRUSH};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::System::RemoteDesktop::{WTSRegisterSessionNotification, NOTIFY_FOR_THIS_SESSION};
 use windows_sys::Win32::UI::HiDpi::{SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CallWindowProcW, CopyImage, CreateCursor, CreateWindowExW, DefWindowProcW, DestroyCursor,
@@ -62,8 +63,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WDA_EXCLUDEFROMCAPTURE, WM_APP, WM_DISPLAYCHANGE, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN,
     WM_LBUTTONUP, WM_MBUTTONDBLCLK, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE,
     WM_MOUSEWHEEL, WM_MOUSEHWHEEL, WM_RBUTTONDBLCLK, WM_RBUTTONDOWN, WM_RBUTTONUP,
-    WM_TIMER, WM_XBUTTONDBLCLK, WM_XBUTTONDOWN, WM_XBUTTONUP, WNDCLASSEXW, WNDPROC, WS_EX_LAYERED,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+    WM_TIMER, WM_WTSSESSION_CHANGE, WM_XBUTTONDBLCLK, WM_XBUTTONDOWN, WM_XBUTTONUP, WNDCLASSEXW,
+    WNDPROC, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
+    WS_POPUP, WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
 };
 
 /// 黑窗的窗口类名与隐藏消息窗的类名（进程内唯一）
@@ -125,7 +127,7 @@ struct PrivacyState {
     message_hwnd: Mutex<Option<usize>>,
     /// 进入隐私屏前用户自定义的光标（id → 句柄），退出时逐个还原；空 = 还没藏过光标
     saved_cursors: Mutex<Option<Vec<(u32, usize)>>>,
-    /// DDC/CI 物理背光状态（只在窗口线程读写）
+    /// DDC/CI 物理遮蔽状态（亮度 + 对比度，只在窗口线程读写）
     dim: Mutex<crate::privacy_brightness::DimState>,
 }
 
@@ -292,7 +294,8 @@ unsafe extern "system" fn message_wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, 
                         crate::error_log::error("隐私屏", format!("维持置顶失败：{err}"));
                     }
                 }
-                // 锁屏 / 唤醒输入等会让系统调亮，看门狗每秒把已关暗的屏压回亮度 0
+                // 锁屏 / 唤醒输入等会让系统调亮或改回对比度，看门狗每秒把已关暗的屏
+                // 压回亮度 0、对比度 0（对比度 0 让黑窗盖不到的锁屏 / UAC 也全黑）
                 crate::privacy_brightness::maintain(&state().dim);
             }
             0
@@ -300,6 +303,17 @@ unsafe extern "system" fn message_wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, 
         WM_PRIVACY_REFRESH | WM_DISPLAYCHANGE => {
             if state().active.load(Ordering::SeqCst) {
                 refresh_geometry();
+                // 显示模式变化会重置硬件亮度 / 对比度，立刻重新压回
+                crate::privacy_brightness::maintain(&state().dim);
+            }
+            0
+        }
+        WM_WTSSESSION_CHANGE if state().active.load(Ordering::SeqCst) => {
+            let changing = wparam as u32;
+            if changing == WTS_SESSION_LOCK || changing == WTS_SESSION_UNLOCK {
+                // 锁屏 / 解锁切换会重载显示配置并可能把亮度 / 对比度恢复默认，立刻压回；
+                // 锁屏在 Winlogon 安全桌面，黑窗盖不到，全屏黑只能靠显示器硬件层兜住
+                crate::privacy_brightness::maintain(&state().dim);
             }
             0
         }
@@ -540,8 +554,9 @@ fn show_locked() -> Result<(), String> {
     unsafe {
         let _ = SetWindowPos(hwnd, HWND_TOPMOST, rect.left, rect.top, width, height, SWP_SHOWWINDOW | SWP_NOACTIVATE);
     }
-    // 黑窗已瞬间盖住普通桌面，再降物理背光覆盖锁屏 / 开始菜单（显示器固件对亮度变化
-    // 有几百毫秒渐变，若先降亮度再显窗，这段渐变会暴露成「半透明过渡」）
+    // 黑窗已瞬间盖住普通桌面；DDC/CI 亮度压到最低 + 对比度压到 0 走显示器硬件层，
+    // 黑窗盖不到的锁屏 / UAC 安全桌面也一起全黑（显示器固件对亮度变化有几百毫秒渐变，
+    // 若先降亮度再显窗，这段渐变会暴露成「半透明过渡」）
     if let Err(err) = crate::privacy_brightness::dim_all(&state().dim) {
         crate::error_log::warn("隐私屏", format!("物理背光关闭失败，改用黑窗兜底：{err}"));
     }
@@ -571,6 +586,7 @@ fn hide_locked() {
             KillTimer(hwnd, TOPMOST_TIMER_ID);
         }
     }
+    // 先还原亮度 / 对比度，再撤掉黑窗
     crate::privacy_brightness::restore_all(&state().dim);
     let mut slot = state().shield.lock().expect("隐私屏锁中毒");
     if let Some(hwnd) = slot.take() {
@@ -625,6 +641,11 @@ pub fn run_message_loop() {
         }
         *state().message_hwnd.lock().expect("隐私屏锁中毒") = Some(hwnd as usize);
         MESSAGE_HWND.store(hwnd as usize, Ordering::SeqCst);
+
+        // 会话锁定 / 解锁通知：锁屏切换会重载显示配置，收到后立刻把亮度 / 对比度压回
+        if WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION) == 0 {
+            crate::error_log::warn("隐私屏", format!("注册会话通知失败（锁屏时只能靠 1s 看门狗）：{}", GetLastError()));
+        }
 
         // 置顶看门狗：只在黑屏期间跑，hide_locked 时收掉
         SetTimer(hwnd, TOPMOST_TIMER_ID, TOPMOST_TIMER_MS, None);

@@ -14,7 +14,7 @@
 //!   启动时建好藏起来，识别开始 show、结束 hide。
 //! - 绝不能调 set_focus()。
 
-use tauri::{AppHandle, LogicalSize, Manager, PhysicalPosition, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, LogicalSize, Manager, PhysicalPosition, WebviewUrl};
 
 pub const LABEL: &str = "asr-indicator";
 const PAGE: &str = "asr.html";
@@ -32,7 +32,7 @@ pub fn create(app: &AppHandle) -> Result<(), String> {
     if app.get_webview_window(LABEL).is_some() {
         return Ok(());
     }
-    let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App(PAGE.into()))
+    let window = crate::new_app_window(app, LABEL, WebviewUrl::App(PAGE.into()))
         .decorations(false)
         .always_on_top(true)
         .skip_taskbar(true)

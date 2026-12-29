@@ -4,6 +4,7 @@ import {
   DEFAULT_FILE_SEARCH_EXCLUDES,
   FILE_SEARCH_HISTORY_MAX,
   isExcluded,
+  removeHistory,
   sanitizeExcludes,
   sanitizeFileSearchConfig,
   toggleFavorite,
@@ -40,8 +41,52 @@ describe('历史与收藏', () => {
       config = withHistory(config, `query-${i}`)
     config = withHistory(config, 'QUERY-0')
     expect(config.history.length).toBe(FILE_SEARCH_HISTORY_MAX)
-    expect(config.history[0]).toBe('QUERY-0')
-    expect(config.history.filter(item => item.toLowerCase() === 'query-0').length).toBe(1)
+    expect(config.history[0].query).toBe('QUERY-0')
+    expect(config.history.filter(item => item.query.toLowerCase() === 'query-0').length).toBe(1)
+  })
+
+  it('记录打开的文件路径，再次搜索同串时保留已有路径', () => {
+    let config = withHistory(DEFAULT_FILE_SEARCH_CONFIG, ' ext:md ')
+    expect(config.history).toEqual([
+      { query: 'ext:md', path: '' },
+    ])
+    config = withHistory(config, 'ext:md', ' C:\\a\\b.md ')
+    expect(config.history).toEqual([
+      { query: 'ext:md', path: 'C:\\a\\b.md' },
+    ])
+    config = withHistory(config, 'EXT:MD')
+    expect(config.history).toEqual([
+      { query: 'EXT:MD', path: 'C:\\a\\b.md' },
+    ])
+    config = withHistory(config, 'ext:md', 'C:\\c\\d.md')
+    expect(config.history).toEqual([
+      { query: 'ext:md', path: 'C:\\c\\d.md' },
+    ])
+  })
+
+  it('可删除单条历史（忽略大小写）', () => {
+    let config = { ...DEFAULT_FILE_SEARCH_CONFIG }
+    config = withHistory(config, 'agent')
+    config = withHistory(config, 'ext:md', 'C:\\a.md')
+    const next = removeHistory(config, 'AGENT')
+    expect(next.history).toEqual([
+      { query: 'ext:md', path: 'C:\\a.md' },
+    ])
+    expect(removeHistory(next, 'missing')).toBe(next)
+  })
+
+  it('历史兼容老的纯字符串条目并带路径收敛', () => {
+    expect(sanitizeFileSearchConfig({
+      history: [
+        'old',
+        { query: 'new', path: ' C:\\x.md ' },
+        { query: 'new', path: 'C:\\y.md' },
+        { path: 'C:\\no-query.md' },
+      ],
+    }).history).toEqual([
+      { query: 'old', path: '' },
+      { query: 'new', path: 'C:\\x.md' },
+    ])
   })
 
   it('收藏切换与收敛', () => {

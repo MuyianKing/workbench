@@ -5,18 +5,26 @@
  * 排除目录按路径前缀匹配（统一用小写、去尾部分隔符）；空串与非法项直接丢掉。
  */
 
-export const FILE_SEARCH_HISTORY_MAX = 50
+export const FILE_SEARCH_HISTORY_MAX = 10
 export const FILE_SEARCH_FAVORITES_MAX = 100
 export const FILE_SEARCH_EXCLUDES_MAX = 200
 export const FILE_SEARCH_RESULTS_MAX = 500
+export const FILE_SEARCH_HISTORY_PATH_MAX = 1024
+
+export interface FileSearchHistoryEntry {
+  /** 查询串（与 `sanitizeQueryList` 同口径：去首尾空白、忽略大小写去重） */
+  query: string
+  /** 在这条查询下最后一次打开 / 定位过的结果文件路径；没打开过为空串 */
+  path: string
+}
 
 export interface FileSearchConfig {
   /** 排除目录前缀（绝对路径，如 `C:\Windows`、`E:\project\node_modules`） */
   excludes: string[]
   /** 是否索引隐藏 / 系统文件（默认关） */
   includeHidden: boolean
-  /** 查询历史（最新在前，最多 50 条） */
-  history: string[]
+  /** 查询历史（最新在前，最多 10 条；老数据里的纯字符串迁移成无路径条目） */
+  history: FileSearchHistoryEntry[]
   /** 收藏的查询（最新在前，最多 100 条） */
   favorites: string[]
 }
@@ -89,6 +97,30 @@ export function sanitizeQueryList(raw: unknown, max: number): string[] {
   return out
 }
 
+/** 历史条目收敛：兼容老的纯字符串条目（只记查询、无路径），按查询忽略大小写去重 */
+export function sanitizeHistoryList(raw: unknown, max: number): FileSearchHistoryEntry[] {
+  if (!Array.isArray(raw))
+    return []
+  const out: FileSearchHistoryEntry[] = []
+  for (const item of raw) {
+    const record = (item && typeof item === 'object'
+      ? item
+      : null) as
+      { query?: unknown, path?: unknown } | null
+    const query = sanitizeQueryText(record ? record.query : item)
+    if (!query)
+      continue
+    const lower = query.toLowerCase()
+    if (out.some(existing => existing.query.toLowerCase() === lower))
+      continue
+    const path = sanitizeQueryText(record?.path, FILE_SEARCH_HISTORY_PATH_MAX)
+    out.push({ query, path })
+    if (out.length >= max)
+      break
+  }
+  return out
+}
+
 export function sanitizeFileSearchConfig(raw: unknown): FileSearchConfig {
   const input = (raw && typeof raw === 'object'
     ? raw
@@ -99,21 +131,41 @@ export function sanitizeFileSearchConfig(raw: unknown): FileSearchConfig {
       ? sanitizeExcludes(input.excludes)
       : sanitizeExcludes(DEFAULT_FILE_SEARCH_EXCLUDES),
     includeHidden: input.includeHidden === true,
-    history: sanitizeQueryList(input.history, FILE_SEARCH_HISTORY_MAX),
+    history: sanitizeHistoryList(input.history, FILE_SEARCH_HISTORY_MAX),
     favorites: sanitizeQueryList(input.favorites, FILE_SEARCH_FAVORITES_MAX),
   }
 }
 
-/** 记一条查询历史：同串（忽略大小写）挪到最前，上限截断 */
-export function withHistory(config: FileSearchConfig, raw: string): FileSearchConfig {
+/** 记一条查询历史：同串（忽略大小写）挪到最前并替换打开路径，上限截断；不传路径时保留已有路径 */
+export function withHistory(config: FileSearchConfig, raw: string, openedPath = ''): FileSearchConfig {
   const query = sanitizeQueryText(raw)
   if (!query)
     return config
-  const deduped = config.history.filter(item => item.toLowerCase() !== query.toLowerCase())
+  const lower = query.toLowerCase()
+  const existing = config.history.find(item => item.query.toLowerCase() === lower)
+  const path = openedPath.trim()
+    ? sanitizeQueryText(openedPath, FILE_SEARCH_HISTORY_PATH_MAX)
+    : (existing?.path ?? '')
+  const deduped = config.history.filter(item => item.query.toLowerCase() !== lower)
   return {
     ...config,
-    history: [query, ...deduped].slice(0, FILE_SEARCH_HISTORY_MAX),
+    history: [
+      { query, path },
+      ...deduped,
+    ].slice(0, FILE_SEARCH_HISTORY_MAX),
   }
+}
+
+/** 删掉一条历史（按查询串忽略大小写匹配） */
+export function removeHistory(config: FileSearchConfig, raw: string): FileSearchConfig {
+  const query = sanitizeQueryText(raw)
+  if (!query)
+    return config
+  const lower = query.toLowerCase()
+  const history = config.history.filter(item => item.query.toLowerCase() !== lower)
+  if (history.length === config.history.length)
+    return config
+  return { ...config, history }
 }
 
 /** 收藏 / 取消收藏一条查询 */

@@ -36,7 +36,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::{
     AppHandle, LogicalSize, Manager, PhysicalPosition, WebviewUrl, WebviewWindow,
-    WebviewWindowBuilder,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
 
@@ -706,7 +705,7 @@ fn wait_for_open(window: &WebviewWindow) {
 }
 
 fn create_window(app: &AppHandle, record: BallRecord) -> Result<(), String> {
-    let window = WebviewWindowBuilder::new(app, BALL_LABEL, WebviewUrl::App("ball.html".into()))
+    let window = crate::new_app_window(app, BALL_LABEL, WebviewUrl::App("ball.html".into()))
         .decorations(false)
         .always_on_top(true)
         .skip_taskbar(true)

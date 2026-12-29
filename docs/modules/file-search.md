@@ -28,6 +28,8 @@ Everything 式全盘文件名搜索：全局热键呼出独立搜索窗，输入
   `#[tauri::command(async)]` 用于所有磁盘 / SQL 命令。状态变化只推给开着的搜索窗与主窗口。
 - **设置只对本机成立**：`fileSearchEnabled` / `fileSearchHotkey` / `fileSearch`（排除目录、隐藏 / 系统文件开关、
   查询历史与收藏）住 `workbench-data.json`，不进 `theme.json` 外观同步；收敛在 `@workbench/file-search` 的 `state.ts`。
+  查询历史只保留最新 10 条（同串忽略大小写去重挪到最前），每条记 `{ query, path }`：`path` 是在该查询下最后一次
+  打开 / 定位成功的文件路径（老数据的纯字符串条目迁移成 `path: ''`），搜索建议里用 `|` 分隔显示查询与路径。
   排除目录缺省给一组不太会搜索的系统目录（`DEFAULT_FILE_SEARCH_EXCLUDES`：`C:\Windows`、`C:\Program Files`、
   `C:\Program Files (x86)`、`C:\ProgramData`、`C:\$Recycle.Bin`、`C:\System Volume Information`、`C:\Recovery`）；
   老数据缺字段时补这份默认，用户显式保存过数组（含清空成 `[]`）则按保存值来，不回填。
@@ -48,9 +50,12 @@ Everything 式全盘文件名搜索：全局热键呼出独立搜索窗，输入
   trigram 里按层级重复，体积和写入都贵数倍）；靠三个 trigger 用 `rowid` 同步增删改（`files` 表没有 `id` 列），
   trigger 看 `meta.fts_sync`：全量重建先置 `0`、批量写完后 `INSERT INTO files_fts(files_fts) VALUES('rebuild')`
   一次性建索引，增量时触发器恢复同步。结构版本记在 `PRAGMA user_version`（当前 3），低版本整库重建
-  （旧版 FTS 含 path / 触发器用过不存在的 id，全部丢弃重来）。全量建库插 `files` 用
-  `ON CONFLICT(root, record_key) DO UPDATE ... ON CONFLICT(path) DO UPDATE ...`：枚举期间文件被替换会出现
-  不同记录号落到同一路径，必须按 path 兜底，不能直接报 UNIQUE 失败。
+  （旧版 FTS 含 path / 触发器用过不存在的 id，全部丢弃重来）。`apply_entries` 落库前先把整批 upserts 按顺序
+  归一化成互不冲突的最终集合（同路径后到者顶掉先到者身份、同记录键后到者替换路径），再清掉库里将被覆盖的
+  同路径 / 同记录键旧行、纯批量 `INSERT` 写入：不能在一条语句里同时用 `ON CONFLICT(root, record_key)` 与
+  `ON CONFLICT(path)` 两条 DO UPDATE —— 枚举期间文件被替换会出现不同记录号落到同一路径，增量里改名交换 /
+  覆盖已有文件时还会出现「旧记录键改到另一行占着的路径」，SQLite 的 DO UPDATE 撞到另一条唯一约束会直接报
+  `UNIQUE constraint failed: files.path`（改名前先改名后清旧行的顺序掩盖不了同批交换）。
   各卷打开 / 探测 / 建库失败除写进卷状态外也落 `error.log`（`[文件搜索] 卷 X：…`）。
 - **重启恢复与元数据**：`meta` 表存 `config`（归一化排除目录 + includeHidden）、`cursors`（各卷 journal id /
   next_usn）与 `building` / `fts_sync` 标记。启动时配置没变且没有 `building` 残留（上次正常完成）就直接用落盘游标
@@ -66,8 +71,16 @@ Everything 式全盘文件名搜索：全局热键呼出独立搜索窗，输入
   文件名（与本地 `matchesQuery` 一致），路径过滤用 `path:` 单独走 `files.path LIKE`，扩展名走 `name LIKE`；
   可选 `REGEXP`（SQLite 自定义标量函数）；按 `length(name) / length(path) / name` 排序，最多 500 条。
   结果列表按 30px 固定行高做虚拟切片。
-- **交互**：Enter 打开、Shift+Enter / 右键在资源管理器定位、Esc 收起、失焦自动收起；
-  空查询时显示收藏与历史，输入即搜记入历史；设置页「文件搜索」配总开关、热键、排除目录、
+- **视觉跟首页同一套**：搜索窗铺与首页 / 快捷面板相同的工作区壁纸 + 蒙版（`workspaceBackground` 经
+  `loadBackground` 解析成 URL，`workspaceBackgroundOpacity` 换算 `--ws-veil-alpha`），内容层是
+  `--card-alpha` + `--glass-filter` 的毛玻璃卡片；明暗、主题色、毛玻璃描边随 `getSettings` 写回 `:root`
+  （`writeTheme` / `writeAccentColor` / `writeGlassBorder`），启动、每次呼出与 `settingsChanged` 时同步。
+  主题色接管搜索图标、输入光标、正则激活态（20% 淡底）与选中行左侧 2px 指示条；选中行底色走 `--bg-selected`、
+  路径与图标走 `--ink-accent`。
+- **交互**：Enter 打开（文件交给系统默认程序，文件夹在资源管理器里打开该文件夹）、Shift+Enter / 右键在资源管理器定位、
+  Esc 收起、失焦自动收起；打开 / 定位都不做存在性预检、失败不弹提示（索引里的条目应都可打开）；
+  空查询时显示收藏与历史（只在输入框聚焦时显示，失焦即收起）：收藏用 `el-tag` 标签展示，点标签即搜索该查询、
+  点标签上的关闭按钮取消收藏；历史项右侧可单条删除；输入即搜记入历史；设置页「文件搜索」配总开关、热键、排除目录、
   隐藏 / 系统文件开关、索引状态与「重建索引」。排除目录按路径段前缀匹配（`C:\Windows` 不误排 `C:\WindowsApps`），
   全量建库与增量同步都生效。状态事件同时推主窗口与开着的搜索窗（搜索窗每次呼出再主动拉一次当前状态）；
   后台线程异常退出后「重建索引」会重新拉起线程，报错显示在状态栏而不是只留「已索引 0 项」。

@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 use tauri::webview::{NewWindowResponse, PageLoadEvent};
-use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindow};
 
 /// 窗口 label 前缀；capability 里的 `windows` 用 `markdown-*` 匹配
 pub const LABEL_PREFIX: &str = "markdown-";
@@ -224,7 +224,7 @@ fn open_path(app: &AppHandle, path: &Path) -> Result<(), String> {
         );
     }
 
-    let built = WebviewWindowBuilder::new(app, label.as_str(), WebviewUrl::App("markdown.html".into()))
+    let built = crate::new_app_window(app, label.as_str(), WebviewUrl::App("markdown.html".into()))
         .title(name)
         .inner_size(960.0, 760.0)
         .min_inner_size(520.0, 400.0)

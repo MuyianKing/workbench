@@ -41,7 +41,6 @@ use std::sync::{Arc, Mutex};
 use serde::Serialize;
 use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow,
-    WebviewWindowBuilder,
 };
 
 use crate::fs_util;
@@ -555,7 +554,7 @@ fn create_overlay_window(
     generation: u64,
     index: usize,
 ) -> Result<WebviewWindow, String> {
-    let window = WebviewWindowBuilder::new(
+    let window = crate::new_app_window(
         app,
         overlay_label(generation, index),
         WebviewUrl::App("capture.html".into()),

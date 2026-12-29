@@ -19,7 +19,6 @@ use serde_json::{json, Value};
 use tauri::webview::PageLoadEvent;
 use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, Theme, WebviewUrl, WebviewWindow,
-    WebviewWindowBuilder,
 };
 
 /// 独立视频窗口的 label（同一时间只有一扇）
@@ -161,7 +160,7 @@ fn open(app: &AppHandle, main: &WebviewWindow, input: VideoWindowOpen) -> Result
     }
 
     let on_top = state.on_top.load(Ordering::Relaxed);
-    let window = match WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("video.html".into()))
+    let window = match crate::new_app_window(app, LABEL, WebviewUrl::App("video.html".into()))
         .title(input.source.name.clone())
         .inner_size(720.0, 405.0)
         .min_inner_size(320.0, 180.0)

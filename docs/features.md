@@ -155,6 +155,9 @@
   收进）。
 - 右键不弹 WebView2 的原生菜单：界面是自绘的，浏览器这套菜单在这里没有意义；菜单键与 Shift+F10 触发同一个事件，也一样
   不出。调试因此没有「检查」可点，改走远程调试端口（见 [AGENTS.md](../AGENTS.md) 第 6 节）。
+- **所有窗口都关掉 WebView2 自带的浏览器快捷键**（`browser_accelerator_keys(false)`，统一经 `main.rs` 的 `new_app_window`
+  建窗）：F3 / Ctrl+F 会在窗口右上角弹出浏览器页内查找条，F5 / Ctrl+R 刷新、Ctrl+P 打印 —— 桌面应用里这些只会把界面状态
+  弄乱。新建窗口一律走 `new_app_window`，别再直接 `WebviewWindowBuilder::new`。
 - 开机自启（默认开启，仅打包后生效）：两处落地 —— 任务计划程序里一条「登录时以最高权限运行」的登录任务，
   登录后只进托盘、不弹主界面；另装一个开机即起的 Windows 服务 `WorkbenchRemote`（LocalSystem），不依赖用户登录
   拉起无界面远程被控端，登录前（登录界面 / 锁屏）也能被远程协助。

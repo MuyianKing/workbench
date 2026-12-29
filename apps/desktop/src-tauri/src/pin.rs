@@ -36,7 +36,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::{
     AppHandle, Emitter, EventTarget, Manager, PhysicalPosition, PhysicalSize, WebviewUrl,
-    WebviewWindow, WebviewWindowBuilder,
+    WebviewWindow,
 };
 
 use crate::fs_util;
@@ -351,7 +351,7 @@ fn acquire_window(app: &AppHandle) -> Result<(String, WebviewWindow), String> {
 }
 
 fn build_window(app: &AppHandle, label: &str) -> Result<WebviewWindow, String> {
-    let window = WebviewWindowBuilder::new(app, label, WebviewUrl::App("pin.html".into()))
+    let window = crate::new_app_window(app, label, WebviewUrl::App("pin.html".into()))
         .decorations(false)
         .always_on_top(true)
         .skip_taskbar(true)

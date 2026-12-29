@@ -39,7 +39,7 @@ use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
-use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl};
 use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, GENERIC_READ, INVALID_HANDLE_VALUE};
 use windows_sys::Win32::Storage::FileSystem::{
     CreateFileW, GetDriveTypeW, GetLogicalDriveStringsW, FILE_ATTRIBUTE_DIRECTORY,
@@ -550,7 +550,48 @@ fn apply_entries(conn: &mut Connection, root: &str, upserts: &[Entry], deletes: 
         tx.execute("DELETE FROM files WHERE path = ?1", params![path])
             .map_err(|err| err.to_string())?;
     }
-    for chunk in upserts.chunks(UPSERT_CHUNK) {
+    // 先把整批 upserts 按顺序归一化成互不冲突的最终集合：同路径后到者顶掉先到者的身份，
+    // 同记录键后到者替换先到者的路径。否则一条多行 UPSERT 里「既撞 (root, record_key)
+    // 又要把 path 改到另一行占着的位置」时，SQLite 的 DO UPDATE 会直接报 UNIQUE 失败
+    // （改名交换 / 覆盖已有文件都会出现这种瞬态冲突）。
+    let mut by_key: HashMap<&str, &Entry> = HashMap::with_capacity(upserts.len());
+    let mut path_owner: HashMap<&str, &str> = HashMap::with_capacity(upserts.len());
+    for entry in upserts {
+        if let Some(owner) = path_owner.get(entry.path.as_str()).copied() {
+            if owner != entry.key.as_str() {
+                if let Some(old) = by_key.remove(owner) {
+                    path_owner.remove(old.path.as_str());
+                }
+            }
+        }
+        if let Some(old) = by_key.insert(entry.key.as_str(), entry) {
+            if old.path != entry.path {
+                path_owner.remove(old.path.as_str());
+            }
+        }
+        path_owner.insert(entry.path.as_str(), entry.key.as_str());
+    }
+    let final_entries: Vec<&Entry> = by_key.into_values().collect();
+    // 落库前清掉库里将被这批判覆盖的元素（同路径的旧行、同记录键的旧行），
+    // 这样下面就是纯 INSERT，不会触发跨唯一约束的 DO UPDATE 失败。
+    for chunk in final_entries.chunks(UPSERT_CHUNK) {
+        let placeholders = vec!["?"; chunk.len()].join(",");
+        let sql = format!("DELETE FROM files WHERE path IN ({placeholders})");
+        tx.execute(
+            &sql,
+            rusqlite::params_from_iter(chunk.iter().map(|entry| entry.path.as_str())),
+        )
+        .map_err(|err| err.to_string())?;
+        let sql = format!("DELETE FROM files WHERE root = ? AND record_key IN ({placeholders})");
+        tx.execute(
+            &sql,
+            rusqlite::params_from_iter(
+                std::iter::once(root).chain(chunk.iter().map(|entry| entry.key.as_str())),
+            ),
+        )
+        .map_err(|err| err.to_string())?;
+    }
+    for chunk in final_entries.chunks(UPSERT_CHUNK) {
         let mut sql = String::from("INSERT INTO files (root, record_key, parent_key, name, path, is_dir) VALUES ");
         for idx in 0..chunk.len() {
             if idx > 0 {
@@ -558,15 +599,6 @@ fn apply_entries(conn: &mut Connection, root: &str, upserts: &[Entry], deletes: 
             }
             sql.push_str("(?,?,?,?,?,?)");
         }
-        sql.push_str(
-            " ON CONFLICT(root, record_key) DO UPDATE SET
-                 parent_key = excluded.parent_key, name = excluded.name,
-                 path = excluded.path, is_dir = excluded.is_dir
-             ON CONFLICT(path) DO UPDATE SET
-                 root = excluded.root, record_key = excluded.record_key,
-                 parent_key = excluded.parent_key, name = excluded.name,
-                 is_dir = excluded.is_dir",
-        );
         let mut stmt = tx.prepare(&sql).map_err(|err| err.to_string())?;
         for (idx, entry) in chunk.iter().enumerate() {
             let base = idx * 6;
@@ -1436,7 +1468,7 @@ pub fn create_window(app: &AppHandle) -> Result<(), String> {
     if app.get_webview_window(LABEL).is_some() {
         return Ok(());
     }
-    let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App(PAGE.into()))
+    let window = crate::new_app_window(app, LABEL, WebviewUrl::App(PAGE.into()))
         .title("文件搜索")
         .decorations(false)
         .always_on_top(true)
@@ -1610,21 +1642,21 @@ pub fn file_search_query(input: QueryInput) -> Result<Vec<FileSearchHit>, String
     query_db(&conn, &input)
 }
 
-/// 把命中的路径交给系统默认程序打开
+/// 把命中的路径交给系统打开：文件走默认程序，文件夹在资源管理器里打开该文件夹。
+/// 不对路径做 is_file 预检（目录会被误报「文件不存在」）；打不开时不在这里报错。
 #[tauri::command(async)]
 pub fn file_search_open(path: String) -> Result<(), String> {
-    if !Path::new(&path).is_file() {
-        return Err(format!("文件不存在：{path}"));
+    if Path::new(&path).is_dir() {
+        crate::system::reveal(&path);
+        return Ok(());
     }
-    crate::system::open_path(&path)
+    let _ = crate::system::open_path(&path);
+    Ok(())
 }
 
 /// 在资源管理器里选中 / 定位这条结果
 #[tauri::command(async)]
 pub fn file_search_reveal(path: String) -> Result<(), String> {
-    if !Path::new(&path).exists() {
-        return Err(format!("路径不存在：{path}"));
-    }
     crate::system::reveal(&path);
     Ok(())
 }
@@ -1787,6 +1819,38 @@ mod tests {
             .map(|row| row.expect("行"))
             .collect();
         assert_eq!(rows, vec![("2".to_string(), "C:\\b.txt".to_string())]);
+    }
+
+    #[test]
+    fn apply_entries_handles_rename_swap_and_occupied_path() {
+        let entry = |key: &str, path: &str| Entry {
+            key: key.into(),
+            parent_key: "5".into(),
+            name: path.rsplit(['\\', '/']).next().unwrap_or(path).into(),
+            path: path.into(),
+            is_dir: false,
+        };
+        let rows_of = |conn: &Connection| -> Vec<(String, String)> {
+            conn.prepare("SELECT record_key, path FROM files ORDER BY record_key")
+                .expect("查 files")
+                .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+                .expect("遍历")
+                .map(|row| row.expect("行"))
+                .collect()
+        };
+        let mut conn = open_test_db();
+        apply_entries(&mut conn, "C:\\", &[entry("1", "C:\\a.txt"), entry("2", "C:\\b.txt")], &[])
+            .expect("写入初始行");
+        // 两个文件互换名字：先改谁都会撞到另一行占着的 path
+        apply_entries(&mut conn, "C:\\", &[entry("1", "C:\\b.txt"), entry("2", "C:\\a.txt")], &[])
+            .expect("改名交换");
+        assert_eq!(
+            rows_of(&conn),
+            vec![("1".to_string(), "C:\\b.txt".to_string()), ("2".to_string(), "C:\\a.txt".to_string())]
+        );
+        // 记录键已有的文件改到另一个记录键占着的路径：旧占位行被顶掉
+        apply_entries(&mut conn, "C:\\", &[entry("2", "C:\\b.txt")], &[]).expect("覆盖占位路径");
+        assert_eq!(rows_of(&conn), vec![("2".to_string(), "C:\\b.txt".to_string())]);
     }
 
     #[test]

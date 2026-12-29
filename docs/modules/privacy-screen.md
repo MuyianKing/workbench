@@ -1,6 +1,6 @@
 # 隐私屏（privacy-screen）
 
-一体机没法单独把物理屏幕断电，所以做成「本机黑、远程可见」：**主遮蔽是 DDC/CI 把物理背光亮度降到 0** —— 开始菜单、锁屏、UAC 一并暗下来；抓屏链路完全不变，远程协助控制端仍看到真实桌面。开启期间本机物理键鼠被低层钩子拦住（放行远程注入与本机隐私屏热键），远程操作照常。不支持 DDC/CI 的屏幕由一扇 `WDA_EXCLUDEFROMCAPTURE` 纯黑窗兜底。
+一体机没法单独把物理屏幕断电，所以做成「本机黑、远程可见」：**主遮蔽是 DDC/CI 把物理背光亮度降到 0 + 显示器对比度（VCP 0x12）压到 0** —— 开始菜单、锁屏、UAC 一并黑下来（亮度最低只是背光最暗、仍会透出锁屏亮画面，对比度 0 把像素增益拉到零，整屏输出纯黑）；抓屏链路完全不变，远程协助控制端仍看到真实桌面。开启期间本机物理键鼠被低层钩子拦住（放行远程注入与本机隐私屏热键），远程操作照常。支持 DDC/CI 的屏由这两层遮蔽，不支持 DDC/CI 的屏由一扇 `WDA_EXCLUDEFROMCAPTURE` 纯黑窗兜底普通桌面。
 
 ## 约束
 
@@ -8,12 +8,13 @@
 `apps/desktop/src/renderer/src/components/settings/PrivacyPane.vue`、`AppHeader.vue`、`types/settings.ts`、`types/api/system.ts`、`workbench/api-system.ts`。
 跨模块通用事实见 [features-and-architecture.md](../features-and-architecture.md)，红线见 [AGENTS.md](../../AGENTS.md)。
 
-- **物理背光是唯一能盖住锁屏的用户态方案**：Windows 窗口 Z 序分 band，`HWND_TOPMOST` / `WS_EX_TOPMOST` 只在普通桌面窗口带（`ZBID_DESKTOP` = band 1）内置顶；开始菜单等 Immersive UI 在更高 band，`WinSta0\Winlogon` 安全桌面的 LogonUI / UAC 在独立桌面且同样处于更高 band。实测本机 `GetWindowBand`：自建 topmost 窗与 `Shell_TrayWnd` 都是 band 1，`Windows.UI.Core.CoreWindow` / `ApplicationFrameWindow` 是 band 3；管理员进程调未公开的 `SetWindowBand` 返回 `ERROR_ACCESS_DENIED(5)` / `ERROR_INVALID_WINDOW_HANDLE(1400)`。因此**不要再走置顶窗 / Winlogon 辅助窗盖锁屏这条路**；锁屏时远端抓屏走 SYSTEM 宿主切到 Winlogon 桌面用 GDI 抓整屏（见 [remote-desk.md](remote-desk.md)），物理背光关暗不影响这条链路。
-- **DDC/CI 实现**：`EnumDisplayMonitors` + `GetPhysicalMonitorsFromHMONITOR` 拿物理显示器句柄，`GetMonitorBrightness` 读当前亮度，`SetMonitorBrightness(minimum)` 降到 0，退出时 `SetMonitorBrightness(original)` 还原并 `DestroyPhysicalMonitor`。只给已有 `windows-sys ^0.61` 加 `Win32_Devices_Display` feature（`dxva2.dll`）；`SetMonitorBrightness` 在 0.61.2 未暴露，按 `dxva2.dll` raw-dylib 直接声明，不新增编译单元。本机实测两块屏均支持（亮度 55 / 85，范围 0–100）。
-- **崩溃恢复**：进入前把每屏原亮度记在 `data/privacy-brightness.json`，正常退出时删除；GUI 与 `--remote-host` 启动时都先调 `recover_on_startup()`，发现残留记录就还原亮度再删文件，避免进程被强杀后屏幕一直黑着。
+- **普通窗口盖不住锁屏，锁屏靠物理层（亮度 + 对比度）**：Windows 窗口 Z 序分 band，`HWND_TOPMOST` / `WS_EX_TOPMOST` 只在普通桌面窗口带（`ZBID_DESKTOP` = band 1）内置顶；开始菜单等 Immersive UI 在更高 band，`WinSta0\Winlogon` 安全桌面的 LogonUI / UAC 在独立桌面且同样处于更高 band。实测本机 `GetWindowBand`：自建 topmost 窗与 `Shell_TrayWnd` 都是 band 1，`Windows.UI.Core.CoreWindow` / `ApplicationFrameWindow` 是 band 3；管理员进程调未公开的 `SetWindowBand` 返回 `ERROR_ACCESS_DENIED(5)` / `ERROR_INVALID_WINDOW_HANDLE(1400)`。因此**不要再走置顶窗 / Winlogon 辅助窗盖锁屏这条路**；锁屏时远端抓屏走 SYSTEM 宿主切到 Winlogon 桌面用 GDI 抓整屏（见 [remote-desk.md](remote-desk.md)），物理遮蔽不影响这条链路。
+  **光靠 DDC/CI 亮度 0 不够**：亮度最低只是背光最暗，不是断电，锁屏（Winlogon 安全桌面，黑窗不在那，也盖不住）的亮画面在最低背光下会透出来像半透明；所以 `privacy_brightness.rs` 同时把每块显示器的对比度（VCP 0x12）压到 0（`SetVCPFeature`，`dxva2.dll`）：对比度 0 把像素增益拉到零，普通桌面 / 开始菜单 / 锁屏 / UAC 一视同仁，整屏输出纯黑；不关断显示器、DDC 始终可用，锁屏切桌面也不会被重置，退出用原值恢复。**不要再回到 Gamma LUT 压黑**：实测 GDI `SetDeviceGammaRamp` 的校验会拒绝压得过低的曲线（全 0、4 次幂以上全失败，最多压到约 25% 亮度），DXGI `SetGammaControl` 窗口模式报 `DXGI_ERROR_INVALID_CALL`。
+- **DDC/CI 实现**：`EnumDisplayMonitors` + `GetPhysicalMonitorsFromHMONITOR` 拿物理显示器句柄，`GetMonitorBrightness` 读当前亮度，`SetMonitorBrightness(minimum)` 降到 0；`GetVCPFeatureAndVCPFeatureReply` 读对比度原值、`SetVCPFeature(0x12, 0)` 压到 0；退出时按原值还原亮度与对比度并 `DestroyPhysicalMonitor`。只给已有 `windows-sys ^0.61` 加 `Win32_Devices_Display` feature（`dxva2.dll`）；`SetMonitorBrightness` 在 0.61.2 未暴露，按 `dxva2.dll` raw-dylib 直接声明，不新增编译单元。本机实测两块屏均支持（亮度 55 / 85、对比度 75 / 50，范围 0–100；VCP 0x12 读当前值并写入成功）。
+- **崩溃恢复**：进入前把每屏原亮度与对比度记在 `data/privacy-brightness.json`（旧文件缺 `contrast` 也能读，当 None），正常退出时删除；GUI 与 `--remote-host` 启动时都先调 `recover_on_startup()`，发现残留记录就还原亮度与对比度再删文件，避免进程被强杀后屏幕一直黑着。
 - **逐屏兜底与提示**：不支持 DDC/CI 或设亮度失败的屏记进 `DimState.unsupported`，由黑窗兜底；`privacy_screen_status` 把 `unsupported` 回报给界面，开启时顶栏按钮弹 `notifyWarning` 列出屏幕名，不假装物理黑屏成功。
-- **主遮蔽是 DDC/CI 亮度 0**：`SetMonitorBrightness(minimum)` 走物理显示链路，与窗口 Z-band、桌面隔离、抓屏 API 全都无关；本机两块屏支持（亮度 55 / 85，范围 0–100），DPMS 关屏期间 GDI `BitBlt` 抓屏像素不变（`[238,236,236]`）。**锁屏 / 系统调亮时** 1s 看门狗每秒调 `privacy_brightness::maintain` 把已关暗屏压回亮度 0；`WM_DISPLAYCHANGE` 只重摆黑窗几何，不再重复 `dim_all` 写恢复记录。
-- **显窗与降背光的顺序**：`show_locked` 先用 `SetWindowPos(SWP_SHOWWINDOW)` 瞬间盖住普通桌面，再调 `dim_all()` 降物理背光覆盖锁屏 / 开始菜单。显示器固件对亮度变化有几百毫秒渐变，若反过来先降亮度再显窗，这段渐变会暴露成「半透明黑幕」；`SetLayeredWindowAttributes(alpha=255)` 固定不透明，黑窗本身无淡入淡出。
+- **主遮蔽是 DDC/CI 亮度 0 + 对比度 0**：`SetMonitorBrightness(minimum)` 走物理显示链路、`SetVCPFeature(0x12, 0)` 走显示器对比度，两者都与窗口 Z-band、桌面隔离、抓屏 API 无关；本机两块屏支持（亮度 55 / 85、对比度 75 / 50，范围 0–100），DPMS 关屏期间 GDI `BitBlt` 抓屏像素不变（`[238,236,236]`）。**锁屏 / 系统调亮 / 切换显示模式时**：1s 看门狗每秒调 `privacy_brightness::maintain` 把已关暗屏压回亮度 0、对比度 0；消息窗同时注册 `WTSRegisterSessionNotification`，收到 `WM_WTSSESSION_CHANGE` 的 `WTS_SESSION_LOCK` / `WTS_SESSION_UNLOCK` 时立即再压一次，锁屏切桌面重载显示配置后不等看门狗；`WM_DISPLAYCHANGE` 重摆黑窗几何并重新压回亮度 / 对比度。
+- **显窗 → 降亮度 / 压对比度的顺序**：`show_locked` 先用 `SetWindowPos(SWP_SHOWWINDOW)` 瞬间盖住普通桌面，再调 `dim_all()` 降物理背光、压对比度 0（显示器固件对亮度变化有几百毫秒渐变，若先降亮度再显窗，这段渐变会暴露成「半透明过渡」）；`SetLayeredWindowAttributes(alpha=255)` 固定不透明，黑窗本身无淡入淡出。退出反过来：先还原亮度与对比度（此时黑窗还盖着），再隐藏黑窗。
 - **绝不用 `SC_MONITORPOWER` 关屏**：实测本机两块屏进 DPMS off 后，`SC_MONITORPOWER(-1)` 广播、`PostMessageW`、`SendInput` 鼠标相对/绝对移动、点击、键盘按键、`SetCursorPos` 全部唤不醒，只能物理动鼠标/按键；且 DPMS 期间 DDC/CI 完全失效（`GetMonitorCapabilities` 返回 0、`SetMonitorBrightness` 静默失效），亮度恢复命令被吞。因此关屏只用亮度 0，恢复只需 `SetMonitorBrightness(original)`，无阻塞、不会锁死屏幕。
 - **黑窗兜底与抓屏排除**：黑窗必须设 `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)`，否则 DXGI / WGC / GDI 抓屏连同黑窗一起抓走。实测 GDI 抓屏在 WDA 生效时跳过黑窗、拿到真实桌面像素。
 - **不用 WebView2 窗口**：纯 `CreateWindowExW` + `BLACK_BRUSH` 是零依赖、毫秒级，不新增 HTML 入口 / capability / CSP 来源。
@@ -31,12 +32,12 @@
 - **手机端一键黑屏**：通过已认证的远程协助会话下发 `host-action: privacy`，由 `remote_action.rs` 调
   `privacy_screen::enable()` / `disable()` 切换（见 [remote-desk.md](remote-desk.md) 与 [desk-web.md](desk-web.md)）；
   不依赖本机是否启用了隐私屏总开关 / 全局热键。关机前 `remote_action::shutdown()` 会先收掉黑窗。
-- 本功能无联网出口；隐私屏状态只在 Rust 内存，退出进程时收掉黑窗并恢复亮度，唯一落盘是崩溃恢复用的 `privacy-brightness.json`。
+- 本功能无联网出口；隐私屏状态只在 Rust 内存，退出进程时收掉黑窗并恢复亮度与对比度，落盘的只有崩溃恢复用的 `privacy-brightness.json`。
 
 ### 为什么选择这个实现
 
-- DDC/CI 走物理显示链路，与窗口 Z-band、桌面隔离、抓屏 API 全都无关，是纯用户态下唯一能可靠覆盖开始菜单与锁屏的方案；微软的 `SetWindowDisplayAffinity` 文档也明确它只是内容保护机制、不是安全特性。
-- 限制：亮度 0 是「背光最暗」而非物理断电，锁屏可能残留极暗轮廓；笔记本内置屏、部分 USB-C / DP 转接显示器不支持 DDC/CI，这部分屏只能靠黑窗兜底普通桌面。要在这类机器上连锁屏也绝对不泄露，只能上 IDD 虚拟显示驱动（RustDesk Mode 2 路线）或独立虚拟会话，不在这套纯用户态架构里硬凑。
+- DDC/CI 亮度 + 对比度都走物理显示链路，与窗口 Z-band、桌面隔离、抓屏 API 无关，是纯用户态下覆盖开始菜单与锁屏的组合；微软的 `SetWindowDisplayAffinity` 文档也明确它只是内容保护机制、不是安全特性。
+- 为什么用对比度 0 而不是 Gamma LUT：显示器硬件对比度 VCP 0x12 直接改像素增益、没有 Windows 的曲线校验，且不会被锁屏切换重置；GDI `SetDeviceGammaRamp` 实测只接受接近全范围的曲线（4 次幂以上全被拒），压不到黑，DXGI `SetGammaControl` 窗口模式不可用。限制：极少数显示器不接受 VCP 0x12=0（`dim_all` 记警告跳过对比度），这时只剩亮度 0 + 黑窗，锁屏可能仍有极暗轮廓；笔记本内置屏、部分 USB-C / DP 转接显示器不支持 DDC/CI，只能靠黑窗兜底普通桌面，这类屏要连锁屏也绝对全黑只能上 IDD 虚拟显示驱动或独立虚拟会话。
 - 黑窗保留的价值：抓屏排除 + 藏光标 + 不支持 DDC/CI 的屏幕兜底；`WDA_EXCLUDEFROMCAPTURE` 在现有 `windows-sys ^0.61` 里已有，不新增编译单元。
 - 覆盖虚拟桌面一整扇窗而不是每显示器一扇：黑窗本身不需要 DPI 感知，也不承载选区，单窗在 `WM_DISPLAYCHANGE` 时重新摆位即可覆盖插拔显示器后的新几何。
 - 黑屏状态下主窗口收在托盘或被别的程序压住时，热键仍由 `tauri-plugin-global-shortcut` 在系统层接收，所以一定能恢复。

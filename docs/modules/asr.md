@@ -67,7 +67,7 @@ WebSocket V2**（`wss://asr.cloud.tencent.com/asr/v2/<appid>`），是唯一用 
 7. **两种模式 + 悬浮指示窗**（asr_focus.rs / asr_indicator.rs + asr.html）：按下热键**开始录音那一刻**看键盘焦点在不在输入框，定死本次会话模式（中途切焦点不换）：
    - **模式 0（MODE_INPUT，焦点在输入框）**：维持原来的实时打字（`SendInput`），用户按 **Enter** 结束 —— Enter 由 `asr_focus.rs` 安装的 `WH_KEYBOARD_LL` 低级键盘钩子识别（`EnterHookGuard`），回调只置全局 `AtomicBool`，`run_session` 循环通过 `take_enter_pressed()` 读取后走 `toggle()` 的 Stop 分支（**必须走 toggle 推进 phase，否则状态卡在 Recording、热键再也呼唤不出来**）；不是轮询 `GetAsyncKeyState`（100ms 采样会漏掉短按）。两种模式下 Enter 都可结束；不吞按键（输入框多个换行无妨）。胶囊是 96×36 纯穿透（`set_ignore_cursor_events(true)`），声波 + 麦克风。
    - **模式 1（MODE_DISPLAY，焦点不在输入框）**：**完全不打字**，文字只进剪贴板 + 指示窗。窗口放大为 320×150：上方一枚**白色气泡**显示累积识别文字、气泡底部小三角指向胶囊（不显示「按什么键结束」的提示行——用户不要）；下方仍是绿色胶囊。写剪贴板成功后气泡收起、胶囊变成**绿底白字小提示「✓ 已复制到剪贴板」**（用户口径：绿底白字，不要浅绿底深字；也不要右下角系统通知），2s 后收窗。此模式下 `set_ignore_cursor_events(false)` 放行鼠标。
-   - 焦点判定（asr_focus.rs）：优先 UI Automation（`GetFocusedElement` + `CurrentControlType == UIA_EditControlTypeId`，覆盖 Win32 编辑框 / Chromium / WebView2 / 微信自绘输入框），失败回退 `GetGUIThreadInfo` 焦点子窗口类名白名单（`class_is_edit` 有单测）。**尽力而为的启发式**：自绘且未暴露 UIA 的输入框判不出来；`focused(false)` 铁律不变（显示时不激活窗口，否则模式 0 的字打不进目标框），**绝不调 set_focus()**。
+   - 焦点判定（asr_focus.rs）：优先 UI Automation（`GetFocusedElement` + `CurrentControlType == UIA_EditControlTypeId`，覆盖 Win32 编辑框 / Chromium / WebView2 / 微信自绘输入框）；UIA 可用且明确给出非编辑框（如页面文档 / 按钮）时直接判「不在输入框」，不再用类名兜底。UIA 失败或只拿到顶层 `Window` / `Pane` 外壳（页面树不可用）时回退 `GetGUIThreadInfo` 焦点子窗口类名白名单（`class_is_edit`，有单测），并把**顶层**的 Chromium 外壳窗 `Chrome_WidgetWin_1` 按输入框处理（`class_is_chromium_shell`）：360 极速浏览器等 Chromium 分支不向 UIA 暴露页面树，键盘焦点 HWND 就是顶层 `Chrome_WidgetWin_1` 本身，判不出页面里有没有输入框，按键由浏览器路由到当前聚焦的控件（页面无输入框时按键落空、文本仍在剪贴板）；WebView2 的 `Chrome_WidgetWin_1` 是子窗口，不套这条，仍由 UIA 判定。**尽力而为的启发式**：自绘且未暴露 UIA 的输入框判不出来；`focused(false)` 铁律不变（显示时不激活窗口，否则模式 0 的字打不进目标框），**绝不调 set_focus()**。
    - 指示窗铁律：预建隐藏窗 + show/hide 复用（`focused(false)`、窗口尺寸严格等于内容）；两种模式都把**胶囊中心钉在同一处**（模式 1 面板比胶囊高出的部分都向上长，见 `place_at` 与单测 `capsule_center_stays_same_in_both_modes`）。
 
    显隐全由 Rust 在 `toggle()` 的各出口直接调 show/hide，不经前端事件（避免 WebView 加载时机竞态）。**动画只由响度驱动（用户口径：理论上只和有没有在说话有关，别和判定耦合）**，
@@ -130,7 +130,7 @@ WebSocket V2**（`wss://asr.cloud.tencent.com/asr/v2/<appid>`），是唯一用 
   `mode`/`live_text`/`copied`/`generation` 字段与 `asr_indicator_state` 快照命令；同文件 `#[cfg(test)]` 有签名 / 热词 / URL 单测。
 - `apps/desktop/src-tauri/src/asr_audio.rs`：waveIn 采集（`Capture`）。
 - `apps/desktop/src-tauri/src/asr_typing.rs`：增量计算（`typing_step`）与 SendInput 实时输入（`type_text`），只在模式 0 调用。
-- `apps/desktop/src-tauri/src/asr_focus.rs`：焦点判定（UIA + 类名回退，`class_is_edit` 有单测）与 Enter 结束的 `WH_KEYBOARD_LL` 钩子（`EnterHookGuard` / `take_enter_pressed`）。
+- `apps/desktop/src-tauri/src/asr_focus.rs`：焦点判定（UIA 三态 + 类名回退 + 顶层 Chromium 外壳窗；`class_is_edit` / `class_is_chromium_shell` 有单测）与 Enter 结束的 `WH_KEYBOARD_LL` 钩子（`EnterHookGuard` / `take_enter_pressed`）。
 - `apps/desktop/src-tauri/src/asr_indicator.rs`：悬浮指示窗的预建、居中、两种 show（passive / interactive）、hide，胶囊中心两模式对齐的单测。
 - `apps/desktop/src-tauri/src/main.rs`：`mod asr*`、`AsrState` 注册、`generate_handler!` 注册 `asr_config_state` / `asr_toggle` / `asr_level` / `asr_indicator_state`；
   `HotkeySet` 加 `asr` 一条并在全局热键回调里调 `asr::toggle`；setup 里预建指示窗。

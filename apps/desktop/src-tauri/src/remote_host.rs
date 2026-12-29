@@ -398,7 +398,7 @@ pub fn run_headless_cli(args: &[OsString]) -> i32 {
         .spawn(move || mudesk_host::resolution::restore_all(&restore_dir, "启动时恢复上次残留"));
 
     // 隐私屏窗口线程：无界面宿主（SYSTEM）也要能响应手机端一键黑屏。
-    // 启动时先还原上次异常退出留下的亮度，再起专用窗口线程，其它线程只投递消息。
+    // 启动时先还原上次异常退出留下的亮度 / 对比度，再起专用窗口线程，其它线程只投递消息。
     crate::privacy_brightness::recover_on_startup();
     let _ = std::thread::Builder::new()
         .name("privacy-screen".into())

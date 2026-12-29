@@ -108,7 +108,7 @@ use std::time::Duration;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::webview::PageLoadEvent;
-use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 use windows_sys::Win32::Foundation::RECT;
 use windows_sys::Win32::System::Threading::GetCurrentProcessId;
@@ -295,11 +295,24 @@ pub(crate) fn handle_navigation(url: &tauri::Url) -> bool {
     false
 }
 
+/// 建应用自己的 WebView 窗口的统一入口。
+///
+/// 统一关掉 WebView2 自带的浏览器快捷键（`AreBrowserAcceleratorKeysEnabled`）：
+/// F3 / Ctrl+F 会从窗口右上角弹出页内查找条，F5 / Ctrl+R 刷新、Ctrl+P 打印 ——
+/// 桌面应用里这些只会把界面状态弄乱。新开窗口一律从这里起，别直接 `WebviewWindowBuilder::new`。
+pub(crate) fn new_app_window<'a>(
+    app: &'a AppHandle,
+    label: impl Into<String>,
+    url: WebviewUrl,
+) -> tauri::WebviewWindowBuilder<'a, tauri::Wry, AppHandle> {
+    tauri::WebviewWindowBuilder::new(app, label, url).browser_accelerator_keys(false)
+}
+
 /// `show_on_load` 为 false 时只创建、不显示：从资源管理器「打开方式」启动的那一次
 /// 用户要的是编辑窗口，不是主界面 —— 主窗口仍留在后台，托盘与后台服务照常，
 /// 之后从托盘「显示主界面」还能把它叫出来。
 fn create_main_window(app: &AppHandle, show_on_load: bool) -> tauri::Result<()> {
-    let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+    let window = new_app_window(app, "main", WebviewUrl::App("index.html".into()))
         // 只是启动那一瞬的占位：渲染层挂载后立刻用设置里的程序名覆盖它（见 commands::set_app_name）。
         // 取 package_info 而不是写死一个字面量，改 productName 时这里跟着走
         .title(app.package_info().name.clone())
@@ -1160,7 +1173,7 @@ fn main() {
                 crate::error_log::error("文件搜索", format!("预建搜索窗失败：{message}"));
             }
 
-            // 隐私屏：上次进程被强杀 / 崩溃时把物理亮度还原；专用窗口线程跑消息循环，
+            // 隐私屏：上次进程被强杀 / 崩溃时把物理亮度与对比度还原；专用窗口线程跑消息循环，
             // 建黑窗与显隐都只在那一线程上做，热键 / 命令线程只投递消息，不跨线程碰 HWND。
             crate::privacy_brightness::recover_on_startup();
             let _ = std::thread::Builder::new()

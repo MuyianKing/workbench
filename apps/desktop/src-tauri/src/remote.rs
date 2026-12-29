@@ -19,7 +19,7 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use tauri::{AppHandle, Emitter, Manager, WebviewWindow, WebviewWindowBuilder, WebviewUrl};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow, WebviewUrl};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 const MAIN: &str = "main";
@@ -519,7 +519,7 @@ impl WorkbenchUi {
         let core = self.app.state::<Core>().inner().clone();
         let app = self.app.clone();
         let label_owned = label.to_string();
-        let window = WebviewWindowBuilder::new(
+        let window = crate::new_app_window(
             &self.app,
             label,
             WebviewUrl::App(VIEWER_PAGE.into()),
