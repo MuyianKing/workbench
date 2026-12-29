@@ -28,22 +28,49 @@ Everything 式全盘文件名搜索：全局热键呼出独立搜索窗，输入
   `#[tauri::command(async)]` 用于所有磁盘 / SQL 命令。状态变化只推给开着的搜索窗与主窗口。
 - **设置只对本机成立**：`fileSearchEnabled` / `fileSearchHotkey` / `fileSearch`（排除目录、隐藏 / 系统文件开关、
   查询历史与收藏）住 `workbench-data.json`，不进 `theme.json` 外观同步；收敛在 `@workbench/file-search` 的 `state.ts`。
+  排除目录缺省给一组不太会搜索的系统目录（`DEFAULT_FILE_SEARCH_EXCLUDES`：`C:\Windows`、`C:\Program Files`、
+  `C:\Program Files (x86)`、`C:\ProgramData`、`C:\$Recycle.Bin`、`C:\System Volume Information`、`C:\Recovery`）；
+  老数据缺字段时补这份默认，用户显式保存过数组（含清空成 `[]`）则按保存值来，不回填。
 
 ## 实现
 
-- **建库**：对每个 NTFS 卷 `FSCTL_ENUM_USN_DATA` 遍历 MFT 记录，先按行数暂存 `pending` 表，
-  再由 `resolve_paths` 沿 `parent_key` 拼出绝对路径（最多回溯 16 层，防止环状引用；按 `(root, record_key)` 定位，
+- **建库**：对每个 NTFS 卷用 `GetLogicalDriveStringsW` + `GetDriveTypeW(DRIVE_FIXED)` 枚举盘符，
+  但打开卷时必须转成卷设备路径 `\\.\C:`（FSCTL 发到目录路径 `C:\` 会失败，卷会被全部标成 unsupported），
+  再 `FSCTL_ENUM_USN_DATA` 遍历 MFT 记录，先按行数暂存 `pending` 表，
+  再由 `resolve_paths` 沿 `parent_key` 拼出绝对路径（最多回溯 64 层，防止环状引用；按 `(root, record_key)` 定位，
   避免跨卷文件引用号撞车），按排除目录 / 隐藏系统开关过滤后写 `files` 表。
-  `files_fts` 是 `tokenize='trigram'` 的外部内容 FTS5 表，靠三个 trigger 同步增删改。
+  文件引用号（FRN）高 16 位是序列号、低 48 位才是 MFT 记录号，索引键统一取低 48 位：父引用号里的序列号与记录自身
+  并不总一致（根目录实测是 `0x0005_0000_0000_0005`），不规范化就回溯不到根目录；`pending` 主键必须带 `root`，
+  路径解析从条目自身名字起沿父目录链（文件也要能解析，不能只从目录表起查）。
+  USN 记录按真实固定头长度（V2 60 字节、V3 76 字节）校验，不能拿带对齐填充的 `std::mem::size_of`：1 个字符的文件名记录
+  只有 62 字节，会被误判成残缺记录把后面整批截掉；字段按固定偏移读，不整结构体 `read_unaligned`。
+  `files_fts` 只索引 **文件名**（`tokenize='trigram'` 的外部内容 FTS5 表，不含整条 path：路径前缀会在
+  trigram 里按层级重复，体积和写入都贵数倍）；靠三个 trigger 用 `rowid` 同步增删改（`files` 表没有 `id` 列），
+  trigger 看 `meta.fts_sync`：全量重建先置 `0`、批量写完后 `INSERT INTO files_fts(files_fts) VALUES('rebuild')`
+  一次性建索引，增量时触发器恢复同步。结构版本记在 `PRAGMA user_version`（当前 3），低版本整库重建
+  （旧版 FTS 含 path / 触发器用过不存在的 id，全部丢弃重来）。全量建库插 `files` 用
+  `ON CONFLICT(root, record_key) DO UPDATE ... ON CONFLICT(path) DO UPDATE ...`：枚举期间文件被替换会出现
+  不同记录号落到同一路径，必须按 path 兜底，不能直接报 UNIQUE 失败。
+  各卷打开 / 探测 / 建库失败除写进卷状态外也落 `error.log`（`[文件搜索] 卷 X：…`）。
+- **重启恢复与元数据**：`meta` 表存 `config`（归一化排除目录 + includeHidden）、`cursors`（各卷 journal id /
+  next_usn）与 `building` / `fts_sync` 标记。启动时配置没变且没有 `building` 残留（上次正常完成）就直接用落盘游标
+  做增量，不再每次启动都重扫全盘；配置变了或上次建库中途崩了才全量重建。`resolve_paths` 按 rowid 分页读 pending、
+  每批 5000 条提交并推进 `indexed`，写入用多行 `INSERT ... ON CONFLICT`（每语句 4000 行，6 参数 × 4000 低于
+  SQLite 变量上限）；目录路径带 memo（每个目录只回溯一次）。
 - **增量**：每 2 秒 `FSCTL_READ_USN_JOURNAL` 从上次 `next_usn` 读起，按 `(root, record_key)` 合并同批变更，
-  处理删除 / 改名 / 目录子树前缀迁移（`USN_REASON_FILE_DELETE` / `Rename_New_Name`）；USN 日志失效时记错误待重建。
+  处理删除 / 改名 / 目录子树前缀迁移（`USN_REASON_FILE_DELETE` / `Rename_New_Name`）；游标变化落盘 `meta.cursors`；
+  USN 日志失效时记错误并回到外层重建整库（索引线程不退出）。
 - **查询**：`@workbench/file-search` 的 `parseQuery` 拆出裸词、引号短语、`ext:` / `path:` / `file:` / `dir:` /
-  `case:` / `nocase:`；长度 >= 3 的词走 FTS5 trigram `MATCH`，短词退化为 `LIKE` 前后缀匹配，
+  `case:` / `nocase:`；长度 >= 3 个 **Unicode 字符**的词走 FTS5 trigram `MATCH`（不能按字节数判：中文单字 3 字节但
+  只有 1 个字符，`trigram` 只索引 >= 3 个字符，命中必为空），短词与区分大小写的查询退化为 `LIKE`；裸词只匹配
+  文件名（与本地 `matchesQuery` 一致），路径过滤用 `path:` 单独走 `files.path LIKE`，扩展名走 `name LIKE`；
   可选 `REGEXP`（SQLite 自定义标量函数）；按 `length(name) / length(path) / name` 排序，最多 500 条。
   结果列表按 30px 固定行高做虚拟切片。
 - **交互**：Enter 打开、Shift+Enter / 右键在资源管理器定位、Esc 收起、失焦自动收起；
   空查询时显示收藏与历史，输入即搜记入历史；设置页「文件搜索」配总开关、热键、排除目录、
-  隐藏 / 系统文件开关、索引状态与「重建索引」。排除目录按路径段前缀匹配（`C:\Windows` 不误排 `C:\WindowsApps`）。
+  隐藏 / 系统文件开关、索引状态与「重建索引」。排除目录按路径段前缀匹配（`C:\Windows` 不误排 `C:\WindowsApps`），
+  全量建库与增量同步都生效。状态事件同时推主窗口与开着的搜索窗（搜索窗每次呼出再主动拉一次当前状态）；
+  后台线程异常退出后「重建索引」会重新拉起线程，报错显示在状态栏而不是只留「已索引 0 项」。
 
 ## 涉及文件
 

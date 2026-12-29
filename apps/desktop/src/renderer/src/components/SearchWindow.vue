@@ -31,6 +31,12 @@ let seq = 0
 let debounce: ReturnType<typeof setTimeout> | null = null
 const offs: Array<() => void> = []
 
+async function refreshStatus(): Promise<void> {
+  const result = await window.workbench.getSearchStatus()
+  if (result.ok && result.data)
+    status.value = result.data
+}
+
 const parsed = computed(() => parseQuery(query.value))
 const isFavorite = computed(() =>
   settings.value.favorites.some(item => item.toLowerCase() === query.value.trim().toLowerCase()),
@@ -41,7 +47,7 @@ const statusText = computed(() => {
     return '索引启动中…'
   if (value.phase === 'building')
     return `正在建立索引 · ${value.indexed.toLocaleString()} 项（已扫描 ${value.scanned.toLocaleString()}）`
-  if (value.phase === 'error')
+  if (value.phase === 'error' || value.error)
     return `索引异常：${value.error}`
   return `已索引 ${value.indexed.toLocaleString()} 项`
 })
@@ -222,9 +228,7 @@ const offResize = typeof ResizeObserver !== 'undefined'
 
 onMounted(async () => {
   await refreshSettings()
-  const result = await window.workbench.getSearchStatus()
-  if (result.ok && result.data)
-    status.value = result.data
+  await refreshStatus()
   offs.push(window.workbench.onSearchStatus((payload) => {
     status.value = payload
   }))
@@ -236,6 +240,7 @@ onMounted(async () => {
     hits.value = []
     error.value = ''
     showSuggest.value = false
+    void refreshStatus()
     void nextTick(() => inputRef.value?.focus())
   }))
   await nextTick()

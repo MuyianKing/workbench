@@ -22,6 +22,7 @@ import { AI_PERMISSION_DEFAULT, AI_THINKING_DEFAULT } from '@workbench/ai'
 import { DEFAULT_APPEARANCE, DEFAULT_QUICK_PANEL_CARDS, QUICK_PANEL_WIDTH_DEFAULT, sanitizeQuickPanelOrder, sanitizeQuickPanelRows, TERMINAL_BUTTON_TOP_DEFAULT } from '@workbench/appearance'
 import { CAPTURE_ENABLED_DEFAULT, CAPTURE_HOTKEY_DEFAULT, CAPTURE_MAGNIFIER_DEFAULT, CAPTURE_PIN_OPACITY_DEFAULT, CAPTURE_SAVE_DIR_DEFAULT } from '@workbench/capture'
 import { PROJECT_SORT_DEFAULT } from '@workbench/core'
+import { DEFAULT_FILE_SEARCH_CONFIG } from '@workbench/file-search'
 import { NOTE_PAGE_SIZE_DEFAULT } from '@workbench/notes'
 import { WORK_RANGE_DEFAULT, WORK_SORT_DEFAULT } from '@workbench/work-log'
 import { ZENTAO_POLL_MINUTES_DEFAULT } from '@workbench/zentao'
@@ -572,10 +573,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
   fileSearchEnabled: true,
   fileSearchHotkey: 'Control+Shift+F',
   fileSearch: {
-    excludes: [],
-    includeHidden: false,
-    history: [],
-    favorites: [],
+    ...DEFAULT_FILE_SEARCH_CONFIG,
+    excludes: [...DEFAULT_FILE_SEARCH_CONFIG.excludes],
+    history: [...DEFAULT_FILE_SEARCH_CONFIG.history],
+    favorites: [...DEFAULT_FILE_SEARCH_CONFIG.favorites],
   },
   captureSaveDir: CAPTURE_SAVE_DIR_DEFAULT,
   capturePinOpacity: CAPTURE_PIN_OPACITY_DEFAULT,

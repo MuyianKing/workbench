@@ -21,8 +21,19 @@ export interface FileSearchConfig {
   favorites: string[]
 }
 
+/** 默认排除的系统目录（不太会去搜、条目又特别多的位置；盘符固定按 C 盘） */
+export const DEFAULT_FILE_SEARCH_EXCLUDES: string[] = [
+  'C:\\Windows',
+  'C:\\Program Files',
+  'C:\\Program Files (x86)',
+  'C:\\ProgramData',
+  'C:\\$Recycle.Bin',
+  'C:\\System Volume Information',
+  'C:\\Recovery',
+]
+
 export const DEFAULT_FILE_SEARCH_CONFIG: FileSearchConfig = {
-  excludes: [],
+  excludes: [...DEFAULT_FILE_SEARCH_EXCLUDES],
   includeHidden: false,
   history: [],
   favorites: [],
@@ -83,7 +94,10 @@ export function sanitizeFileSearchConfig(raw: unknown): FileSearchConfig {
     ? raw
     : {}) as Partial<FileSearchConfig>
   return {
-    excludes: sanitizeExcludes(input.excludes),
+    // 缺字段（老数据 / 首次启动）用默认系统目录；显式存过数组（含空数组）按用户设置来
+    excludes: Array.isArray(input.excludes)
+      ? sanitizeExcludes(input.excludes)
+      : sanitizeExcludes(DEFAULT_FILE_SEARCH_EXCLUDES),
     includeHidden: input.includeHidden === true,
     history: sanitizeQueryList(input.history, FILE_SEARCH_HISTORY_MAX),
     favorites: sanitizeQueryList(input.favorites, FILE_SEARCH_FAVORITES_MAX),

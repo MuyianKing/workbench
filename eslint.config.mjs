@@ -17,7 +17,7 @@ export default antfu(
     yaml: false,
     ignores: [
       'apps/desktop/resources/**',
-      // 远程协助控制端窗口的上游普通脚本（viewer / rtc-common / i18n，从 PPDesk 原样复用）
+      // 远程协助控制端窗口的上游普通脚本
       'apps/desktop/src/renderer/src/remote-viewer/*.js',
       'apps/desktop/src-tauri/**',
       /**

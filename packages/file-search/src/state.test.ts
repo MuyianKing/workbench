@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_FILE_SEARCH_CONFIG,
+  DEFAULT_FILE_SEARCH_EXCLUDES,
   FILE_SEARCH_HISTORY_MAX,
   isExcluded,
   sanitizeExcludes,
@@ -50,17 +51,24 @@ describe('历史与收藏', () => {
     expect(config.favorites).toEqual([])
   })
 
-  it('老数据缺字段时补默认值', () => {
+  it('老数据缺字段时补默认值（排除目录补默认系统目录）', () => {
     expect(sanitizeFileSearchConfig({
       includeHidden: 1,
       history: 'bad',
       favorites: [null, ' a '],
     }))
       .toEqual({
-        excludes: [],
+        excludes: DEFAULT_FILE_SEARCH_EXCLUDES,
         includeHidden: false,
         history: [],
         favorites: ['a'],
       })
+  })
+
+  it('显式保存的排除目录原样保留（空数组也不回填默认）', () => {
+    expect(sanitizeFileSearchConfig({ excludes: [] }).excludes).toEqual([])
+    expect(sanitizeFileSearchConfig({
+      excludes: ['D:\\Build'],
+    }).excludes).toEqual(['D:\\Build'])
   })
 })

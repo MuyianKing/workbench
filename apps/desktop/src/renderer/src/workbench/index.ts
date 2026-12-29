@@ -386,8 +386,7 @@ export async function reapOrphansOnStart(): Promise<void> {
   // 后台起 USN 索引并推本机排除目录 / 隐藏文件开关（不阻塞启动）
   void fileSearchApi.searchConfigure(settings.fileSearch.excludes, settings.fileSearch.includeHidden)
     .then(() => fileSearchApi.searchStart())
-  void fileSearchApi.onSearchStatus(payload => events.emit('searchStatus', payload))
-  void fileSearchApi.onSearchWindowShow(() => events.emit('searchWindowShow', null))
+  listen<Parameters<WorkbenchApi['onSearchStatus']>[0]>('file-search:status', payload => events.emit('searchStatus', payload))
 
   try {
     const result = await orphan.reap()

@@ -51,7 +51,6 @@ use windows_sys::Win32::System::Ioctl::{
     FSCTL_ENUM_USN_DATA, FSCTL_QUERY_USN_JOURNAL, FSCTL_READ_USN_JOURNAL,
     MFT_ENUM_DATA_V0, READ_USN_JOURNAL_DATA_V0, USN_JOURNAL_DATA_V0,
     USN_REASON_FILE_DELETE, USN_REASON_RENAME_NEW_NAME,
-    USN_RECORD_COMMON_HEADER, USN_RECORD_V2, USN_RECORD_V3,
 };
 use windows_sys::Win32::System::WindowsProgramming::DRIVE_FIXED;
 
@@ -70,8 +69,12 @@ const ENUM_BUFFER: usize = 1024 * 1024;
 const BATCH_LIMIT: usize = 5000;
 /// 一次查询最多返回多少条。
 const RESULT_LIMIT: usize = 500;
-/// FTS5 的 trigram 只索引长度 >= 3 的词；更短的裸词走 LIKE 前缀扫描。
+/// FTS5 的 trigram 只索引长度 >= 3 个字符的词；更短的裸词走 LIKE 前缀扫描。
 const TRIGRAM_MIN: usize = 3;
+/// 索引库结构版本：版本 < 3 时重建表（旧版 FTS 含整条 path，体积与写入都贵数倍）。
+const SCHEMA_VERSION: i64 = 3;
+/// 文件引用号（FRN）高 16 位是序列号，低 48 位才是 MFT 记录号；索引键统一取低 48 位。
+const FRN_RECORD_MASK: u64 = 0x0000_FFFF_FFFF_FFFF;
 
 /// 一条索引命中（与 contract.generated.ts 的 `FileSearchHit` 同形）
 // @contract
@@ -146,7 +149,9 @@ struct IndexState {
     running: bool,
     /// 要求后台线程重扫全盘（配置变了 / 用户点了重建）
     rebuild: bool,
-    /// 每个卷的 USN 日志 id 与上次读到的位置（仅内存；库重建时从 USN 当前值重新起）
+    /// 后台线程是否已完成启动初始化（用来区分「启动前的默认配置」与「运行期改配置」）
+    started: bool,
+    /// 每个卷的 USN 日志 id 与上次读到的位置（落盘到 meta 表，重启后可直接续跑增量）
     cursors: HashMap<String, (u64, i64)>,
     /// 排除目录（小写、去尾分隔符）
     excludes: Vec<String>,
@@ -163,6 +168,7 @@ impl Default for IndexState {
             status: FileSearchStatus::default(),
             running: false,
             rebuild: false,
+            started: false,
             cursors: HashMap::new(),
             excludes: Vec::new(),
             include_hidden: false,
@@ -194,7 +200,35 @@ fn open_db() -> Result<Connection, String> {
     conn.execute_batch(
         "PRAGMA journal_mode = WAL;
          PRAGMA synchronous = NORMAL;
-         PRAGMA temp_store = MEMORY;
+         PRAGMA temp_store = MEMORY;",
+    )
+    .map_err(|err| format!("初始化索引库失败：{err}"))?;
+    init_schema(&conn)?;
+    Ok(conn)
+}
+
+/// 建表 + 触发器。FTS 只索引文件名（不索引整条路径：路径前缀会在 trigram 里重复 N 份，
+/// 体积和写入都贵数倍；路径过滤走 `path:` 的 LIKE）。触发器用 `rowid`，并看 `meta.fts_sync`：
+/// 全量建库期间先关掉，插完再一次性 rebuild 索引。`user_version` 低于 `SCHEMA_VERSION` 时整库重建。
+fn init_schema(conn: &Connection) -> Result<(), String> {
+    let version: i64 = conn
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .map_err(|err| format!("读取索引库版本失败：{err}"))?;
+    if version < SCHEMA_VERSION {
+        conn.execute_batch(
+            "DROP TRIGGER IF EXISTS files_ai;
+             DROP TRIGGER IF EXISTS files_ad;
+             DROP TRIGGER IF EXISTS files_au;
+             DROP TABLE IF EXISTS pending;
+             DROP TABLE IF EXISTS files_fts;
+             DROP TABLE IF EXISTS files;
+             DROP TABLE IF EXISTS meta;
+             PRAGMA user_version = 3;",
+        )
+        .map_err(|err| format!("升级索引结构失败：{err}"))?;
+    }
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
          CREATE TABLE IF NOT EXISTS files (
              root TEXT NOT NULL,
              record_key TEXT NOT NULL,
@@ -206,21 +240,56 @@ fn open_db() -> Result<Connection, String> {
          );
          CREATE INDEX IF NOT EXISTS files_parent ON files(root, parent_key);
          CREATE VIRTUAL TABLE IF NOT EXISTS files_fts USING fts5(
-             name, path, content='files', content_rowid='rowid', tokenize='trigram'
+             name, content='files', content_rowid='rowid', tokenize='trigram'
          );
-         CREATE TRIGGER IF NOT EXISTS files_ai AFTER INSERT ON files BEGIN
-             INSERT INTO files_fts(rowid, name, path) VALUES (new.id, new.name, new.path);
+         CREATE TRIGGER IF NOT EXISTS files_ai AFTER INSERT ON files
+         WHEN COALESCE((SELECT value FROM meta WHERE key = 'fts_sync'), '1') = '1' BEGIN
+             INSERT INTO files_fts(rowid, name) VALUES (new.rowid, new.name);
          END;
-         CREATE TRIGGER IF NOT EXISTS files_ad AFTER DELETE ON files BEGIN
-             INSERT INTO files_fts(files_fts, rowid, name, path) VALUES ('delete', old.id, old.name, old.path);
+         CREATE TRIGGER IF NOT EXISTS files_ad AFTER DELETE ON files
+         WHEN COALESCE((SELECT value FROM meta WHERE key = 'fts_sync'), '1') = '1' BEGIN
+             INSERT INTO files_fts(files_fts, rowid, name) VALUES ('delete', old.rowid, old.name);
          END;
-         CREATE TRIGGER IF NOT EXISTS files_au AFTER UPDATE ON files BEGIN
-             INSERT INTO files_fts(files_fts, rowid, name, path) VALUES ('delete', old.id, old.name, old.path);
-             INSERT INTO files_fts(rowid, name, path) VALUES (new.id, new.name, new.path);
+         CREATE TRIGGER IF NOT EXISTS files_au AFTER UPDATE ON files
+         WHEN COALESCE((SELECT value FROM meta WHERE key = 'fts_sync'), '1') = '1' BEGIN
+             INSERT INTO files_fts(files_fts, rowid, name) VALUES ('delete', old.rowid, old.name);
+             INSERT INTO files_fts(rowid, name) VALUES (new.rowid, new.name);
          END;",
     )
     .map_err(|err| format!("初始化索引表失败：{err}"))?;
-    Ok(conn)
+    Ok(())
+}
+
+fn meta_get(conn: &Connection, key: &str) -> Option<String> {
+    conn.query_row("SELECT value FROM meta WHERE key = ?1", params![key], |row| row.get(0))
+        .optional()
+        .ok()
+        .flatten()
+}
+
+fn meta_set(conn: &Connection, key: &str, value: &str) -> Result<(), String> {
+    conn.execute(
+        "INSERT INTO meta (key, value) VALUES (?1, ?2)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        params![key, value],
+    )
+    .map_err(|err| err.to_string())?;
+    Ok(())
+}
+
+fn meta_remove(conn: &Connection, key: &str) -> Result<(), String> {
+    conn.execute("DELETE FROM meta WHERE key = ?1", params![key])
+        .map_err(|err| err.to_string())?;
+    Ok(())
+}
+
+/// 落盘到 meta.config 的配置快照：重启后与当前配置比对，不同才全量重建。
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+struct SavedConfig {
+    #[serde(default)]
+    excludes: Vec<String>,
+    #[serde(default, rename = "includeHidden")]
+    include_hidden: bool,
 }
 
 /// 枚举本机固定盘（`GetLogicalDriveStringsW` + `GetDriveTypeW`），只索引本地 NTFS。
@@ -246,8 +315,14 @@ fn fixed_drives() -> Vec<String> {
 }
 
 /// 打开卷句柄（备份语义 + 共享读写删，不打扰其它进程）
+/// FSCTL_* 只能发到卷设备 `\\.\C:`，不能直接发到目录路径 `C:\`（在目录句柄上会失败）。
+fn volume_device_path(root: &str) -> String {
+    format!("\\\\.\\{}", root.trim_end_matches(['\\', '/']))
+}
+
 fn open_volume(root: &str) -> Result<usize, String> {
-    let wide: Vec<u16> = root.encode_utf16().chain(std::iter::once(0)).collect();
+    let device = volume_device_path(root);
+    let wide: Vec<u16> = device.encode_utf16().chain(std::iter::once(0)).collect();
     let handle = unsafe {
         CreateFileW(
             wide.as_ptr(),
@@ -287,10 +362,42 @@ fn query_journal(handle: usize) -> Result<(u64, i64), String> {
     Ok((data.UsnJournalID, data.NextUsn))
 }
 
+/// USN_RECORD_V2 固定头长度（到 FileNameOffset 结束，不含文件名）
+const USN_V2_HEADER: usize = 60;
+/// USN_RECORD_V3 固定头长度（16 字节文件引用号 × 2）
+const USN_V3_HEADER: usize = 76;
+
+fn read_u16(buf: &[u8], off: usize) -> u16 {
+    buf.get(off..off + 2)
+        .and_then(|b| b.try_into().ok())
+        .map(u16::from_le_bytes)
+        .unwrap_or(0)
+}
+
+fn read_u32(buf: &[u8], off: usize) -> u32 {
+    buf.get(off..off + 4)
+        .and_then(|b| b.try_into().ok())
+        .map(u32::from_le_bytes)
+        .unwrap_or(0)
+}
+
+fn read_u64(buf: &[u8], off: usize) -> u64 {
+    buf.get(off..off + 8)
+        .and_then(|b| b.try_into().ok())
+        .map(u64::from_le_bytes)
+        .unwrap_or(0)
+}
+
+fn read_i64(buf: &[u8], off: usize) -> i64 {
+    read_u64(buf, off) as i64
+}
+
 /// 把原始 USN 记录缓冲区解析成一组变更事件。
 ///
 /// 支持 V2（64 位文件引用号，绝大多数 NTFS 卷）与 V3（128 位文件引用号，大卷）。
 /// V4 不含文件名，直接跳过（它只表示 extent 变更，不改名）。
+/// 按真实固定头长度判长度（不能拿带对齐填充的 `size_of`：1 个字的文件名记录只有 62 字节，
+/// 会被误判成残缺记录把后面整批截掉）；记录字段按固定偏移读，不读对齐后的整个结构体。
 /// 返回 `(绝对 USN, Vec<UsnChange>)`；解析遇到半截记录时停在此处，留给下一轮。
 fn parse_usn_records(buf: &[u8]) -> (i64, Vec<UsnChange>) {
     if buf.len() < 8 {
@@ -299,47 +406,46 @@ fn parse_usn_records(buf: &[u8]) -> (i64, Vec<UsnChange>) {
     let next_usn = i64::from_le_bytes(buf[..8].try_into().unwrap_or([0; 8]));
     let mut pos = 8usize;
     let mut changes = Vec::new();
-    while pos + std::mem::size_of::<USN_RECORD_COMMON_HEADER>() <= buf.len() {
-        let header = unsafe {
-            std::ptr::read_unaligned(buf.as_ptr().add(pos) as *const USN_RECORD_COMMON_HEADER)
-        };
-        let len = header.RecordLength as usize;
+    while pos + 8 <= buf.len() {
+        let len = read_u32(buf, pos) as usize;
         if len < 16 || pos + len > buf.len() {
             break;
         }
         let slice = &buf[pos..pos + len];
-        let (record_key, parent_key, usn, reason, attrs, name_off, name_len) = match header.MajorVersion {
+        let major = read_u16(slice, 4);
+        let (record_key, parent_key, usn, reason, attrs, name_off, name_len) = match major {
             2 => {
-                if len < std::mem::size_of::<USN_RECORD_V2>() {
-                    break;
+                if len < USN_V2_HEADER {
+                    pos += len;
+                    continue;
                 }
-                let r = unsafe { std::ptr::read_unaligned(slice.as_ptr() as *const USN_RECORD_V2) };
+                // 字段偏移：FRN 8、父 FRN 16、USN 24、Reason 40、Attributes 52、
+                // FileNameLength 56、FileNameOffset 58
                 (
-                    r.FileReferenceNumber.to_string(),
-                    r.ParentFileReferenceNumber.to_string(),
-                    r.Usn,
-                    r.Reason,
-                    r.FileAttributes,
-                    r.FileNameOffset as usize,
-                    r.FileNameLength as usize,
+                    record_key_of(read_u64(slice, 8)),
+                    record_key_of(read_u64(slice, 16)),
+                    read_i64(slice, 24),
+                    read_u32(slice, 40),
+                    read_u32(slice, 52),
+                    read_u16(slice, 58) as usize,
+                    read_u16(slice, 56) as usize,
                 )
             }
             3 => {
-                if len < std::mem::size_of::<USN_RECORD_V3>() {
-                    break;
+                if len < USN_V3_HEADER {
+                    pos += len;
+                    continue;
                 }
-                let r = unsafe { std::ptr::read_unaligned(slice.as_ptr() as *const USN_RECORD_V3) };
-                let fmt = |id: &windows_sys::Win32::Storage::FileSystem::FILE_ID_128| -> String {
-                    id.Identifier.iter().map(|b| format!("{b:02x}")).collect()
-                };
+                // 字段偏移：FRN 8（16 字节，前 8 字节是低 64 位）、父 FRN 24、USN 40、
+                // Reason 56、Attributes 68、FileNameLength 72、FileNameOffset 74
                 (
-                    fmt(&r.FileReferenceNumber),
-                    fmt(&r.ParentFileReferenceNumber),
-                    r.Usn,
-                    r.Reason,
-                    r.FileAttributes,
-                    r.FileNameOffset as usize,
-                    r.FileNameLength as usize,
+                    record_key_of(read_u64(slice, 8)),
+                    record_key_of(read_u64(slice, 24)),
+                    read_i64(slice, 40),
+                    read_u32(slice, 56),
+                    read_u32(slice, 68),
+                    read_u16(slice, 74) as usize,
+                    read_u16(slice, 72) as usize,
                 )
             }
             _ => {
@@ -374,6 +480,18 @@ fn parse_usn_records(buf: &[u8]) -> (i64, Vec<UsnChange>) {
         pos += len;
     }
     (next_usn, changes)
+}
+
+/// 建库暂存表：全量枚举先按卷 + 记录号落这里，再由 `resolve_paths` 拼出绝对路径后清空
+const PENDING_SCHEMA: &str = "CREATE TABLE IF NOT EXISTS pending (
+            root TEXT NOT NULL, record_key TEXT NOT NULL, parent_key TEXT NOT NULL,
+            name TEXT NOT NULL, is_dir INTEGER NOT NULL, PRIMARY KEY (root, record_key)
+        );";
+
+/// 文件引用号高 16 位是序列号，父引用号与自身记录里的序列号并不总一致（根目录实测带 5），
+/// 统一取低 48 位 MFT 记录号，`5` 就是卷根目录。
+fn record_key_of(frn: u64) -> String {
+    (frn & FRN_RECORD_MASK).to_string()
 }
 
 /// 一条 USN 变更（路径由父引用号在索引库里回填）
@@ -422,32 +540,45 @@ fn skip_attrs(attrs: u32, include_hidden: bool) -> bool {
 }
 
 /// 用 SQLite 事务批量写入 / 更新 / 删除索引条目
+/// 单条 UPSERT 语句最多塞多少行（6 个参数 × 4000 = 24000 < SQLite 32766 变量上限）；
+/// 一次 execute 批量写多行，避免逐行 execute 在 debug 下每个批次上万次跨 FFI/准备开销
+const UPSERT_CHUNK: usize = 4000;
+
 fn apply_entries(conn: &mut Connection, root: &str, upserts: &[Entry], deletes: &[String]) -> Result<(), String> {
     let tx = conn.transaction().map_err(|err| err.to_string())?;
     for path in deletes {
         tx.execute("DELETE FROM files WHERE path = ?1", params![path])
             .map_err(|err| err.to_string())?;
     }
-    let mut stmt = tx
-        .prepare(
-            "INSERT INTO files (root, record_key, parent_key, name, path, is_dir) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-             ON CONFLICT(root, record_key) DO UPDATE SET
+    for chunk in upserts.chunks(UPSERT_CHUNK) {
+        let mut sql = String::from("INSERT INTO files (root, record_key, parent_key, name, path, is_dir) VALUES ");
+        for idx in 0..chunk.len() {
+            if idx > 0 {
+                sql.push(',');
+            }
+            sql.push_str("(?,?,?,?,?,?)");
+        }
+        sql.push_str(
+            " ON CONFLICT(root, record_key) DO UPDATE SET
                  parent_key = excluded.parent_key, name = excluded.name,
-                 path = excluded.path, is_dir = excluded.is_dir",
-        )
-        .map_err(|err| err.to_string())?;
-    for entry in upserts {
-        stmt.execute(params![
-            root,
-            entry.key,
-            entry.parent_key,
-            entry.name,
-            entry.path,
-            entry.is_dir as i32,
-        ])
-        .map_err(|err| err.to_string())?;
+                 path = excluded.path, is_dir = excluded.is_dir
+             ON CONFLICT(path) DO UPDATE SET
+                 root = excluded.root, record_key = excluded.record_key,
+                 parent_key = excluded.parent_key, name = excluded.name,
+                 is_dir = excluded.is_dir",
+        );
+        let mut stmt = tx.prepare(&sql).map_err(|err| err.to_string())?;
+        for (idx, entry) in chunk.iter().enumerate() {
+            let base = idx * 6;
+            stmt.raw_bind_parameter(base + 1, root).map_err(|err| err.to_string())?;
+            stmt.raw_bind_parameter(base + 2, entry.key.as_str()).map_err(|err| err.to_string())?;
+            stmt.raw_bind_parameter(base + 3, entry.parent_key.as_str()).map_err(|err| err.to_string())?;
+            stmt.raw_bind_parameter(base + 4, entry.name.as_str()).map_err(|err| err.to_string())?;
+            stmt.raw_bind_parameter(base + 5, entry.path.as_str()).map_err(|err| err.to_string())?;
+            stmt.raw_bind_parameter(base + 6, entry.is_dir as i32).map_err(|err| err.to_string())?;
+        }
+        stmt.raw_execute().map_err(|err| err.to_string())?;
     }
-    drop(stmt);
     tx.commit().map_err(|err| err.to_string())?;
     Ok(())
 }
@@ -458,10 +589,10 @@ fn build_volume(
     conn: &mut Connection,
     handle: usize,
     root: &str,
-    _excludes: &[String],
+    excludes: &[String],
     include_hidden: bool,
-    _state: &Arc<Mutex<IndexState>>,
     on_progress: impl Fn(i64),
+    on_inserted: impl Fn(i64),
 ) -> Result<(u64, i64), String> {
     // 清掉该卷旧数据，避免上次残留的已删文件
     conn.execute(
@@ -540,7 +671,7 @@ fn build_volume(
         stage_pending(conn, root, &upserts)?;
         on_progress(scanned);
     }
-    resolve_paths(conn, root)?;
+    resolve_paths(conn, root, excludes, on_inserted)?;
     let (id, current) = query_journal(handle)?;
     Ok((id, current))
 }
@@ -560,10 +691,67 @@ fn stage_pending(conn: &mut Connection, root: &str, entries: &[Entry]) -> Result
     Ok(())
 }
 
+/// 目录 key -> 绝对路径（带 memo）；记录号 5 是卷根。
+/// 每个目录只沿父链回溯一次，文件查父目录直接命中 memo（否则几十万文件重复走链很慢）。
+fn resolve_dir_path(
+    key: &str,
+    dirs: &HashMap<String, (String, String)>,
+    memo: &mut HashMap<String, Option<String>>,
+    root: &str,
+    root_base: &str,
+) -> Option<String> {
+    if key == "5" || key.is_empty() {
+        return Some(root.to_string());
+    }
+    if let Some(hit) = memo.get(key) {
+        return hit.clone();
+    }
+    let mut parts: Vec<&str> = Vec::new();
+    let mut current = key;
+    let mut result = None;
+    for _ in 0..64 {
+        if let Some(hit) = memo.get(current) {
+            result = hit.as_ref().map(|base| {
+                let mut path = base.clone();
+                for part in parts.iter().rev() {
+                    if !path.ends_with(['\\', '/']) {
+                        path.push('\\');
+                    }
+                    path.push_str(part);
+                }
+                path
+            });
+            break;
+        }
+        let Some((parent, name)) = dirs.get(current) else { break };
+        parts.push(name.as_str());
+        if parent == "5" || parent.is_empty() {
+            parts.reverse();
+            let mut path = root_base.to_string();
+            for part in parts {
+                path.push('\\');
+                path.push_str(part);
+            }
+            result = Some(path);
+            break;
+        }
+        current = parent.as_str();
+    }
+    memo.insert(key.to_string(), result.clone());
+    result
+}
+
 /// 把 pending 表里的记录按父引用号拼出绝对路径，落进 files 表。
-/// 最多回溯 16 层目录，防止极少数 MFT 环状引用导致死循环。
-fn resolve_paths(conn: &mut Connection, root: &str) -> Result<(), String> {
-    let mut parents: HashMap<String, (String, String)> = HashMap::new();
+/// 每个条目（文件或目录）都从自己的名字起、沿父目录链回溯；最多回溯 64 层防止环状引用。
+/// 排除目录在这里生效（全量建库与增量同步共用同一套过滤）。
+/// 按 rowid 分页读 pending、每批 5000 条提交一次，避免上百万条一次塞进内存与单个事务。
+fn resolve_paths(
+    conn: &mut Connection,
+    root: &str,
+    excludes: &[String],
+    on_inserted: impl Fn(i64),
+) -> Result<(), String> {
+    let mut dirs: HashMap<String, (String, String)> = HashMap::new();
     {
         let mut stmt = conn
             .prepare("SELECT record_key, parent_key, name FROM pending WHERE root = ?1 AND is_dir = 1")
@@ -575,59 +763,75 @@ fn resolve_paths(conn: &mut Connection, root: &str) -> Result<(), String> {
             .map_err(|err| err.to_string())?;
         for row in rows {
             let (key, parent, name) = row.map_err(|err| err.to_string())?;
-            parents.insert(key, (parent, name));
+            dirs.insert(key, (parent, name));
         }
     }
-    let path_of = |key: &str| -> Option<String> {
-        let mut parts = Vec::new();
-        let mut current = key.to_string();
-        for _ in 0..16 {
-            let (parent, name) = parents.get(&current)?;
-            parts.push(name.clone());
-            // 根目录的文件引用号固定是 5
-            if parent == "5" || parent.is_empty() {
-                parts.reverse();
-                return Some(format!("{root}{}", parts.join("\\")));
-            }
-            current = parent.clone();
-        }
-        None
-    };
-    let mut stmt = conn
-        .prepare("SELECT record_key, parent_key, name, is_dir FROM pending WHERE root = ?1")
-        .map_err(|err| err.to_string())?;
-    let rows = stmt
-        .query_map(params![root], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, i32>(3)? != 0,
-            ))
-        })
-        .map_err(|err| err.to_string())?;
-    let mut entries: Vec<Entry> = Vec::new();
-    for row in rows {
-        let (key, parent_key, name, is_dir) = row.map_err(|err| err.to_string())?;
-        let path = if key == "5" {
-            root.to_string()
-        }
-        else if let Some(p) = path_of(&key) {
-            p
+    let root_base = root.trim_end_matches(['\\', '/']);
+    let join = |parent: &str, name: &str| -> String {
+        if parent.ends_with(['\\', '/']) {
+            format!("{parent}{name}")
         }
         else {
-            continue;
-        };
-        entries.push(Entry {
-            key,
-            parent_key,
-            name,
-            path,
-            is_dir,
-        });
+            format!("{parent}\\{name}")
+        }
+    };
+    let mut memo: HashMap<String, Option<String>> = HashMap::new();
+    let mut last_rowid = 0i64;
+    let mut inserted = 0i64;
+    loop {
+        let mut batch: Vec<Entry> = Vec::with_capacity(BATCH_LIMIT);
+        let mut fetched = 0usize;
+        {
+            let mut stmt = conn
+                .prepare(
+                    "SELECT rowid, record_key, parent_key, name, is_dir FROM pending
+                     WHERE root = ?1 AND rowid > ?2 ORDER BY rowid LIMIT ?3",
+                )
+                .map_err(|err| err.to_string())?;
+            let rows = stmt
+                .query_map(params![root, last_rowid, BATCH_LIMIT as i64], |row| {
+                    Ok((
+                        row.get::<_, i64>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?,
+                        row.get::<_, String>(3)?,
+                        row.get::<_, i32>(4)? != 0,
+                    ))
+                })
+                .map_err(|err| err.to_string())?;
+            for row in rows {
+                let (rowid, key, parent_key, name, is_dir) = row.map_err(|err| err.to_string())?;
+                last_rowid = rowid;
+                fetched += 1;
+                let path = if is_dir {
+                    resolve_dir_path(&key, &dirs, &mut memo, root, root_base)
+                }
+                else {
+                    resolve_dir_path(&parent_key, &dirs, &mut memo, root, root_base)
+                        .map(|parent| join(&parent, &name))
+                };
+                let Some(path) = path else { continue };
+                if excluded(&path, excludes) {
+                    continue;
+                }
+                batch.push(Entry {
+                    key,
+                    parent_key,
+                    name,
+                    path,
+                    is_dir,
+                });
+            }
+        }
+        if !batch.is_empty() {
+            apply_entries(conn, root, &batch, &[])?;
+            inserted += batch.len() as i64;
+            on_inserted(inserted);
+        }
+        if fetched < BATCH_LIMIT {
+            break;
+        }
     }
-    drop(stmt);
-    apply_entries(conn, root, &entries, &[])?;
     conn.execute("DELETE FROM pending WHERE root = ?1", params![root])
         .map_err(|err| err.to_string())?;
     Ok(())
@@ -775,7 +979,7 @@ fn rename_subtree(conn: &Connection, root: &str, old: &str, new: &str) {
     );
 }
 
-/// 后台线程：首次建库 + 每 2 秒增量同步；任何异常都落 error.log 并如实写进状态。
+/// 后台线程：首次建库（或按落盘游标续跑增量）+ 每 2 秒增量同步；异常都落 error.log 并如实写进状态。
 fn run_loop(app: AppHandle, state: Arc<Mutex<IndexState>>) {
     let mut conn = match open_db() {
         Ok(c) => c,
@@ -798,14 +1002,53 @@ fn run_loop(app: AppHandle, state: Arc<Mutex<IndexState>>) {
     )
     .map_err(|err| format!("注册 REGEXP 函数失败：{err}"))
     .unwrap_or_else(|err| crate::error_log::error("文件搜索", err));
-    // 建库前先建 pending 临时表（每次建库用完清空，不参与查询）
-    if let Err(err) = conn.execute_batch(
-        "CREATE TABLE IF NOT EXISTS pending (
-            record_key TEXT PRIMARY KEY, parent_key TEXT, name TEXT NOT NULL, is_dir INTEGER NOT NULL
-        );",
-    ) {
+    // 建库前先建 pending 临时表（按卷 + 记录号隔离，用完清空，不参与查询）
+    if let Err(err) = conn.execute_batch(PENDING_SCHEMA) {
         set_error(&state, &app, err.to_string());
         return;
+    }
+
+    // 重启恢复：上次正常结束（没有 building 标记）且配置未变时直接用落盘游标做增量，
+    // 不再每次启动都重扫全盘；否则走全量重建。
+    let stored_config: Option<SavedConfig> = meta_get(&conn, "config")
+        .and_then(|raw| serde_json::from_str(&raw).ok());
+    let stored_cursors: HashMap<String, (u64, i64)> = meta_get(&conn, "cursors")
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default();
+    let interrupted = meta_get(&conn, "building").is_some();
+    let (cur_excludes, cur_hidden, explicit_rebuild) = {
+        let guard = state.lock().expect("锁中毒");
+        (guard.excludes.clone(), guard.include_hidden, guard.rebuild)
+    };
+    let same_config = stored_config
+        .map(|cfg| cfg.excludes == cur_excludes && cfg.include_hidden == cur_hidden)
+        .unwrap_or(false);
+    let resume = !explicit_rebuild && !interrupted && same_config && !stored_cursors.is_empty();
+    if resume {
+        let mut guard = state.lock().expect("锁中毒");
+        guard.started = true;
+        guard.cursors = stored_cursors;
+        guard.rebuild = false;
+        guard.running = true;
+        guard.status.phase = "ready".into();
+        guard.status.error.clear();
+        guard.status.volumes = guard
+            .cursors
+            .iter()
+            .map(|(root, (_, usn))| FileSearchVolume {
+                root: root.clone(),
+                status: "ntfs".into(),
+                error: String::new(),
+                next_usn: *usn,
+            })
+            .collect();
+        refresh_count_locked(&conn, &mut guard);
+        publish(&guard, &app);
+    }
+    else {
+        let mut guard = state.lock().expect("锁中毒");
+        guard.started = true;
+        guard.rebuild = true;
     }
 
     loop {
@@ -819,32 +1062,36 @@ fn run_loop(app: AppHandle, state: Arc<Mutex<IndexState>>) {
                 return;
             }
             let _ = conn.execute("DELETE FROM pending", []);
-            let mut guard = state.lock().expect("锁中毒");
-            guard.cursors.clear();
-            guard.rebuild = false;
-            guard.status.indexed = 0;
-            guard.status.scanned = 0;
-            guard.status.started_at = now_ms();
-            guard.status.phase = "building".into();
-            guard.status.error.clear();
-            guard.count.store(0, Ordering::Relaxed);
-            publish(&guard, &app);
-        }
-        else {
-            let mut guard = state.lock().expect("锁中毒");
-            guard.running = false;
-            publish(&guard, &app);
-            std::thread::sleep(Duration::from_millis(TICK_MS));
-            continue;
-        }
+            // 全量重建关闭 FTS 触发器（批量插完一次 rebuild）；留下 building 标记防中途崩溃
+            if let Err(err) = meta_set(&conn, "fts_sync", "0")
+                .and_then(|_| meta_set(&conn, "building", "1"))
+                .and_then(|_| meta_remove(&conn, "cursors"))
+            {
+                set_error(&state, &app, format!("写索引元数据失败：{err}"));
+                return;
+            }
+            {
+                let mut guard = state.lock().expect("锁中毒");
+                guard.cursors.clear();
+                guard.rebuild = false;
+                guard.status.indexed = 0;
+                guard.status.scanned = 0;
+                guard.status.started_at = now_ms();
+                guard.status.phase = "building".into();
+                guard.status.error.clear();
+                guard.status.volumes.clear();
+                guard.count.store(0, Ordering::Relaxed);
+                publish(&guard, &app);
+            }
 
-        let drives = fixed_drives();
+            let drives = fixed_drives();
         let mut volumes = Vec::new();
         let mut first_error = String::new();
         for root in drives {
             let handle = match open_volume(&root) {
                 Ok(h) => h,
                 Err(err) => {
+                    crate::error_log::warn("文件搜索", format!("卷 {root}：{err}"));
                     volumes.push(FileSearchVolume {
                         root: root.clone(),
                         status: "error".into(),
@@ -860,6 +1107,7 @@ fn run_loop(app: AppHandle, state: Arc<Mutex<IndexState>>) {
             // 只探测该卷有没有 USN 日志；真正的起点在建库完成后从 query_journal 再取一次
             if let Err(err) = query_journal(handle) {
                 unsafe { CloseHandle(handle as _) };
+                crate::error_log::warn("文件搜索", format!("卷 {root}：{err}"));
                 volumes.push(FileSearchVolume {
                     root: root.clone(),
                     status: "unsupported".into(),
@@ -873,22 +1121,31 @@ fn run_loop(app: AppHandle, state: Arc<Mutex<IndexState>>) {
                 guard.status.current_volume = root.clone();
                 publish(&guard, &app);
             }
+            let base_indexed = {
+                let guard = state.lock().expect("锁中毒");
+                guard.status.indexed
+            };
             let last = match build_volume(
                 &mut conn,
                 handle,
                 &root,
                 &excludes,
                 include_hidden,
-                &state,
                 |scanned| {
                     let mut guard = state.lock().expect("锁中毒");
                     guard.status.scanned = scanned;
+                    publish(&guard, &app);
+                },
+                |indexed| {
+                    let mut guard = state.lock().expect("锁中毒");
+                    guard.status.indexed = base_indexed + indexed;
                     publish(&guard, &app);
                 },
             ) {
                 Ok(pair) => pair,
                 Err(err) => {
                     unsafe { CloseHandle(handle as _) };
+                    crate::error_log::warn("文件搜索", format!("卷 {root} 建库失败：{err}"));
                     volumes.push(FileSearchVolume {
                         root: root.clone(),
                         status: "error".into(),
@@ -915,6 +1172,24 @@ fn run_loop(app: AppHandle, state: Arc<Mutex<IndexState>>) {
             // 每次建完一个卷就刷新总数，界面能看到条目往上走
             refresh_count(&conn, &state);
         }
+            // 批量写完再一次性重建 FTS 索引（建库期间触发器是关的）
+            if let Err(err) = conn.execute("INSERT INTO files_fts(files_fts) VALUES('rebuild')", []) {
+                set_error(&state, &app, format!("重建搜索索引失败：{err}"));
+                return;
+            }
+            let saved = (|| -> Result<(), String> {
+                meta_remove(&conn, "fts_sync")?;
+                meta_remove(&conn, "building")?;
+                let cfg = SavedConfig { excludes: excludes.clone(), include_hidden };
+                meta_set(&conn, "config", &serde_json::to_string(&cfg).unwrap_or_default())?;
+                let cursors = state.lock().expect("锁中毒").cursors.clone();
+                meta_set(&conn, "cursors", &serde_json::to_string(&cursors).unwrap_or_default())?;
+                Ok(())
+            })();
+            if let Err(err) = saved {
+                set_error(&state, &app, format!("写索引元数据失败：{err}"));
+                return;
+            }
         {
             let mut guard = state.lock().expect("锁中毒");
             guard.status.volumes = volumes;
@@ -927,7 +1202,7 @@ fn run_loop(app: AppHandle, state: Arc<Mutex<IndexState>>) {
             publish(&guard, &app);
         }
 
-        // 增量同步：每 2 秒消费一次 USN 日志，直到用户改配置触发重建
+        // 增量同步：每 2 秒消费一次 USN 日志，直到用户改配置 / 点重建触发重建
         loop {
             std::thread::sleep(Duration::from_millis(TICK_MS));
             let (rebuild_now, excludes_now, hidden_now) = {
@@ -935,6 +1210,9 @@ fn run_loop(app: AppHandle, state: Arc<Mutex<IndexState>>) {
                 (guard.rebuild, guard.excludes.clone(), guard.include_hidden)
             };
             if rebuild_now || excludes_now != excludes || hidden_now != include_hidden {
+                if !rebuild_now {
+                    state.lock().expect("锁中毒").rebuild = true;
+                }
                 break;
             }
             let roots: Vec<(String, u64, i64)> = {
@@ -942,6 +1220,7 @@ fn run_loop(app: AppHandle, state: Arc<Mutex<IndexState>>) {
                 guard.cursors.iter().map(|(r, (id, usn))| (r.clone(), *id, *usn)).collect()
             };
             let mut changed = false;
+            let mut failed: Option<String> = None;
             for (root, journal_id, start_usn) in roots {
                 let handle = match open_volume(&root) {
                     Ok(h) => h,
@@ -972,19 +1251,35 @@ fn run_loop(app: AppHandle, state: Arc<Mutex<IndexState>>) {
                     Err(err) => {
                         unsafe { CloseHandle(handle as _) };
                         crate::error_log::warn("文件搜索", format!("{root} 增量同步：{err}"));
-                        // USN 日志被截断 / journal id 变了：下一轮重建整库
-                        set_error(&state, &app, format!("{root} 增量同步失败：{err}"));
+                        // USN 日志被截断 / journal id 变了：回到外层重建整库（线程不退出）
+                        failed = Some(format!("{root} 增量同步失败：{err}"));
                         break;
                     }
                 }
             }
+            if let Some(message) = failed {
+                let mut guard = state.lock().expect("锁中毒");
+                guard.rebuild = true;
+                guard.status.phase = "error".into();
+                guard.status.error = message;
+                publish(&guard, &app);
+                break;
+            }
             if changed {
+                let cursors = {
+                    let guard = state.lock().expect("锁中毒");
+                    guard.cursors.clone()
+                };
+                if let Err(err) = meta_set(&conn, "cursors", &serde_json::to_string(&cursors).unwrap_or_default()) {
+                    crate::error_log::warn("文件搜索", format!("保存索引游标失败：{err}"));
+                }
                 let mut guard = state.lock().expect("锁中毒");
                 refresh_count_locked(&conn, &mut guard);
                 publish(&guard, &app);
             }
         }
     }
+}
 }
 
 fn now_ms() -> i64 {
@@ -1015,6 +1310,8 @@ fn set_error(state: &Arc<Mutex<IndexState>>, app: &AppHandle, message: String) {
 }
 
 fn publish(guard: &IndexState, app: &AppHandle) {
+    // 主窗口（设置页）一直要收；搜索窗只有开着时才推，省掉后台空转消息
+    let _ = app.emit_to("main", EVENT_STATUS, &guard.status);
     if guard.window_open.load(Ordering::Relaxed) {
         let _ = app.emit_to(LABEL, EVENT_STATUS, &guard.status);
     }
@@ -1044,14 +1341,16 @@ fn default_limit() -> usize {
     RESULT_LIMIT
 }
 
-/// 执行查询：优先 FTS5 trigram（长度 >= 3 的词），短词退化为 LIKE 前缀扫描；
+/// 执行查询：优先 FTS5 trigram（文件名，长度 >= 3 个 Unicode 字符），短词与 case: 退化为 LIKE；
 /// 多个词交叉取交集；结构体过滤在 SQL 里完成，最后按「文件名更短 / 层级更浅」排序。
 fn query_db(conn: &Connection, input: &QueryInput) -> Result<Vec<FileSearchHit>, String> {
         let mut sql = String::from("SELECT name, path, is_dir FROM files WHERE 1 = 1");
     let mut params: Vec<String> = Vec::new();
 
     for term in &input.terms {
-        if term.len() >= TRIGRAM_MIN && !input.regex {
+        // trigram 只索引长度 >= 3 个 Unicode 字符（中文一个字占 3 字节，不能按字节数判），
+        // 且 tokenizer 默认大小写不敏感，区分大小写的查询与短词一起退化为 LIKE
+        if term.chars().count() >= TRIGRAM_MIN && !input.regex && !input.case_sensitive {
             let escaped = term.replace('"', "\"\"");
             sql.push_str(" AND rowid IN (SELECT rowid FROM files_fts WHERE files_fts MATCH ?)");
             // trigram 查询用双引号包成短语，避免被当 FTS5 语法解析
@@ -1066,14 +1365,12 @@ fn query_db(conn: &Connection, input: &QueryInput) -> Result<Vec<FileSearchHit>,
         else {
             let pattern = escape_like(term);
             if input.case_sensitive {
-                sql.push_str(" AND (name LIKE ? ESCAPE '\\' OR path LIKE ? ESCAPE '\\')");
+                sql.push_str(" AND name LIKE ? ESCAPE '\\'");
             }
             else {
-                sql.push_str(" AND (lower(name) LIKE ? ESCAPE '\\' OR lower(path) LIKE ? ESCAPE '\\')");
+                sql.push_str(" AND lower(name) LIKE ? ESCAPE '\\'");
             }
-            let value = format!("%{pattern}%");
-            params.push(value.clone());
-            params.push(value);
+            params.push(format!("%{pattern}%"));
         }
     }
     if !input.extensions.is_empty() {
@@ -1220,23 +1517,39 @@ fn place_window(window: &tauri::WebviewWindow) {
 
 // ---------- Tauri 命令 ----------
 
-/// 启动后台索引（应用启动时由主窗口渲染层调一次）
-#[tauri::command(async)]
-pub fn search_start(app: AppHandle) {
-    let state = index_state();
+/// 打上重建标记；后台线程已经退出（上次异常终止）时顺带重新拉起。
+/// 确保后台索引线程活着（已活着时什么都不做；不强制重建，由线程自己按落盘状态决定是否重建）
+fn ensure_worker(app: &AppHandle, state: &Arc<Mutex<IndexState>>) {
     let mut guard = state.lock().expect("锁中毒");
     if guard.running {
-        // 已经在后台转着，只把 rebuild 标记打上
-        guard.rebuild = true;
         return;
     }
     guard.running = true;
-    guard.rebuild = true;
     drop(guard);
     let worker = state.clone();
-    let _ = std::thread::Builder::new()
+    let handle = app.clone();
+    if std::thread::Builder::new()
         .name("file-search-index".into())
-        .spawn(move || run_loop(app, worker));
+        .spawn(move || run_loop(handle, worker))
+        .is_err()
+    {
+        let mut guard = state.lock().expect("锁中毒");
+        guard.running = false;
+        guard.status.phase = "error".into();
+        guard.status.error = "启动索引线程失败".into();
+    }
+}
+
+/// 打上重建标记并确保线程在跑（用户点「重建索引」/ 运行期改配置用）
+fn request_rebuild(app: &AppHandle, state: &Arc<Mutex<IndexState>>) {
+    state.lock().expect("锁中毒").rebuild = true;
+    ensure_worker(app, state);
+}
+
+/// 启动后台索引（应用启动时由主窗口渲染层调一次）
+#[tauri::command(async)]
+pub fn search_start(app: AppHandle) {
+    ensure_worker(&app, &index_state());
 }
 
 /// 当前索引状态（同步内存快照，不读盘）
@@ -1247,15 +1560,14 @@ pub fn get_search_status() -> FileSearchStatus {
 
 /// 手动重建全盘索引（改了排除目录 / 隐藏开关时由渲染层调）
 #[tauri::command]
-pub fn search_rebuild() {
-    let state = index_state();
-    let mut guard = state.lock().expect("锁中毒");
-    guard.rebuild = true;
+pub fn search_rebuild(app: AppHandle) {
+    request_rebuild(&app, &index_state());
 }
 
 /// 更新排除目录与隐藏 / 系统文件开关，并触发重扫
+/// 启动时（线程尚未初始化）只更新配置，交给线程启动时和落盘配置比对，避免每次启动都误判为「配置变了」
 #[tauri::command]
-pub fn search_configure(excludes: Value, include_hidden: bool) -> Result<(), String> {
+pub fn search_configure(app: AppHandle, excludes: Value, include_hidden: bool) -> Result<(), String> {
     let list: Vec<String> = serde_json::from_value(excludes).unwrap_or_default();
     let status_excludes = list.clone();
     let normalized: Vec<String> = list
@@ -1270,8 +1582,10 @@ pub fn search_configure(excludes: Value, include_hidden: bool) -> Result<(), Str
     guard.include_hidden = include_hidden;
     guard.status.excludes = status_excludes;
     guard.status.include_hidden = include_hidden;
-    if changed {
-        guard.rebuild = true;
+    let started = guard.started;
+    drop(guard);
+    if changed && started {
+        request_rebuild(&app, &state);
     }
     Ok(())
 }
@@ -1324,33 +1638,37 @@ pub fn file_search_copy_path(path: String) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use windows_sys::Win32::System::Ioctl::USN_REASON_FILE_CREATE;
+    use windows_sys::Win32::System::Ioctl::{USN_REASON_FILE_CREATE, USN_RECORD_V2};
 
     fn change(usn: i64, reason: u32, attrs: u32, name: &str) -> Vec<u8> {
+        change_with_frn(usn, reason, attrs, name, 123, 5)
+    }
+
+    fn change_with_frn(usn: i64, reason: u32, attrs: u32, name: &str, frn: u64, pfrn: u64) -> Vec<u8> {
         let name_units: Vec<u16> = name.encode_utf16().collect();
-        let record_len = (std::mem::size_of::<USN_RECORD_V2>() - 2 + name_units.len() * 2) as u32;
+        let record_len = (USN_V2_HEADER + name_units.len() * 2) as u32;
         let mut buf = vec![0u8; 8 + record_len as usize];
         buf[..8].copy_from_slice(&(usn + 1).to_le_bytes());
         let record = USN_RECORD_V2 {
             RecordLength: record_len,
             MajorVersion: 2,
             MinorVersion: 0,
-            FileReferenceNumber: 123,
-            ParentFileReferenceNumber: 5,
+            FileReferenceNumber: frn,
+            ParentFileReferenceNumber: pfrn,
             Usn: usn,
             Reason: reason,
             FileAttributes: attrs,
             FileNameLength: (name_units.len() * 2) as u16,
-            FileNameOffset: std::mem::size_of::<USN_RECORD_V2>() as u16 - 2,
+            FileNameOffset: USN_V2_HEADER as u16,
             ..Default::default()
         };
         let bytes = unsafe {
             std::slice::from_raw_parts(
                 &record as *const _ as *const u8,
-                std::mem::size_of::<USN_RECORD_V2>(),
+                USN_V2_HEADER,
             )
         };
-        buf[8..8 + bytes.len()].copy_from_slice(bytes);
+        buf[8..8 + USN_V2_HEADER].copy_from_slice(bytes);
         for (i, unit) in name_units.iter().enumerate() {
             let off = 8 + record.FileNameOffset as usize + i * 2;
             buf[off..off + 2].copy_from_slice(&unit.to_le_bytes());
@@ -1366,6 +1684,31 @@ mod tests {
         assert_eq!(changes.len(), 1);
         assert_eq!(changes[0].name, "hello.txt");
         assert_eq!(changes[0].usn, 42);
+    }
+
+    #[test]
+    fn parse_usn_keeps_one_char_name() {
+        // 1 个字符的文件名记录只有 62 字节，小于带对齐填充的 struct size (64)，不能被当成残缺截断
+        let buf = change(5, 0, 0, "a");
+        let (_, changes) = parse_usn_records(&buf);
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0].name, "a");
+    }
+
+    #[test]
+    fn volume_device_path_uses_device_form() {
+        assert_eq!(volume_device_path("C:\\"), "\\\\.\\C:");
+        assert_eq!(volume_device_path("E:/"), "\\\\.\\E:");
+    }
+
+    #[test]
+    fn parse_usn_normalizes_file_reference_number() {
+        // 真实 USN 里引用号带高 16 位序列号：根目录实测是 0x0005_0000_0000_0005
+        let buf = change_with_frn(7, USN_REASON_FILE_CREATE, 0, "a.txt", 0x0005_0000_0000_0010, 0x0005_0000_0000_0005);
+        let (_, changes) = parse_usn_records(&buf);
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0].record_key, "16");
+        assert_eq!(changes[0].parent_key, "5");
     }
 
     #[test]
@@ -1392,6 +1735,14 @@ mod tests {
 
     fn open_test_db() -> Connection {
         let conn = Connection::open_in_memory().expect("建内存索引库");
+        init_schema(&conn).expect("建测试表");
+        conn
+    }
+
+    #[test]
+    fn init_schema_repairs_legacy_triggers() {
+        // 旧版触发器写的是不存在的 id 列，执行时才会报 no such column: old.id
+        let conn = Connection::open_in_memory().expect("建内存库");
         conn.execute_batch(
             "CREATE TABLE files (
                  root TEXT NOT NULL, record_key TEXT NOT NULL, parent_key TEXT NOT NULL,
@@ -1401,19 +1752,137 @@ mod tests {
              CREATE VIRTUAL TABLE files_fts USING fts5(
                  name, path, content='files', content_rowid='rowid', tokenize='trigram'
              );
-             CREATE TRIGGER files_ai AFTER INSERT ON files BEGIN
-                 INSERT INTO files_fts(rowid, name, path) VALUES (new.rowid, new.name, new.path);
-             END;
              CREATE TRIGGER files_ad AFTER DELETE ON files BEGIN
-                 INSERT INTO files_fts(files_fts, rowid, name, path) VALUES ('delete', old.rowid, old.name, old.path);
-             END;
-             CREATE TRIGGER files_au AFTER UPDATE ON files BEGIN
-                 INSERT INTO files_fts(files_fts, rowid, name, path) VALUES ('delete', old.rowid, old.name, old.path);
-                 INSERT INTO files_fts(rowid, name, path) VALUES (new.rowid, new.name, new.path);
+                 INSERT INTO files_fts(files_fts, rowid, name, path) VALUES ('delete', old.id, old.name, old.path);
              END;",
         )
-        .expect("建测试表");
-        conn
+        .expect("旧结构");
+        init_schema(&conn).expect("升级结构");
+        conn.execute("DELETE FROM files", []).expect("清空不再报错");
+        conn.execute(
+            "INSERT INTO files VALUES ('C:\\', '1', '5', 'a.txt', 'C:\\a.txt', 0)",
+            [],
+        )
+        .expect("写入成功");
+        let version: i64 = conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .expect("读版本");
+        assert_eq!(version, SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn apply_entries_upsert_handles_duplicate_path() {
+        let mut conn = open_test_db();
+        let entries = vec![
+            Entry { key: "1".into(), parent_key: "5".into(), name: "a.txt".into(), path: "C:\\a.txt".into(), is_dir: false },
+            Entry { key: "2".into(), parent_key: "5".into(), name: "a.txt".into(), path: "C:\\a.txt".into(), is_dir: false },
+            Entry { key: "2".into(), parent_key: "5".into(), name: "b.txt".into(), path: "C:\\b.txt".into(), is_dir: false },
+        ];
+        apply_entries(&mut conn, "C:\\", &entries, &[]).expect("写入");
+        let rows: Vec<(String, String)> = conn
+            .prepare("SELECT record_key, path FROM files ORDER BY record_key")
+            .expect("查 files")
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .expect("遍历")
+            .map(|row| row.expect("行"))
+            .collect();
+        assert_eq!(rows, vec![("2".to_string(), "C:\\b.txt".to_string())]);
+    }
+
+    #[test]
+    fn apply_entries_handles_multiple_chunks() {
+        let mut conn = open_test_db();
+        let entries: Vec<Entry> = (0..UPSERT_CHUNK + 5)
+            .map(|i| Entry {
+                key: i.to_string(),
+                parent_key: "5".into(),
+                name: format!("f{i}.txt"),
+                path: format!("C:\\f{i}.txt"),
+                is_dir: false,
+            })
+            .collect();
+        apply_entries(&mut conn, "C:\\", &entries, &[]).expect("写入");
+        let count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM files", [], |row| row.get(0))
+            .expect("count");
+        assert_eq!(count as usize, UPSERT_CHUNK + 5);
+    }
+
+    #[test]
+    fn resolve_paths_builds_files_and_applies_excludes() {
+        let mut conn = open_test_db();
+        conn.execute_batch(PENDING_SCHEMA).expect("建 pending");
+        let insert = |conn: &Connection, key: &str, parent: &str, name: &str, is_dir: bool| {
+            conn.execute(
+                "INSERT INTO pending (root, record_key, parent_key, name, is_dir) VALUES ('C:\\', ?1, ?2, ?3, ?4)",
+                params![key, parent, name, is_dir as i32],
+            )
+            .expect("写 pending");
+        };
+        insert(&conn, "10", "5", "Work", true);
+        insert(&conn, "20", "10", "src", true);
+        insert(&conn, "11", "20", "a.md", false);
+        insert(&conn, "12", "5", "top.txt", false);
+        insert(&conn, "30", "5", "Windows", true);
+        insert(&conn, "31", "30", "cmd.exe", false);
+        let excludes = vec!["c:\\windows".to_string()];
+        resolve_paths(&mut conn, "C:\\", &excludes, |_| {}).expect("解析路径");
+        let mut paths: Vec<String> = conn
+            .prepare("SELECT path FROM files ORDER BY path")
+            .expect("查 files")
+            .query_map([], |row| row.get(0))
+            .expect("遍历")
+            .map(|row| row.expect("行"))
+            .collect();
+        paths.sort();
+        assert_eq!(
+            paths,
+            vec![
+                "C:\\Work".to_string(),
+                "C:\\Work\\src".to_string(),
+                "C:\\Work\\src\\a.md".to_string(),
+                "C:\\top.txt".to_string(),
+            ]
+        );
+        let left: i64 = conn
+            .query_row("SELECT COUNT(*) FROM pending", [], |row| row.get(0))
+            .expect("count pending");
+        assert_eq!(left, 0);
+    }
+
+    #[test]
+    fn query_short_cjk_term_uses_like() {
+        let mut conn = open_test_db();
+        apply_entries(
+            &mut conn,
+            "C:\\",
+            &[Entry {
+                key: "1".into(),
+                parent_key: "5".into(),
+                name: "画图.txt".into(),
+                path: "C:\\Work\\画图.txt".into(),
+                is_dir: false,
+            }],
+            &[],
+        )
+        .expect("写入");
+        for term in ["画", "画图"] {
+            let hits = query_db(
+                &conn,
+                &QueryInput {
+                    terms: vec![term.into()],
+                    extensions: vec![],
+                    path: String::new(),
+                    only_files: None,
+                    case_sensitive: false,
+                    regex: false,
+                    limit: 50,
+                },
+            )
+            .expect("查询");
+            assert_eq!(hits.len(), 1, "短词 {term} 应命中");
+            assert_eq!(hits[0].name, "画图.txt");
+        }
     }
 
     #[test]

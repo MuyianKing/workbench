@@ -226,6 +226,12 @@ opt-level = 3
 opt-level = 3
 [profile.dev.package.mudesk-media]
 opt-level = 3
+# 文件搜索首次全盘建库要插上百万行并同步 FTS5 trigram 索引：未优化的 bundled SQLite 实测
+# 约 0.5ms/行（一分钟只能写 10 万行），只给这两个包开优化，把 dev 下首次建库压到可接受时间。
+[profile.dev.package.libsqlite3-sys]
+opt-level = 3
+[profile.dev.package.rusqlite]
+opt-level = 3
 
 [profile.dev]
 debug = "line-tables-only"
