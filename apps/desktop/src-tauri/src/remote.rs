@@ -1,17 +1,17 @@
-//! 远程协助：把 PPDesk（AGPL-3.0-only，© 2026 prompt2app）的
+//! 远程协助：把上游 Rust 分支（AGPL-3.0-only，© 2026 prompt2app）的
 //! Rust 实现接到 Workbench 的 Tauri 壳上。
 //!
 //! 七个上游 crate 以 path 依赖放在 `crates/`（认证 / 信令 / 抓屏编码 / 键鼠注入 / webrtc-rs 被控会话 /
 //! 核心会话状态机），这里只做三件事：
-//! 1. 把 [`ppdesk_core::Core`] 装进 Workbench（数据目录 `data/remote/`，日志 `data/remote/logs/ppdesk.log`）；
-//! 2. 实现 [`ppdesk_core::Ui`]：把会话状态机产生的副作用落到 Tauri 窗口 / 事件 / 对话框 / 被控端管线；
+//! 1. 把 [`mudesk_core::Core`] 装进 Workbench（数据目录 `data/remote/`，日志 `data/remote/logs/mudesk.log`）；
+//! 2. 实现 [`mudesk_core::Ui`]：把会话状态机产生的副作用落到 Tauri 窗口 / 事件 / 对话框 / 被控端管线；
 //! 3. 暴露 `remote_*` 通道给主窗口（本机 ID / 验证码 / 连接别人）与控制端 viewer 窗口。
 //!
 //! 上游的会话状态机、SPAKE2 认证、fmac 与 DTLS 指纹核对、抓屏编码管线原样复用；控制端画面一律由
-//! 原生控制端（`ppdesk-viewer` + D3D11 画面层）播放，没有 WebView 回退。
+//! 原生控制端（`mudesk-viewer` + D3D11 画面层）播放，没有 WebView 回退。
 
-use ppdesk_core::session::Effect;
-use ppdesk_core::{AppInfo, Core, CoreConfig, Ui};
+use mudesk_core::session::Effect;
+use mudesk_core::{AppInfo, Core, CoreConfig, Ui};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -223,14 +223,14 @@ impl ViewerFiles {
 /// 每个 viewer 窗口只保留最新一批发送批次；接收暂存目录只留最新一批（剪贴板里的文件路径要一直有效，不在粘贴前删）。
 #[derive(Default)]
 pub(crate) struct ViewerClip {
-    batches: Mutex<HashMap<String, ppdesk_host::clip::OutBatch>>,
+    batches: Mutex<HashMap<String, mudesk_host::clip::OutBatch>>,
     /// 每个窗口当前正在接收的批次号（按窗口隔离，避免多窗口互相删掉暂存目录）
     recv_bid: Mutex<HashMap<String, String>>,
 }
 
-/// 接收暂存根目录：与 ppdesk-host 被控端同一位置（`data/remote/clip-staging`）
+/// 接收暂存根目录：与 mudesk-host 被控端同一位置（`data/remote/clip-staging`）
 fn clip_staging_root() -> PathBuf {
-    crate::paths::data_dir().join("remote").join(ppdesk_host::clip::STAGING_DIR)
+    crate::paths::data_dir().join("remote").join(mudesk_host::clip::STAGING_DIR)
 }
 
 /// 每个控制端窗口独立的暂存目录（`clip-staging/<label>`），`clean_stale` 只清本窗口的旧批次
@@ -239,14 +239,14 @@ fn clip_staging_root_for(label: &str) -> PathBuf {
 }
 
 impl ViewerClip {
-    fn set_batch(&self, label: &str, batch: ppdesk_host::clip::OutBatch) {
+    fn set_batch(&self, label: &str, batch: mudesk_host::clip::OutBatch) {
         self.batches
             .lock()
             .unwrap_or_else(|p| p.into_inner())
             .insert(label.to_string(), batch);
     }
 
-    fn take_item(&self, label: &str, bid: &str, index: usize) -> Result<ppdesk_host::clip::OutItem, String> {
+    fn take_item(&self, label: &str, bid: &str, index: usize) -> Result<mudesk_host::clip::OutItem, String> {
         let guard = self.batches.lock().unwrap_or_else(|p| p.into_inner());
         let batch = guard
             .get(label)
@@ -268,14 +268,14 @@ impl ViewerClip {
 
     /// 收到新一批的第一个分片：校验 bid，并清掉本窗口更早的批次目录
     fn begin_recv(&self, label: &str, bid: &str) -> Result<(), String> {
-        if !ppdesk_host::clip::valid_bid(bid) {
+        if !mudesk_host::clip::valid_bid(bid) {
             return Err("批次号无效".into());
         }
         let mut cur = self.recv_bid.lock().unwrap_or_else(|p| p.into_inner());
         if cur.get(label).map(String::as_str) != Some(bid) {
             let root = clip_staging_root_for(label);
             let _ = std::fs::create_dir_all(&root);
-            ppdesk_host::clip::clean_stale(&root, bid);
+            mudesk_host::clip::clean_stale(&root, bid);
             cur.insert(label.to_string(), bid.to_string());
         }
         Ok(())
@@ -293,14 +293,14 @@ impl ViewerClip {
 
 /// 把控制端收到的分片写到 `root/<bid>/<index>.part`（offset 是写入位置，0 时截断重写）
 fn clip_put_chunk(root: &Path, bid: &str, index: usize, offset: u64, data: &[u8]) -> Result<(), String> {
-    if !ppdesk_host::clip::valid_bid(bid) {
+    if !mudesk_host::clip::valid_bid(bid) {
         return Err("批次号无效".into());
     }
-    if index >= ppdesk_host::clip::FILES_COUNT_MAX {
+    if index >= mudesk_host::clip::FILES_COUNT_MAX {
         return Err("文件序号无效".into());
     }
     let end = offset.checked_add(data.len() as u64).ok_or("偏移无效")?;
-    if end > ppdesk_host::clip::FILES_MAX {
+    if end > mudesk_host::clip::FILES_MAX {
         return Err("剪贴板文件过大，未同步".into());
     }
     let dir = root.join(bid);
@@ -321,11 +321,11 @@ fn clip_put_chunk(root: &Path, bid: &str, index: usize, offset: u64, data: &[u8]
 
 /// 一批文件收齐后把 `<index>.part` 按剪贴板里的文件名（清理非法字符、重名加序号）改名，返回最终路径
 fn clip_materialize_files(root: &Path, bid: &str, names: &[String]) -> Result<Vec<PathBuf>, String> {
-    use ppdesk_host::files::{extname, sanitize_file_name};
-    if !ppdesk_host::clip::valid_bid(bid) {
+    use mudesk_host::files::{extname, sanitize_file_name};
+    if !mudesk_host::clip::valid_bid(bid) {
         return Err("批次号无效".into());
     }
-    if names.is_empty() || names.len() > ppdesk_host::clip::FILES_COUNT_MAX {
+    if names.is_empty() || names.len() > mudesk_host::clip::FILES_COUNT_MAX {
         return Err("文件数量无效".into());
     }
     let dir = root.join(bid);
@@ -393,7 +393,7 @@ impl ViewerRecv {
         if id.is_empty() || id.chars().count() > 64 {
             return Err("文件编号无效".into());
         }
-        if size > ppdesk_host::files::MAX_FILE_SIZE {
+        if size > mudesk_host::files::MAX_FILE_SIZE {
             return Err("文件过大".into());
         }
         let key = (label.to_string(), id.to_string());
@@ -404,8 +404,8 @@ impl ViewerRecv {
         if guard.len() >= 200 {
             return Err("同时接收的文件过多".into());
         }
-        let safe = ppdesk_host::files::sanitize_file_name(name);
-        let (file, path) = ppdesk_host::files::create_unique(dir, &safe).map_err(|e| format!("创建文件失败：{e}"))?;
+        let safe = mudesk_host::files::sanitize_file_name(name);
+        let (file, path) = mudesk_host::files::create_unique(dir, &safe).map_err(|e| format!("创建文件失败：{e}"))?;
         guard.insert(
             key,
             RecvEntry { path, file: Some(file), size, received: 0, done: false },
@@ -723,29 +723,29 @@ pub fn init(app: &AppHandle) {
         crate::error_log::error("远程协助", format!("创建数据目录失败：{e}"));
         return;
     }
-    let _ = ppdesk_core::filelog::init(&user_data);
+    let _ = mudesk_core::filelog::init(&user_data);
     // 开机服务拉起的无界面宿主在跑时先让它退出：同一设备 ID 不能同时连信令（互相顶号）
     crate::remote_service::wait_for_headless_host(&user_data, std::time::Duration::from_secs(6));
     // 上次被控时改过对方屏幕分辨率、程序没来得及恢复（崩溃 / 被强制结束）：启动时先恢复残留记录
     let restore_dir = user_data.clone();
     let _ = std::thread::Builder::new()
         .name("remote-restore-resolution".into())
-        .spawn(move || ppdesk_host::resolution::restore_all(&restore_dir, "启动时恢复上次残留"));
+        .spawn(move || mudesk_host::resolution::restore_all(&restore_dir, "启动时恢复上次残留"));
     // 原生控制端着色器编译约 1.6s：启动时后台预编译，首次连接不再多等
     #[cfg(windows)]
-    ppdesk_viewer::win::render::precompile_shaders();
+    mudesk_viewer::win::render::precompile_shaders();
     let version = app.package_info().version.to_string();
     let core = tauri::async_runtime::block_on(async {
         Core::new(CoreConfig {
             user_data: user_data.clone(),
             info: AppInfo {
                 version,
-                platform: ppdesk_core::platform_name().into(),
+                platform: mudesk_core::platform_name().into(),
                 env_server: None,
             },
-            auto_accept: dev_flag("PPDESK_AUTO_ACCEPT"),
+            auto_accept: dev_flag("MUDESK_AUTO_ACCEPT"),
             e2e_dir: None,
-            vault: ppdesk_core::vault::platform(),
+            vault: mudesk_core::vault::platform(),
         })
     });
     app.manage(core.clone());
@@ -1062,7 +1062,7 @@ pub fn remote_viewer_remember(
 ) -> Result<(), String> {
     require_viewer(&w)?;
     let id = device.get("id").and_then(|x| x.as_str()).unwrap_or("");
-    if !ppdesk_core::store::is_device_id(id) {
+    if !mudesk_core::store::is_device_id(id) {
         return Ok(());
     }
     let s = |k: &str, n: usize| {
@@ -1094,7 +1094,7 @@ pub async fn remote_viewer_pick_files(
     w.app_handle()
         .dialog()
         .file()
-        .set_title(ppdesk_core::i18n::pick("选择要发送的文件", "Choose files to send"))
+        .set_title(mudesk_core::i18n::pick("选择要发送的文件", "Choose files to send"))
         .set_parent(&w)
         .pick_files(move |paths| {
             let _ = tx.send(paths);
@@ -1176,7 +1176,7 @@ pub async fn remote_clip_prepare(
     clip: tauri::State<'_, ViewerClip>,
 ) -> Result<RemoteClipPrepare, String> {
     require_viewer(&w)?;
-    use ppdesk_host::clip::{plan_media, ClipMedia};
+    use mudesk_host::clip::{plan_media, ClipMedia};
     let media = match crate::clipboard::media_kind() {
         crate::clipboard::MediaKind::Image => {
             let (width, height, rgba) = crate::clipboard::read_image()?;
@@ -1214,7 +1214,7 @@ pub async fn remote_clip_read_range(
         return Err("读取范围过大".into());
     }
     let item = clip.take_item(w.label(), &bid, index)?;
-    let data = ppdesk_host::clip::read_range(&item, offset, len as usize)
+    let data = mudesk_host::clip::read_range(&item, offset, len as usize)
         .map_err(|e| format!("读取文件失败：{e}"))?;
     Ok(tauri::ipc::Response::new(data))
 }
@@ -1234,11 +1234,11 @@ pub async fn remote_clip_put(
             .and_then(|v| v.to_str().ok())
             .map(str::to_string)
     };
-    let bid = header("ppdesk-bid").ok_or_else(|| "缺少批次号".to_string())?;
-    let index: usize = header("ppdesk-index")
+    let bid = header("mudesk-bid").ok_or_else(|| "缺少批次号".to_string())?;
+    let index: usize = header("mudesk-index")
         .and_then(|s| s.parse().ok())
         .ok_or_else(|| "文件序号无效".to_string())?;
-    let offset: u64 = header("ppdesk-offset")
+    let offset: u64 = header("mudesk-offset")
         .and_then(|s| s.parse().ok())
         .ok_or_else(|| "偏移无效".to_string())?;
     let tauri::ipc::InvokeBody::Raw(data) = request.body() else {
@@ -1266,16 +1266,16 @@ pub async fn remote_clip_apply(
         return Err("批次号已失效".into());
     }
     let root = clip_staging_root_for(w.label());
-    match ppdesk_host::clip::ClipKind::from_wire(&kind) {
-        Some(ppdesk_host::clip::ClipKind::Image) => {
-            if !ppdesk_host::clip::valid_bid(&bid) {
+    match mudesk_host::clip::ClipKind::from_wire(&kind) {
+        Some(mudesk_host::clip::ClipKind::Image) => {
+            if !mudesk_host::clip::valid_bid(&bid) {
                 return Err("批次号无效".into());
             }
             let path = root.join(&bid).join("0.part");
             let bytes = std::fs::read(&path).map_err(|e| format!("读取暂存的图片失败：{e}"))?;
             crate::clipboard::write_png(&bytes, 96)?;
         }
-        Some(ppdesk_host::clip::ClipKind::Files) => {
+        Some(mudesk_host::clip::ClipKind::Files) => {
             let paths = clip_materialize_files(&root, &bid, &names)?;
             crate::clipboard::write_files(&paths)?;
         }
@@ -1312,7 +1312,7 @@ pub async fn remote_viewer_recv_start(
     recv.start(&label, &id, &name, size)
 }
 
-/// 被控端发来的文件分片：原始字节请求体，文件 id 在请求头 `ppdesk-id`
+/// 被控端发来的文件分片：原始字节请求体，文件 id 在请求头 `mudesk-id`
 #[tauri::command]
 pub async fn remote_viewer_recv_write(
     w: WebviewWindow,
@@ -1322,7 +1322,7 @@ pub async fn remote_viewer_recv_write(
     require_viewer(&w)?;
     let id = request
         .headers()
-        .get("ppdesk-id")
+        .get("mudesk-id")
         .and_then(|v| v.to_str().ok())
         .map(str::to_string)
         .ok_or_else(|| "缺少文件编号".to_string())?;
@@ -1432,12 +1432,12 @@ pub fn queue_context_send(app: &AppHandle, paths: &[PathBuf]) {
     for path in paths {
         match std::fs::metadata(path) {
             Ok(m) if m.is_file() => {
-                let id = ppdesk_host::clip::new_bid();
+                let id = mudesk_host::clip::new_bid();
                 let name = path
                     .file_name()
                     .map(|n| n.to_string_lossy().into_owned())
                     .unwrap_or_else(|| "file".into());
-                files.push(ppdesk_host::HostSendFile { id, name, path: path.clone(), size: m.len() });
+                files.push(mudesk_host::HostSendFile { id, name, path: path.clone(), size: m.len() });
             }
             Ok(m) if m.is_dir() => skipped_dirs += 1,
             _ => {}
@@ -1485,13 +1485,13 @@ pub fn context_send_unavailable() {
     );
 }
 
-/// 控制端 viewer 页面的 console 日志落到本机 `data/remote/logs/ppdesk.log`（PAGE 行），
+/// 控制端 viewer 页面的 console 日志落到本机 `data/remote/logs/mudesk.log`（PAGE 行），
 /// 里面包含每 10 秒一行的 `[viewer] [视频] ...`（控制端解码统计 + 被控端回报的抓屏/编码统计）与 ICE 排障事件
 #[tauri::command]
 pub fn remote_log_page(level: String, msg: String) -> Result<(), String> {
     let level: String = level.chars().filter(|c| c.is_ascii_alphanumeric()).take(16).collect();
     let msg: String = msg.chars().filter(|c| !c.is_control()).take(4000).collect();
-    ppdesk_core::filelog::write_line("PAGE", &format!("[{}] {}", level, msg));
+    mudesk_core::filelog::write_line("PAGE", &format!("[{}] {}", level, msg));
     Ok(())
 }
 
@@ -1540,13 +1540,13 @@ mod tests {
         let path = dir.join("a.bin");
         std::fs::write(&path, [10u8, 11, 12, 13, 14]).unwrap();
 
-        let batch = ppdesk_host::clip::OutBatch {
+        let batch = mudesk_host::clip::OutBatch {
             bid: "bid-1".into(),
-            kind: ppdesk_host::clip::ClipKind::Files,
-            items: vec![ppdesk_host::clip::OutItem {
+            kind: mudesk_host::clip::ClipKind::Files,
+            items: vec![mudesk_host::clip::OutItem {
                 name: "a.bin".into(),
                 size: 5,
-                src: ppdesk_host::clip::ItemSrc::Path(path.clone()),
+                src: mudesk_host::clip::ItemSrc::Path(path.clone()),
             }],
         };
         let clip = ViewerClip::default();
@@ -1554,7 +1554,7 @@ mod tests {
 
         let item = clip.take_item("viewer-a", "bid-1", 0).unwrap();
         assert_eq!(item.name, "a.bin");
-        assert_eq!(ppdesk_host::clip::read_range(&item, 1, 3).unwrap(), vec![11, 12, 13]);
+        assert_eq!(mudesk_host::clip::read_range(&item, 1, 3).unwrap(), vec![11, 12, 13]);
         assert!(clip.take_item("viewer-b", "bid-1", 0).is_err(), "别的窗口取不到");
         assert!(clip.take_item("viewer-a", "bid-other", 0).is_err(), "bid 不对取不到");
         assert!(clip.take_item("viewer-a", "bid-1", 1).is_err(), "序号越界");
@@ -1574,8 +1574,8 @@ mod tests {
         clip_put_chunk(&root, bid, 1, 0, b"second").unwrap();
         clip_put_chunk(&root, bid, 2, 0, b"third").unwrap();
         assert!(clip_put_chunk(&root, "../escape", 0, 0, b"x").is_err(), "非法批次号被拒");
-        assert!(clip_put_chunk(&root, bid, ppdesk_host::clip::FILES_COUNT_MAX, 0, b"x").is_err());
-        assert!(clip_put_chunk(&root, bid, 0, ppdesk_host::clip::FILES_MAX, b"x").is_err());
+        assert!(clip_put_chunk(&root, bid, mudesk_host::clip::FILES_COUNT_MAX, 0, b"x").is_err());
+        assert!(clip_put_chunk(&root, bid, 0, mudesk_host::clip::FILES_MAX, b"x").is_err());
 
         let names = vec!["目录\\b.txt".to_string(), "目录/b.txt".to_string(), "c?.txt".to_string()];
         let paths = clip_materialize_files(&root, bid, &names).unwrap();

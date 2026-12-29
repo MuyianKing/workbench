@@ -159,7 +159,7 @@ AI 热点与天气只 GET 白名单里的公开源，AI 助手发给你自己配
   不进同步仓库（见 [「文件搜索」](modules/file-search.md)）。
 - `wb-gateway/`：TBuddy 网关的独立运行时状态树 —— `settings.json`（端口与密钥）、`accounts/`、`usage.jsonl`（本机请求流水）、
   `models.json`（上游模型目录缓存）、`activity.jsonl`（签到尝试记录）、`perks-auto.json`（福利自动跑的日期标记）。
-- `remote/`：远程协助的本地配置与状态（`config.json`）、日志（`logs/ppdesk.log`）与接收剪贴板的暂存分片（`clip-staging/`）。
+- `remote/`：远程协助的本地配置与状态（`config.json`）、日志（`logs/mudesk.log`）与接收剪贴板的暂存分片（`clip-staging/`）。
 - `panic.log` / `hang.log` / `error.log`：崩溃、挂起与后台链路错误日志（同一数据目录，只留本机）。
 - `pi/`：**内置 Pi 自己的东西**（`PI_CODING_AGENT_DIR` 指到这里，与用户全局 `~/.pi` 互不掺和）：`models.json`（整份由应用
   写出，`apiKey` 只是环境变量引用）、权限扩展 `permission.js`、Pi 自己的 trust.json / auth.json，以及 `pi/sessions/` 下

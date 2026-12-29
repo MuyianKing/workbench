@@ -25,7 +25,7 @@ fn sent_messages(
 
 #[test]
 fn due_t3_is_not_postponed_by_duplicate_gap_ack() -> Result<()> {
-    // ppdesk 补丁：用可靠消息测 T3 定时器语义（无序不可靠包在报缺口的 SACK 到来时会被立即放弃）
+    // mudesk 补丁：用可靠消息测 T3 定时器语义（无序不可靠包在报缺口的 SACK 到来时会被立即放弃）
     let (mut a, now, first) = sent_messages(2, ReliabilityType::Reliable)?;
     let sack = ChunkSelectiveAck {
         cumulative_tsn_ack: first.wrapping_sub(1),
@@ -142,7 +142,7 @@ fn due_t3_survives_forward_only_sack_and_same_instant_is_idempotent() -> Result<
     let first_timeout = a.timers.get(Timer::T3RTX).unwrap();
     a.handle_timeout(first_timeout);
     assert_eq!(a.stats.get_num_t3timeouts(), 1);
-    // ppdesk 补丁：只有不可靠包（max_retransmits=0）超时时不翻倍 RTO、不把 cwnd 压回 1 MTU
+    // mudesk 补丁：只有不可靠包（max_retransmits=0）超时时不翻倍 RTO、不把 cwnd 压回 1 MTU
     assert_eq!(a.rto_mgr.get_rto(), 1000);
     assert_eq!(a.cwnd, cwnd);
     assert_eq!(a.inflight_queue.get_num_bytes(), 0);
@@ -178,7 +178,7 @@ fn due_t3_survives_forward_only_sack_and_same_instant_is_idempotent() -> Result<
     assert_eq!(a.timers.get(Timer::T3RTX), Some(forward_deadline));
     a.handle_timeout(due);
     assert_eq!(a.stats.get_num_t3timeouts(), 2);
-    // ppdesk 补丁：FORWARD-TSN 重传也没有可靠 DATA 要重发，同样不退避
+    // mudesk 补丁：FORWARD-TSN 重传也没有可靠 DATA 要重发，同样不退避
     assert_eq!(a.rto_mgr.get_rto(), 1000);
     assert_eq!(a.cwnd, cwnd);
     let rearmed = a.timers.get(Timer::T3RTX);

@@ -3,9 +3,9 @@ Copyright (C) 2026 muyian
 
 本仓库整体按 GNU Affero General Public License v3.0 only 发布，全文见 LICENSE。
 
-远程协助模块（apps/desktop/src-tauri/crates/ppdesk-*、apps/desktop/src-tauri/vendor/ 与
+远程协助模块（apps/desktop/src-tauri/crates/mudesk-*、apps/desktop/src-tauri/vendor/ 与
 apps/desktop/src/renderer/src/remote-viewer/ 中的 viewer / rtc-common / i18n 脚本）
-移植自 PPDesk（PP远程）Rust 分支：https://github.com/prompt2app/ppdesk
+移植自上游 Rust 分支（AGPL-3.0-only，© 2026 prompt2app）
 Copyright (C) 2026 prompt2app
 许可：GNU Affero General Public License v3.0 only
 

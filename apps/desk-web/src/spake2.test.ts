@@ -95,7 +95,7 @@ class DetRandom implements RandomSource {
   }
 }
 
-describe('ppdesk auth vectors', () => {
+describe('mudesk auth vectors', () => {
   it('pure hash fallback matches node:crypto', () => {
     const enc = new TextEncoder()
     const key = enc.encode('test-key')
@@ -161,7 +161,7 @@ describe('ppdesk auth vectors', () => {
   it('viewer SPAKE2 full vectors', async () => {
     for (const vec of vectors.vectors) {
       const ctx: Ctx = { nonce: vec.nonce, hostId: vec.hostId, viewerId: vec.viewerId }
-      const rng = new DetRandom(`ppdesk-vector|${vec.name}|viewer`)
+      const rng = new DetRandom(`mudesk-vector|${vec.name}|viewer`)
       const vr = await viewerRespond(vec.challenge.ys, vec.viewerCode, ctx, rng)
       expect(vr, vec.name).not.toBeNull()
       if (!vr)

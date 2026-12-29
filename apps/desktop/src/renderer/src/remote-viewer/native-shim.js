@@ -1,4 +1,4 @@
-/* 原生控制端垫片（移植自 PPDesk feat/rust 的 ppdesk-bridge.js，AGPL-3.0-only）。
+/* 原生控制端垫片（移植自上游 feat/rust 分支，AGPL-3.0-only）。
  * 上游脚本原样复用，只有命令名/事件名按 Workbench 的 remote_* 通道口径对齐；eslint 排除。
  */
   // 原生控制端垫片：收到 {kind:'offer', native:true} 时把 window.RTCPeerConnection 换成 NativePeer。
@@ -25,10 +25,10 @@ export function createNativeShim(deps) {
 
     var style = document.createElement('style');
     style.textContent =
-      'html.ppdesk-native:has(body.state-streaming),' +
-      'html.ppdesk-native body.state-streaming,' +
-      'html.ppdesk-native body.state-streaming #stage,' +
-      'html.ppdesk-native body.state-streaming #video{background:transparent!important}';
+      'html.mudesk-native:has(body.state-streaming),' +
+      'html.mudesk-native body.state-streaming,' +
+      'html.mudesk-native body.state-streaming #stage,' +
+      'html.mudesk-native body.state-streaming #video{background:transparent!important}';
     (document.head || document.documentElement).appendChild(style);
 
     function b64ToBuf(b64) {
@@ -127,7 +127,7 @@ export function createNativeShim(deps) {
         this._binBytes = 0;
         var label = this.label;
         this._queue(total, function () {
-          return T.core.invoke('native_dc_send_bin', out, { headers: { 'ppdesk-ch': label } });
+          return T.core.invoke('native_dc_send_bin', out, { headers: { 'mudesk-ch': label } });
         });
       }
       send(data) {
@@ -272,7 +272,7 @@ export function createNativeShim(deps) {
           this._setVideoSize(d.width | 0, d.height | 0);
         } else if (ev === 'native:net-changed') {
           // 本机换了网络：原生侧已请被控端重新协商，页面据此显示「本机网络已切换，正在重新连接…」
-          window.dispatchEvent(new CustomEvent('ppdesk-net-changed', { detail: d }));
+          window.dispatchEvent(new CustomEvent('mudesk-net-changed', { detail: d }));
         }
       }
       _setVideoSize(w, h) {
@@ -394,7 +394,7 @@ export function createNativeShim(deps) {
       select: function (on) {
         mode = !!on;
         if (OrigPC) window.RTCPeerConnection = mode ? NativePeer : OrigPC;
-        document.documentElement.classList.toggle('ppdesk-native', mode);
+        document.documentElement.classList.toggle('mudesk-native', mode);
         console.log('[native] 控制端画面：' + (mode ? '原生（Rust 收流 + ' + (platform === 'win' ? 'D3D11' : 'Metal') + '）' : 'WebView 播放'));
       },
       active: function () { return mode; },

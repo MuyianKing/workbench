@@ -1,6 +1,6 @@
 /**
  * 网页控制端入口（viewer.html）：复用桌面版 remote-viewer 的页面脚本（viewer.js / rtc-common.js / i18n.js），
- * 只在这里把 `window.ppdesk` 桥接到浏览器实现（WebSocket 信令 + WebCrypto SPAKE2 + 浏览器 RTCPeerConnection）。
+ * 只在这里把 `window.mudesk` 桥接到浏览器实现（WebSocket 信令 + WebCrypto SPAKE2 + 浏览器 RTCPeerConnection）。
  */
 
 import { createBridge, notifyNetChanged } from './bridge'
@@ -91,7 +91,7 @@ async function main(): Promise<void> {
     },
   })
 
-  ;(window as unknown as { __PPDESK_BOOT__?: unknown }).__PPDESK_BOOT__ = Object.freeze({
+  ;(window as unknown as { __MUDESK_BOOT__?: unknown }).__MUDESK_BOOT__ = Object.freeze({
     kind: 'viewer',
     platform,
     appName,
@@ -104,7 +104,7 @@ async function main(): Promise<void> {
   // @ts-expect-error 上游普通脚本
   await import('@viewer/rtc-common.js')
 
-  ;(window as unknown as { ppdesk?: unknown }).ppdesk = createBridge(session, platform, appName)
+  ;(window as unknown as { mudesk?: unknown }).mudesk = createBridge(session, platform, appName)
 
   // 浏览器没有桌面版的原生「本机网络变化」通知：用 online / offline 与回到前台（锁屏解锁、切回应用）
   // 补上，喂给 viewer.js 的断线重连提示与自动重连

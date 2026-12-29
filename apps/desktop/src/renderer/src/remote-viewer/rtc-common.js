@@ -1,5 +1,5 @@
 /*
- * PP远程 PPDesk — 控制端 / 被控端共用的 WebRTC 工具
+ * PP远程 — 控制端 / 被控端共用的 WebRTC 工具
  * 以 <script> 引入（渲染进程无 require），挂到 window.EDRtc。
  */
 (function () {
@@ -19,7 +19,7 @@
   // DataChannel 单条消息上限是 SCTP maxMessageSize（Chromium 为 256KB），
   // 剪贴板按 JSON 序列化后的 UTF-8 字节限制在 200KB，超出不同步并提示
   var CLIP_MAX = 200 * 1024;
-  // 剪贴板图片（PNG）与文件（不含文件夹）的上限，与被控端 Rust 版 ppdesk-host clip.rs 一致
+  // 剪贴板图片（PNG）与文件（不含文件夹）的上限，与被控端 Rust 版 mudesk-host clip.rs 一致
   var CLIP_IMG_MAX = 10 * 1024 * 1024;
   var CLIP_FILES_MAX = 100 * 1024 * 1024;
   var FILE_PAUSE_KEY = '__edFilePaused';
@@ -304,12 +304,12 @@
   }
 
   /**
-   * 视频编码格式：原生控制端把被控端选的编解码器写在 inbound-rtp.ppdeskNative.codec（H265 / H264）；
+   * 视频编码格式：原生控制端把被控端选的编解码器写在 inbound-rtp.mudeskNative.codec（H265 / H264）；
    * 浏览器回退时读 codec 统计的 mimeType（video/H264 等）。取不到返回空串。
    */
   function videoCodec(rtp, report) {
     if (!rtp) return '';
-    var native = rtp.ppdeskNative;
+    var native = rtp.mudeskNative;
     if (native && native.codec) return String(native.codec).toUpperCase();
     var mime = rtp.mimeType ? String(rtp.mimeType) : '';
     if (!mime && rtp.codecId && report && report.forEach) {

@@ -1,0 +1,18 @@
+[package]
+name = "mudesk-auth"
+description = "SPAKE2 验证码认证与 DTLS 指纹绑定（与上游协议字节级兼容）"
+version = "0.2.14"
+edition = "2021"
+license = "AGPL-3.0-only"
+
+[dependencies]
+num-bigint = "0.4.6"
+num-traits = "0.2"
+sha2 = "0.10.9"
+hmac = "0.12.1"
+subtle = "2.6"
+hex = "0.4.3"
+getrandom = "0.2.15"
+
+[dev-dependencies]
+serde_json = "1"

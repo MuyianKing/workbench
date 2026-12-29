@@ -414,7 +414,7 @@ fn resolve_bind_addrs<A: ToSocketAddrs>(addrs: &[A]) -> Result<Vec<BindAddr>> {
 /// Skipped: loopback (no peer can reach it), unspecified, and link-local addresses (`169.254/16`,
 /// `fe80::/10` — an IPv6 link-local is meaningless to the peer without its scope id, which does
 /// not survive into a candidate).
-/// PPDESK-PATCH：198.18.0.0/15（RFC 2544 基准测试段，代理软件 TUN 常用）
+/// MUDESK-PATCH：198.18.0.0/15（RFC 2544 基准测试段，代理软件 TUN 常用）
 fn is_benchmark(ip: &std::net::IpAddr) -> bool {
     matches!(ip, std::net::IpAddr::V4(v) if v.octets()[0] == 198 && (v.octets()[1] & 0xfe) == 18)
 }
@@ -443,7 +443,7 @@ fn expand_wildcard(wildcard: SocketAddr, out: &mut Vec<BindAddr>) {
             continue;
         }
         let ip = addr.ip();
-        // PPDESK-PATCH：198.18.0.0/15 是基准测试保留段，本机上出现只可能是代理软件（Clash/Surge）的 TUN 假地址，
+        // MUDESK-PATCH：198.18.0.0/15 是基准测试保留段，本机上出现只可能是代理软件（Clash/Surge）的 TUN 假地址，
         // 对端连不到，收集成候选只会白白多试一批候选对
         if ip.is_loopback() || ip.is_unspecified() || is_link_local(&ip) || is_benchmark(&ip) {
             continue;

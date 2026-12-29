@@ -16,7 +16,7 @@ export type RememberDecision = 'save' | 'clear' | 'keep'
 export const PASSWORDS_STORAGE_KEY = 'desk-web.passwords'
 
 /**
- * 认证成功后对这台设备保存的密码怎么处理（与 Rust `ppdesk_auth::remember_decision` 同规则）：
+ * 认证成功后对这台设备保存的密码怎么处理（与 Rust `mudesk_auth::remember_decision` 同规则）：
  * - 没勾「记住密码」→ 清除以前保存的；
  * - 被控端给了 matched 且与经 confirm 认证过的 via 不一致 → 不动（保守）；
  * - 只有这次确实用固定密码认证通过才保存；临时验证码不存。

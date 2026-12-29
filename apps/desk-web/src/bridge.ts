@@ -1,5 +1,5 @@
 /**
- * 给上游 `viewer.js` 垫的 `window.ppdesk`（ED）桥：浏览器版的宿主能力。
+ * 给上游 `viewer.js` 垫的 `window.mudesk`（ED）桥：浏览器版的宿主能力。
  *
  * 只实现 viewer.js / rtc-common.js 实际会调用的方法；图片 / 文件剪贴板（clipProbe 等）不提供，
  * viewer.js 对这些能力做了 typeof 判断，会自动降级。
@@ -50,7 +50,7 @@ export interface DeskBridge {
  */
 export function notifyNetChanged(online: boolean, signaling = true): void {
   try {
-    window.dispatchEvent(new CustomEvent('ppdesk-net-changed', {
+    window.dispatchEvent(new CustomEvent('mudesk-net-changed', {
       detail: { online, signaling },
     }))
   }

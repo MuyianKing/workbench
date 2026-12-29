@@ -3,7 +3,7 @@
 控制端（viewer）与被控端（host）之间的原生 WebRTC 会话：抓屏编码、键鼠注入、剪贴板 / 文件、光标同步与线路恢复。
 实现分布在 `apps/desktop/src-tauri/src/remote*.rs`（Tauri 外壳：Core 装配、Ui 副作用、`remote_*` 命令、viewer 窗口）、
 `remote_host.rs` / `remote_service.rs`（被控端宿主与 WorkbenchRemote 服务）、`native.rs`（原生控制端外壳）、
-`crates/ppdesk-*` 与 `vendor/`（移植自 PPDesk 的八个 crate 与 webrtc-rs 补丁，许可与出处见根 `NOTICE`）、
+`crates/mudesk-*` 与 `vendor/`（移植自上游 Rust 分支的八个 crate 与 webrtc-rs 补丁，许可与出处见根 `NOTICE`）、
 `apps/desktop/src/renderer/src/components/RemoteView.vue`（主界面页）、
 `apps/desktop/src/renderer/src/remote-viewer/`（控制端窗口：`main.ts` 桥 + 上游 `viewer.js` / `rtc-common.js` / `i18n.js` /
 `viewer.css` + `native-shim.js`）、`workbench/remote.ts` 与 `types/api/remote.ts`。
@@ -12,7 +12,7 @@
 
 - **手机端快捷指令（一键黑屏 / 一键关机）**：走已通过 SPAKE2 认证的被控会话信令
   `{"type":"signal","connId":...,"data":{"kind":"host-action","action":"privacy"|"shutdown"}}`，
-  在 `ppdesk-core` 的 `VIEWER_KINDS` 里登记 `host-action`，只接受 `HState::Active` 的被控会话与
+  在 `mudesk-core` 的 `VIEWER_KINDS` 里登记 `host-action`，只接受 `HState::Active` 的被控会话与
   `privacy` / `shutdown` 两个动作，投 `Effect::HostAction` 由 `remote_action.rs` 执行；不依赖 WebRTC
   数据通道建立（所以进画面就能点）。`privacy` 调 `privacy_screen::enable()` / `disable()` 切换本机黑屏；
   `shutdown` 启用 `SeShutdownPrivilege` 后调 `InitiateSystemShutdownExW`（10 秒倒计时、强制关闭应用、不重启），
@@ -20,12 +20,12 @@
   手机端据此点亮黑屏图标（已黑屏时再点即恢复）；`privacy_screen::post` 用 `SendMessageTimeoutW` 等窗口线程处理完再回报，
   避免回的是切换前的旧状态。GUI 与 `--remote-host` 无界面宿主共用同一执行端与隐私屏窗口线程；指令失败只写日志，不静默吞掉。
   `remote_action.rs` 的 `Win32_System_Shutdown` 只给现有的 `windows-sys` 加 feature，不新增编译单元。
-- **协议与安全逻辑原样复用**：SPAKE2、`fmac` 对 DTLS 指纹签名、SDP 严格检查与远端证书核对都在 `ppdesk-auth` /
-  `ppdesk-core` / `ppdesk-host` 里；不要跳过核对或改协议字段，否则无法与 PPDesk 互通、也会破坏中间人防护。
-- **会话与信令住 Rust**：`ppdesk_core::Core` 常驻（`remote::init` 创建），数据目录 `data/remote/`、日志
-  `data/remote/logs/ppdesk.log`；渲染层拿不到会话密钥 K，viewer 经 `remote_viewer_*` / `remote_session_*` / `remote_clip_*` /
+- **协议与安全逻辑原样复用**：SPAKE2、`fmac` 对 DTLS 指纹签名、SDP 严格检查与远端证书核对都在 `mudesk-auth` /
+  `mudesk-core` / `mudesk-host` 里；不要跳过核对或改协议字段，否则无法与上游客户端互通、也会破坏中间人防护。
+- **会话与信令住 Rust**：`mudesk_core::Core` 常驻（`remote::init` 创建），数据目录 `data/remote/`、日志
+  `data/remote/logs/mudesk.log`；渲染层拿不到会话密钥 K，viewer 经 `remote_viewer_*` / `remote_session_*` / `remote_clip_*` /
   `remote_log_page` 与 `native_*` 命令及事件参与。
-- **默认信令服务器**是 `wss://www.muyian.top`（`ppdesk-core` 的 `DEFAULT_SERVER`，与 `desk-web` 一致）；
+- **默认信令服务器**是 `wss://www.muyian.top`（`mudesk-core` 的 `DEFAULT_SERVER`，与 `desk-web` 一致）；
   `config.json` 里存着旧默认（`ws://127.0.0.1:7788` / `wss://desk.prompt2app.dev`）的读入时迁移到新默认，用户改过的地址保留。
 - **连不上时提醒双方连同一个服务器**：viewer 失败页对 `offline` / `timeout` / `server-offline` 以橙色 warning 框显示「请确认双方连接同一个服务器」；
   主界面服务器地址悬停提示同样写明两台设备需连接同一个服务器，本机信令离线时 `connect` 报错提示检查网络或服务器地址。
@@ -45,7 +45,7 @@
   `download` 回系统内存 NV12 再喂编码器（直喂会雪崩）；默认画质 `hd` + 原画 `clarity=orig`；不靠降分辨率 / 帧率 / 码率换流畅。
   控制端平台为 `android` / `ios`（手机 / 浏览器，见 [desk-web.md](desk-web.md)）或平台未知（空）时默认用 H.264
   兜底；控制端在认证（`auth`）消息里带 `h265: true`（WebRTC 能力列表里有 H.265 Main 8-bit，较新的 Android
-  WebView / Chrome 已支持）且本机有硬件 HEVC 编码器时改用 H.265（`ppdesk-host` 的 `select_video_codec`）。
+  WebView / Chrome 已支持）且本机有硬件 HEVC 编码器时改用 H.265（`mudesk-host` 的 `select_video_codec`）。
   桌面平台保持 H.265 优先；`h265` 是 `auth` 的可选布尔字段（旧控制端不带按 false、旧被控端忽略），不能挪到
   建连后的 `net-caps`——编码器与 offer 在认证通过时就要定；`valid_peer_platform` 与局域网解析同样接受这两个平台。
   H.265 的 fmtp 固定用 Chrome / WebView 应答的规范格式 `level-id=150;profile-id=1;tier-flag=0;tx-mode=SRST`：
@@ -54,13 +54,13 @@
   `unsupported codec type by this transceiver`）。
 - **H.264 兜底发 High 档**：offer 的 fmtp 固定 `profile-level-id=64001f`（`rtc_conn.rs` 的 `H264_FMTP`；High 有 CABAC 与
   8×8 变换，同码率比 Constrained Baseline 清晰），编码器按 High → Constrained Baseline → Baseline 依次试
-  （`ppdesk-media` 的 `H264_PROFILES`，硬件 / 软件共用），High / Main 在开始流之前开 CABAC。只发这一个档位，控制端必须能收 High：
+  （`mudesk-media` 的 `H264_PROFILES`，硬件 / 软件共用），High / Main 在开始流之前开 CABAC。只发这一个档位，控制端必须能收 High：
   原生控制端按 offer 原样注册；浏览器 / WebView（libwebrtc）接收列表里 High 只有约束位全 0 的 `64001f`，比对 profile_idc、
   约束字节与 packetization-mode（level 可不对称），发 Constrained High 的 `640c1f` / `640c34` 会被整段拒掉
   （answer `m=video 0`，实测 Edge 159），answer 不回 `64001f` 就协商不上、没有画面。
   编码器退回低档、或 SPS 自带约束位时流都是 High 的子集、控制端照样能解，反过来（声明 Baseline、发 High 流）才可能解不了，
   所以 offer 不跟着编码器实际档位改。mac 版 VideoToolbox 仍是 Constrained Baseline。
-- **抓屏缩小走两趟双三次着色器**（`ppdesk-media` 的 `win/downscale.rs`）：非 1:1 的会话（手机上限、均衡 / 流畅档、
+- **抓屏缩小走两趟双三次着色器**（`mudesk-media` 的 `win/downscale.rs`）：非 1:1 的会话（手机上限、均衡 / 流畅档、
   720 / 1080 清晰度）先由着色器按缩小比放大核支撑，横向、纵向各一趟 Catmull-Rom 缩小（核与控制端呈现着色器同一个，
   负瓣自带轻锐化），再由 Video Processor 做 1:1 颜色转换；Video Processor 自带的缩小滤波由驱动决定（iGPU 上接近双线性），文字发虚。
   着色器编译或中间纹理建不起来时回退 Video Processor 直接缩放并开边缘增强（原行为）；桌面纹理不让直接建着色器资源视图时
@@ -68,13 +68,13 @@
   输出像素坐标取像素着色器 `SV_Position`（像素中心）的整数部分，不经插值 uv：不被滤波的那条轴上采样位置恰好是整数，
   按 uv 取 floor 会被浮点误差带偏一格（实测整幅横移 1 像素、画面下部逐行错位；WARP 上不复现，只有硬件驱动会）；
   `untouched_axis_is_copied_exactly` 守这一条，`impulse_stays_centered` 守被滤波轴的像素中心对齐。
-- **手机控制端的上限按编码格式分两档**（`ppdesk-host` 的 `abr`）：常规 ≤1600 宽 / 3 Mbps / 30fps；会话走 H.265 且控制端报的
+- **手机控制端的上限按编码格式分两档**（`mudesk-host` 的 `abr`）：常规 ≤1600 宽 / 3 Mbps / 30fps；会话走 H.265 且控制端报的
   视口横屏按 1:1 显示当前画面要的宽度超过 1600（1080p 级手机看 16:9 画面要 1920，固定 1600 会被浏览器放大 1.2 倍）时
   放宽到 ≤1920 宽 / 6 Mbps（`for_mobile_wide`）。视口由控制端在 ctrl `client` 消息里带可选字段 `vw` / `vh`（CSS 像素）与
   `dpr`，旧控制端不带就不放宽；H.264 兜底不放宽（同码率下清晰度不够）。帧率上限两档都是 30，不靠它换流畅。
-- **锁屏输入**：安全桌面走 SYSTEM 辅助进程（`--ppdesk-input-helper`，`CreateProcessWithTokenW` 拉起，跟随输入桌面并注入；
+- **锁屏输入**：安全桌面走 SYSTEM 辅助进程（`--mudesk-input-helper`，`CreateProcessWithTokenW` 拉起，跟随输入桌面并注入；
   `Ctrl+Alt+Del` 经 `SendSAS`）；采集走 WGC（安全桌面）+ 会话合成光标。仅发布版（requireAdministrator）可用。
-  **远程注入统一带 `dwExtraInfo` 标记**（`ppdesk-input::REMOTE_INPUT_TAG = 0x5742_5044`，键盘 / 鼠标 / Unicode 文本三条路径都写）：
+  **远程注入统一带 `dwExtraInfo` 标记**（`mudesk-input::REMOTE_INPUT_TAG = 0x5742_5044`，键盘 / 鼠标 / Unicode 文本三条路径都写）：
   隐私屏期间的本机键鼠拦截钩子凭它放行远程控制端（PC / 手机）的输入（见 [privacy-screen.md](privacy-screen.md)）；
   桌面侧应用进程与 SYSTEM 辅助进程共用 `WinBackend`，两侧都带。值必须是 32 位 —— 鼠标低层钩子会把 `dwExtraInfo` 截成低 32 位。
   **安全桌面下新开会话也走 WGC 探测**：`dxgi::start` 启动前在安全桌面（登录界面 / 锁屏 / UAC）直接探 WGC，普通桌面按
@@ -106,7 +106,7 @@
   - 工具栏「延迟」= 控制端页面 ctrl ping/pong 往返（最近 3 次中位数，含页面与 SCTP 重传）；
   - 「网络往返」= ICE 选中候选对的 RTT；
   - 「对方编码发送」= 被控端抓屏 → 最后一个 RTP 包写进轨道的延迟（不含网络）。
-- 延迟悬停面板的「视频编码」显示当前流是 H.265 还是 H.264：原生控制端取 inbound-rtp 的 `ppdeskNative.codec`
+- 延迟悬停面板的「视频编码」显示当前流是 H.265 还是 H.264：原生控制端取 inbound-rtp 的 `mudeskNative.codec`
   （`session.rs` 的 `merge_inbound` 按 `sh.codec` 写入），浏览器回退读 codec 统计的 mimeType；取不到就不显示这一行。
 - 延迟悬停面板的「网络类型」显示 `局域网` / `互联网`（`rtc-common.js` 的 `netScope`）：走中转一律算互联网；
   直连时只有选中候选对两端都是 host 候选且地址都是本地可达类型（私网 IPv4 / 私网或链路本地 IPv6 / mDNS / 回环 /
@@ -114,7 +114,7 @@
   公网 IPv4、不同前缀的公网 IPv6、CGNAT（100.64/10）、代理 TUN（198.18/15）或任一端是 srflx/prflx 都算互联网。
 - 控制端 Rust 原生会话收到被控端的 ctrl `ping` **直接在 Rust 回 pong**，不转给页面（旧版浏览器的 JS 回 pong 路径保留兼容）；
   被控端据此观测自己的控制通道往返。
-- **日志要能回传到控制端本机**：被控端新日志经既有 `host-log` 同步写进控制端 `ppdesk.log`；
+- **日志要能回传到控制端本机**：被控端新日志经既有 `host-log` 同步写进控制端 `mudesk.log`；
   控制端每 10s 写 `[控制]` 行（延迟 / 网络往返 / ping-pong / 光标通道 / 控制缓冲）与 `[viewer] 通道诊断` 行；
   ctrl 往返 ≥300ms 时节流 5s 记一行告警（页面侧和服务端两侧都记）。
 - 协议字段保持向后兼容：新增能力走 `net-caps` 里的可选布尔字段，旧对端不认识时按缺失处理，自动回退旧路径。
@@ -139,10 +139,10 @@
   修改成功与修改中都不弹提示（菜单内已有当前档位与「断开连接后自动恢复」说明），只有失败才弹。
 - **控制端发送文件不走 WebView2 文件框**（提权宿主里系统选择框静默不弹）：由 Rust `remote_viewer_pick_files` 弹框 +
   不透明 id 登记路径；窗口非客户区拖入走 `viewer_drop.rs` 的 `WM_DROPFILES` 兜底。
-- **剪贴板同步只同步文本和图片**：沿用 PPDesk 协议走 ctrl 的 `clip` / `clip-caps` / `clip-sync` 与 file 通道带
+- **剪贴板同步只同步文本和图片**：沿用上游协议走 ctrl 的 `clip` / `clip-caps` / `clip-sync` 与 file 通道带
   `clip:{bid,kind,index,count}` 的 `file-start`；图片 ≤ 10MB（暂存目录只留最新一批，粘贴前不删）。系统剪贴板读写统一走
   `clipboard.rs`（文本 `CF_UNICODETEXT`、图片优先注册格式 `PNG` 再退 `CF_DIBV5` / `CF_DIB`；`CF_HDROP` 读写保留用于兼容
-  PPDesk 客户端发来的剪贴板文件）。**剪贴板文件（`CF_HDROP`）不再自动同步**：文件可能很大，改走显式文件传输（见下）。
+  上游客户端发来的剪贴板文件）。**剪贴板文件（`CF_HDROP`）不再自动同步**：文件可能很大，改走显式文件传输（见下）。
   被控端 `HostEnv` 与控制端 `remote_clip_probe/prepare/read_range/put/apply` + `main.ts` 桥必须保持这组协议一致，
   `clipPut` 走原始二进制请求体（headers 带 bid/index/offset，单次 ≤ 4MB），整批收齐后 `clipApply` 改名并写进系统剪贴板。
   自动发送剪贴板图片 / 文件是全静默的（不发「正在发送」提示，失败才提示）。
@@ -168,7 +168,7 @@
 
 ### 断线兜底与超时
 
-- **连上后的断线恢复**（`ppdesk-host` 的 `session.rs`）：`disconnected` / `failed` 后 3s（`RESTART_AFTER_DISCONNECT`，短暂抖动
+- **连上后的断线恢复**（`mudesk-host` 的 `session.rs`）：`disconnected` / `failed` 后 3s（`RESTART_AFTER_DISCONNECT`，短暂抖动
   ICE 自己会恢复）发第一次 ICE 重启，没等到 answer 每 15s（`ANSWER_WAIT`）重发，超过 `RECONNECT_WINDOW`（180s）才结束会话；
   控制端本机网络变化时经信令发 `renegotiate`（`reason: local-network-changed`），被控端立刻重启（两次至少隔
   `RENEGOTIATE_GAP` 1s）——桌面版由 Rust 在本机地址变化时发；网页控制端已改为断线即关闭重连，不再走这条（见 [desk-web.md](desk-web.md)）。
@@ -189,7 +189,7 @@
 - **局域网信令心跳**：局域网 TCP 链路上双方每 10s 发 `ping` 帧，30s 内没收到任何帧按空闲超时断开（`parse_link_frame`
   接受 `ping`）；心跳与 `ping` 帧要求控制端和被控端同时更新（旧版 `parse_link_frame` 只认 `signal` / `bye`，收到
   `ping` 会直接断链）；`probe_loop` 收包偶发错误不再永久退出；控制端在 `CState::Auth` 阶段收到 LAN 建连失败直接结束并提示。
-- **信令 / 日志**：`ppdesk-signal` 单条 WebSocket 消息发送 10s 超时（超时按断线重连），关闭连接 2s 超时；
+- **信令 / 日志**：`mudesk-signal` 单条 WebSocket 消息发送 10s 超时（超时按断线重连），关闭连接 2s 超时；
   `FileLogger` 轮转 `rename` 失败（旧日志被占用）时继续写当前文件，体积再涨 5MB 才重试，避免每行日志重开重命名。
 - **控制端本地状态**：剪贴板接收暂存按窗口隔离（`clip-staging/<label>`，`recv_bid` 按窗口记录），`remote_clip_apply`
   只接受本窗口当前接收批次；`ViewerRecv` 的 `write` / `finish` / `clear_label` 把阻塞写盘与删文件移到锁外；
@@ -207,7 +207,7 @@
 
 - `main.rs` 在 `setup` 里 `remote::init`，退出时 `remote::shutdown`；`ViewerSignal` 经 `remote:signal`
   推给 `viewer-*` 窗口，`OpenViewer` 建 `remote-viewer.html` 窗口，`NativeOffer/NativeSignal/NativeStop` 路由到
-  `NativeManager`（`ppdesk-viewer` 收流硬解 + D3D11 交换链挂透明 WebView2 下面，画面位置由 `native_layout` 上报）。
+  `NativeManager`（`mudesk-viewer` 收流硬解 + D3D11 交换链挂透明 WebView2 下面，画面位置由 `native_layout` 上报）。
 - **原生控制端着色器缓存**：D3D11 呈现的三个入口（`vs` / `ps_nv12` / `ps_i420`）用 `D3DCompile`（优化级别 3）
   编译一次约 1.6s；`win::render` 用 `OnceLock` 缓存编译后的字节码，`D3dPresenter::new` 每次会话复用，
   `remote::init` 启动时后台预编译（失败只记日志，建呈现器时再报错）。
@@ -225,21 +225,21 @@
   `DcEvent::CursorChan` 维护 `cursor_dc_open`，只有 `cursor_dc_ok && cursor_dc_open` 时才发送，发送失败会回退 ctrl 并清掉 open 状态。
 - 控制端页面在 ctrl `onopen` 的 `net-caps` 里报 `cursorDc: true`；`pc.ondatachannel` 按 label 绑定 `bindCursor`，
   收到的 `cur` 消息与 ctrl 上的 `cur` 走同一个 `onRemoteCursor`，分别计数 `curDcCount` / `curCtrlCount`。
-- `ppdesk-viewer` 原生会话收到 ctrl 字符串消息时：`ping` → 直接 `self.send_ctrl({"t":"pong","ts":ts})` 后不转发页面；
+- `mudesk-viewer` 原生会话收到 ctrl 字符串消息时：`ping` → 直接 `self.send_ctrl({"t":"pong","ts":ts})` 后不转发页面；
   `pong` → 交给 `RttTrack::on_ctrl_text` 更新组帧器 RTT，并记最近一次控制往返。
 - 控制端页面的 ping 仍由 `viewer.js` 每 2s 经 ctrl 发出（用于工具栏显示与组帧器 RTT），其往返经 Tauri IPC 在页面计算；
   被控端自身每 2s 的 ping 由控制端 Rust 回 pong，被控端在 `pong` 分支记 `peer_rtt_ms`。
 
-### 诊断日志（本地 `ppdesk.log`）
+### 诊断日志（本地 `mudesk.log`）
 
 - 控制端页面（`viewer.js`，`console.log` 转发到本机日志）：
   - 每 10s `[控制] 延迟 …ms rtt历史 … 网络往返 …ms ping/pong … 光标通道 cursor|ctrl 光标消息 dc/ctrl`
     `被控端控制往返 …ms 被控端光标通道 … ctrl缓冲 …`；
   - ctrl 往返 ≥300ms 时节流 5s 记 `[控制] ctrl 往返突增 …ms …`，带上同一时刻的网络往返与光标通道状态；
   - 既有 `[视频]` 行保留（接收 / 解码 / 丢包 / NACK / 卡顿 / 光标速率 / 被控端编码发送延迟）。
-- 控制端 Rust（`ppdesk-viewer/src/session.rs`）：每 10s 记 `[viewer] 通道诊断 ICE 往返 … 控制往返 最近 … 最小 … 光标通道 …`；
+- 控制端 Rust（`mudesk-viewer/src/session.rs`）：每 10s 记 `[viewer] 通道诊断 ICE 往返 … 控制往返 最近 … 最小 … 光标通道 …`；
   ctrl 往返 ≥300ms 时节流 5s 记 `[viewer] ctrl 通道往返 …ms`。
-- 被控端 Rust（`ppdesk-host/src/session.rs`）：
+- 被控端 Rust（`mudesk-host/src/session.rs`）：
   - `cursor` 通道开关、控制端是否支持 `cursorDc`、cursor 发送失败回退 ctrl 都记 `[host]` 日志；
   - 每次收到控制端 `pong` 更新 `peer_rtt_ms`，≥300ms 时节流 5s 记 `[host] 控制通道往返 …ms`；
   - 每 10s（`vstat_tick`）的 `[host] 视频 …` 行追加 `控制往返 … 光标通道 cursor|ctrl`；
@@ -248,12 +248,12 @@
   单轮最多 80 行（`MAX_LINES`，截短的行也占一行），超出的完整行下一轮接着发，不等日志再增长。
 - SCTP 层（`vendor/rtc-sctp`）：T3 重传超时记 WARN `[sctp] T3 重传超时 side=… n_rtos=… srtt=… rto=… inflight=… cwnd=…`；
   会话关闭记 INFO `[sctp] close stats side=… nDATAs=… nSACKs=… nT3Timeouts=… nAckTimeouts=… nFastRetrans=…`。
-- `ppdesk-core` 的 `FileLogger` 每次写入前核对日志路径：文件在运行中被删除或截断就丢掉旧句柄并重新创建
-  （Windows 上旧句柄仍可写但写到不可见文件，之前会导致 `ppdesk.log` 整个消失、看起来像日志没回传）。
+- `mudesk-core` 的 `FileLogger` 每次写入前核对日志路径：文件在运行中被删除或截断就丢掉旧句柄并重新创建
+  （Windows 上旧句柄仍可写但写到不可见文件，之前会导致 `mudesk.log` 整个消失、看起来像日志没回传）。
 
 ### 屏幕分辨率（修改对方系统 / 匹配本地窗口）
 
-- 控制端分辨率菜单经 ctrl 发 `res-get` / `res-set` / `res-reset`；被控端由 `ppdesk-host/src/resolution.rs` 改系统分辨率，
+- 控制端分辨率菜单经 ctrl 发 `res-get` / `res-set` / `res-reset`；被控端由 `mudesk-host/src/resolution.rs` 改系统分辨率，
   返回 `res-list`（支持的档位、当前 / 原分辨率）与 `res-result`，会话结束自动恢复原分辨率（记录落在
   `<userData>/resolution-restore.json`，连接中断后下次启动兜底恢复）。
 - 状态在 `viewer.js` 的 `st.res`（`status` / `data` / `busy` / `match` / `matchAgain`）；`applyResMatch()` 在已勾选且当前模式与
@@ -270,7 +270,7 @@
 
 - 控制端页面的 `R.sendFile` 每次从磁盘读 1MB，经 `remote_viewer_read_file`（二进制 IPC，不透明 id 只由 Rust 持有路径）
   按偏移取字节，再按 16KB 分片 `dc.send`；每发完一块回报一次进度（`rtc-common.js` 的 100ms 节流会让同步发完整块时只报过第一片）。
-- 被控端 → 控制端（`hfile-*`）：`ppdesk-host/src/outgoing.rs` 读 `HostSendFile` 分 1MB 块、切 16KB 发；`session.rs` 的
+- 被控端 → 控制端（`hfile-*`）：`mudesk-host/src/outgoing.rs` 读 `HostSendFile` 分 1MB 块、切 16KB 发；`session.rs` 的
   `host_out_queue` / `host_out_active` 与剪贴板图片发送共用 `clip.out_busy` 串行占用 `file` 通道（显式文件优先），
   发完 `hfile-end` 后等控制端 `file-done` 确认（超时 30s 失败）；控制端 `ViewerRecv` 按 (窗口 label, 文件 id) 维护打开的
   文件句柄，`remote_viewer_recv_start` 在系统「下载」目录用 `create_unique` 建文件（名称去非法字符、重名加序号），
@@ -288,7 +288,7 @@
 - 原生控制端垫片（`native-shim.js`）的 `bufferedAmount = 未返回 IPC 字节 + Rust 未确认字节 + 待合并字节`：
   超过阈值就记高水位并启动 30ms 的 `native_dc_buffered` 轮询，`_queue` 成功与失败回调都要走 `_checkLow()`，
   保证 `waitBufferedLow` 必能收到一次 `bufferedamountlow`；缺任一条会在 1MB 以上传输时卡死在「发送中 0%」。
-- 发送卡住时的诊断行（本机 `ppdesk.log`）：`file-enqueue` / `file-send` / `file-sent` / `file-done`，以及每 5 秒一行
+- 发送卡住时的诊断行（本机 `mudesk.log`）：`file-enqueue` / `file-send` / `file-sent` / `file-done`，以及每 5 秒一行
   `file-progress <已发>/<总大小> buffered=<缓冲> state=<通道状态> paused=<是否被 file-pause 暂停>`；
   被控端发来 `file-pause` / `file-resume` 也各记一行（带当时的缓冲字节数）。
 - 传输面板默认停在右下角 `right: 16px; bottom: 64px`（避开底部任务栏）；标题栏可按住拖动到视口任意位置（拖动后按视口边界限制），
@@ -306,7 +306,7 @@
 ### 剪贴板同步实现
 
 - 被控端 `remote_host.rs` 的 `Env` 实现 `clip_probe`（`GetClipboardSequenceNumber` + 格式探测：`CF_DIB` / `CF_DIBV5` / `PNG` →
-  图片；`CF_HDROP` 不参与同步）/ `read_clip_media` / `write_clip_media` / `read_clipboard`，`ppdesk-host` 会话每秒轮询
+  图片；`CF_HDROP` 不参与同步）/ `read_clip_media` / `write_clip_media` / `read_clipboard`，`mudesk-host` 会话每秒轮询
   （文本优先，内容指纹去重）；控制端 `ViewerClip` 暂存 `clipPrepare` 拍下的 `OutBatch`（按 viewer 窗口 label 隔离）与
   `clipPut` 写入的 `.part` 分片（`begin_recv` 换 bid 时清理旧批），`clipApply` 写图片剪贴板（`CF_DIB` / `CF_DIBV5` 解回来验过往返）。
 
@@ -322,15 +322,15 @@
 - `apps/desktop/src-tauri/nsis-hooks.nsh`（资源管理器右键「发送到远程」注册与卸载清理）
 - `apps/desktop/src-tauri/src/main.rs`（单实例 `--send-remote` 回调与无主界面实例时的提示退出）
 - `apps/desktop/src-tauri/src/remote_host.rs`、`remote_service.rs`
-- `apps/desktop/src-tauri/crates/ppdesk-host/src/session.rs`
-- `apps/desktop/src-tauri/crates/ppdesk-host/src/outgoing.rs`（被控端 → 控制端文件发送）
-- `apps/desktop/src-tauri/crates/ppdesk-host/src/lib.rs`
-- `apps/desktop/src-tauri/crates/ppdesk-host/src/rtc_conn.rs`（offer 的编码注册与 fmtp、NACK / FlexFEC / 关键帧请求拦截器）
-- `apps/desktop/src-tauri/crates/ppdesk-host/src/abr.rs`（画质档位、手机上限、自适应码率）
-- `apps/desktop/src-tauri/crates/ppdesk-media/src/win/downscale.rs`（抓屏缩小的着色器）
-- `apps/desktop/src-tauri/crates/ppdesk-media/src/win/convert.rs`（BGRA → NV12 的 GPU 转换：缩小走着色器，颜色转换走 Video Processor）
-- `apps/desktop/src-tauri/crates/ppdesk-media/src/win/mf_hw.rs`、`mf.rs`（硬件 / 软件编码 MFT，H.264 档位顺序与 CABAC）
-- `apps/desktop/src-tauri/crates/ppdesk-viewer/src/session.rs`
+- `apps/desktop/src-tauri/crates/mudesk-host/src/session.rs`
+- `apps/desktop/src-tauri/crates/mudesk-host/src/outgoing.rs`（被控端 → 控制端文件发送）
+- `apps/desktop/src-tauri/crates/mudesk-host/src/lib.rs`
+- `apps/desktop/src-tauri/crates/mudesk-host/src/rtc_conn.rs`（offer 的编码注册与 fmtp、NACK / FlexFEC / 关键帧请求拦截器）
+- `apps/desktop/src-tauri/crates/mudesk-host/src/abr.rs`（画质档位、手机上限、自适应码率）
+- `apps/desktop/src-tauri/crates/mudesk-media/src/win/downscale.rs`（抓屏缩小的着色器）
+- `apps/desktop/src-tauri/crates/mudesk-media/src/win/convert.rs`（BGRA → NV12 的 GPU 转换：缩小走着色器，颜色转换走 Video Processor）
+- `apps/desktop/src-tauri/crates/mudesk-media/src/win/mf_hw.rs`、`mf.rs`（硬件 / 软件编码 MFT，H.264 档位顺序与 CABAC）
+- `apps/desktop/src-tauri/crates/mudesk-viewer/src/session.rs`
 - `apps/desktop/src/renderer/src/components/RemoteView.vue`（主界面页，不放传输入口）
 - `apps/desktop/src/renderer/src/remote-viewer/viewer.js`
 - `apps/desktop/src/renderer/src/remote-viewer/main.ts`

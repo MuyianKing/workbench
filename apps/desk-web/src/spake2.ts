@@ -1,7 +1,7 @@
 /**
  * PP远程验证码认证：SPAKE2（乘法群版本，RFC 3526 group 14）+ DTLS 指纹绑定（fmac）。
  *
- * 逐函数移植自 `apps/desktop/src-tauri/crates/ppdesk-auth`，与 Rust 版**字节级一致**，
+ * 逐函数移植自 `apps/desktop/src-tauri/crates/mudesk-auth`，与 Rust 版**字节级一致**，
  * 由 `apps/desktop/src-tauri/testdata/auth-vectors.json` 做单测对拍。
  *
  * 哈希优先走 WebCrypto（`crypto.subtle`）；局域网 `http://` 不是安全上下文时退回内置的
@@ -368,8 +368,8 @@ export function group(): Promise<Group> {
       const p = BigInt(`0x${P_HEX}`)
       const q = (p - 1n) >> 1n
       const g = 2n
-      const m = await hashToGroupWith(p, 'PPDesk SPAKE2 M v1')
-      const n = await hashToGroupWith(p, 'PPDesk SPAKE2 N v1')
+      const m = await hashToGroupWith(p, 'mudesk SPAKE2 M v1')
+      const n = await hashToGroupWith(p, 'mudesk SPAKE2 N v1')
       return { p, q, g, m, n }
     })()
   }
@@ -394,10 +394,10 @@ export function normalizeCode(t: VerifyType, code: string): string {
   return code.replace(/^\s+|\s+$/g, '')
 }
 
-/** w = BE(sha512(utf8('PPDesk-pw|' + type + '|' + normalizeCode(type, code)))) mod q */
+/** w = BE(sha512(utf8(密码前缀 + '|' + type + '|' + normalizeCode(type, code)))) mod q */
 export async function passwordScalar(t: VerifyType, code: string): Promise<bigint> {
   const g = await group()
-  const h = await sha512(utf8(`PPDesk-pw|${t}|${normalizeCode(t, code)}`))
+  const h = await sha512(utf8(`mudesk-pw|${t}|${normalizeCode(t, code)}`))
   return bytesToBigInt(h) % g.q
 }
 
@@ -434,7 +434,7 @@ export async function randScalar(rng: RandomSource = osRandom): Promise<bigint> 
 
 export function keyInput(ctx: Ctx, t: VerifyType, x: bigint, y: bigint, z: bigint, w: bigint): string {
   return [
-    'PPDesk-SPAKE2-v1',
+    'mudesk-SPAKE2-v1',
     t,
     ctx.nonce,
     ctx.hostId,

@@ -2,18 +2,18 @@
  * 界面多语言（简体中文 / English）。普通脚本，挂 window.I18N；在页面脚本之前、locales/en.js 之后加载。
  *
  * - 以中文原文为 key：t('本设备')、t('共 {n} 台', { n: 3 })。中文不需要词典，原样返回；
- *   英文查 window.__PPDESK_LOCALES__.en，查不到回落中文（console.warn 一次）。
+ *   英文查 window.__MUDESK_LOCALES__.en，查不到回落中文（console.warn 一次）。
  * - 英文复数：词条值写成 { one, other }，按 params.n 选。
  * - 同一中文在不同地方要不同英文时用 tc('语境', '原文')，词典 key 写成「语境::原文」。
- * - 语言来源：Rust 版注入的 window.__PPDESK_BOOT__.lang（已解析成 zh-CN / en）；
+ * - 语言来源：Rust 版注入的 window.__MUDESK_BOOT__.lang（已解析成 zh-CN / en）；
  *   Electron 版没有这个字段，一律中文。浏览器预览可用 ?lang=en。
  * - 页面里写死在 HTML 的文字：加载时 applyDom(document.body) 记下原文并翻译（文本节点、title、placeholder、aria-label），
  *   切换语言时按记下的原文重新翻译；动态生成的内容由页面脚本用 t() 重新渲染。
  */
 (function () {
   'use strict';
-  var LOCALES = window.__PPDESK_LOCALES__ || {};
-  var boot = window.__PPDESK_BOOT__ || {};
+  var LOCALES = window.__MUDESK_LOCALES__ || {};
+  var boot = window.__MUDESK_BOOT__ || {};
   var CJK = /[㐀-鿿]/;
   var ATTRS = ['title', 'placeholder', 'aria-label'];
 

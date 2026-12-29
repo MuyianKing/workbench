@@ -192,7 +192,7 @@ pub enum MediaKind {
 }
 
 impl MediaKind {
-    /// 远程协助剪贴板协议里的字段值（与 ppdesk-host / viewer.js 一致）
+    /// 远程协助剪贴板协议里的字段值（与 mudesk-host / viewer.js 一致）
     pub fn wire(self) -> &'static str {
         match self {
             MediaKind::None => "",

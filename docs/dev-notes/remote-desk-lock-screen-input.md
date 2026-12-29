@@ -24,7 +24,7 @@
 
 ### 方案 1（原始）：本进程直接 SendInput
 
-- 做法：`ppdesk-input/src/win.rs` 的 `WinBackend` 直接调用 `SendInput`。
+- 做法：`mudesk-input/src/win.rs` 的 `WinBackend` 直接调用 `SendInput`。
 - 结果：正常桌面可用；锁屏界面完全无法注入（系统以 `ERROR_ACCESS_DENIED (5)` 拒绝）。
 - 结论：仅能覆盖正常桌面，无法覆盖锁屏；保留作为正常桌面的主路径。
 
@@ -33,7 +33,7 @@
 - 做法：锁屏时经 WTS 判断后，启用 `SeDebugPrivilege` /
   `SeAssignPrimaryTokenPrivilege` / `SeIncreaseQuotaPrivilege`，复制当前会话
   `winlogon.exe` 的 SYSTEM 主令牌，`CreateProcessAsUserW(lpDesktop = "WinSta0\Winlogon")`
-  启动同一 exe 的 `--ppdesk-secure-input` 辅助模式，匿名管道继承传递指令。
+  启动同一 exe 的 `--mudesk-secure-input` 辅助模式，匿名管道继承传递指令。
 - 结果：失败。正式版管理员默认没有 `SeAssignPrimaryTokenPrivilege`，
   `CreateProcessAsUserW` 报 `ERROR_PRIVILEGE_NOT_HELD (1314)`，控制端收到 toast：
   “被控端已锁屏，无法向锁屏界面注入键鼠…”。
@@ -74,11 +74,11 @@
   3. 辅助进程懒启动：应用侧先 `TcpListener::bind("127.0.0.1:0")` 并生成随机令牌，启 `SeDebugPrivilege` 后复制活动
      控制台会话 `winlogon.exe` 的 SYSTEM 令牌，先用 `CreateProcessWithTokenW` 拉起辅助进程，失败再回退
      `CreateProcessAsUserW`；命令行是
-     `workbench.exe --ppdesk-input-helper <端口> <令牌> [日志]`（`main.rs` 开头拦截，不进 Tauri）；
+     `workbench.exe --mudesk-input-helper <端口> <令牌> [日志]`（`main.rs` 开头拦截，不进 Tauri）；
   4. 辅助进程连回 `127.0.0.1:<端口>`，首行发令牌，之后逐行收 JSON 输入事件，复用 `InputSession` 注入；
      **注入线程每次 `SendInput` 前经 `DesktopFollower` 跟随当前输入桌面**（`OpenInputDesktop` +
      `SetThreadDesktop`，Default ↔ Winlogon 都有效），不再「常驻 Winlogon 不切桌面」；
-  5. 辅助进程直接把日志写进共享的 `ppdesk.log`（`FileLogger`），没有 ready / send-ok 之类的反向状态协议；
+  5. 辅助进程直接把日志写进共享的 `mudesk.log`（`FileLogger`），没有 ready / send-ok 之类的反向状态协议；
      `Ctrl+Alt+Del` 无法用 `SendInput` 合成，由辅助进程临时置 `SoftwareSASGeneration` 后调 `SendSAS`；
   6. 辅助进程随会话结束（回环连接关闭）退出；拉不起来（非管理员 / 找不到 `winlogon.exe`）时返回原因，回退本地注入并提示一次。
 - 预期：
@@ -88,13 +88,13 @@
 
 ## 涉及文件
 
-- `apps/desktop/src-tauri/crates/ppdesk-input/src/lib.rs`：输入路由（`secure_desktop_active()` 判断与本地 / 辅助进程切换、
+- `apps/desktop/src-tauri/crates/mudesk-input/src/lib.rs`：输入路由（`secure_desktop_active()` 判断与本地 / 辅助进程切换、
   按住键的抬起恢复）、导出 `run_helper_cli`
-- `apps/desktop/src-tauri/crates/ppdesk-input/src/win_helper.rs`：辅助进程启动（`spawn_helper` / 回环 TCP + 令牌协议）、
+- `apps/desktop/src-tauri/crates/mudesk-input/src/win_helper.rs`：辅助进程启动（`spawn_helper` / 回环 TCP + 令牌协议）、
   `run_cli` / `run_helper`、`DesktopFollower`（跟随输入桌面）、`SendSAS` 与辅助进程日志
-- `apps/desktop/src-tauri/crates/ppdesk-input/src/win.rs`：`WinBackend` 的 `SendInput` 后端与安全桌面鼠标坐标映射
-- `apps/desktop/src-tauri/src/main.rs`：在初始化 Tauri 前拦截 `--ppdesk-input-helper <端口> <令牌> [日志]` 辅助模式
-- `apps/desktop/src-tauri/crates/ppdesk-input/Cargo.toml`：`windows` crate 的 Win32 features
+- `apps/desktop/src-tauri/crates/mudesk-input/src/win.rs`：`WinBackend` 的 `SendInput` 后端与安全桌面鼠标坐标映射
+- `apps/desktop/src-tauri/src/main.rs`：在初始化 Tauri 前拦截 `--mudesk-input-helper <端口> <令牌> [日志]` 辅助模式
+- `apps/desktop/src-tauri/crates/mudesk-input/Cargo.toml`：`windows` crate 的 Win32 features
   （Foundation / Security / Security_Authentication_Identity / Diagnostics_ToolHelp / System_Environment / System_Registry /
   System_RemoteDesktop / System_StationsAndDesktops / System_Threading / UI_Input_KeyboardAndMouse / UI_WindowsAndMessaging），
   不新增 crate
@@ -109,5 +109,5 @@
    - `[input-helper] 启动 pid=<pid> session=1 线程桌面=... 输入桌面=...`
    - 切换桌面时：`[input-helper] 输入桌面切换 ... → ...`
 4. 若仍失败，重点看被控端
-   `%APPDATA%\Workbench\data\remote\logs\ppdesk.log` 中 `[input]` / `[input-helper]` 行，以及
+   `%APPDATA%\Workbench\data\remote\logs\mudesk.log` 中 `[input]` / `[input-helper]` 行，以及
    `[input-helper] 切换输入桌面到 ... 失败` 警告。

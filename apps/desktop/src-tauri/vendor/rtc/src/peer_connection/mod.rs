@@ -1830,7 +1830,7 @@ impl RTCPeerConnection {
         self.ice_restart_requested = Some(RTCOfferOptions { ice_restart: true });
     }
 
-    /// ppdesk 补丁：运行时切换 `discard_local_candidates_during_ice_restart`，
+    /// mudesk 补丁：运行时切换 `discard_local_candidates_during_ice_restart`，
     /// 只对下一次（及之后的）ICE 重启生效。网络切换后的重启要丢弃旧候选，探测直连的重启要保留。
     pub fn set_discard_local_candidates_during_ice_restart(&mut self, discard: bool) {
         self.setting_engine

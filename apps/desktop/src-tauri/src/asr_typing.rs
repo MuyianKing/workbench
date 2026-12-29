@@ -92,7 +92,7 @@ fn send_key(vk: u16, flags: u32, scan: u16) {
                 time: 0,
                 // 语音识别打字是本应用生成的输入，带与远程注入相同的标记，
                 // 隐私屏拦截本机物理键鼠时不吞这些字（见 privacy_input.rs）
-                dwExtraInfo: ppdesk_input::REMOTE_INPUT_TAG,
+                dwExtraInfo: mudesk_input::REMOTE_INPUT_TAG,
             },
         },
     };

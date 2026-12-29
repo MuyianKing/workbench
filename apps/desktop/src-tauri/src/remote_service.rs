@@ -225,7 +225,7 @@ static STATUS_HANDLE: AtomicPtr<core::ffi::c_void> = AtomicPtr::new(std::ptr::nu
 fn service_log(data_dir: &Path, msg: &str) {
     let dir = data_dir.join("logs");
     let _ = std::fs::create_dir_all(&dir);
-    let line = format!("{} SERVICE {msg}\n", ppdesk_core::filelog::iso_now());
+    let line = format!("{} SERVICE {msg}\n", mudesk_core::filelog::iso_now());
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("service.log")) {
         let _ = f.write_all(line.as_bytes());
     }
@@ -590,7 +590,7 @@ fn find_gui_processes(exe: &Path, host_pid: Option<u32>) -> Vec<u32> {
         if Some(*pid) == host_pid || is_descendant(*pid, host_pid, &parents) {
             continue;
         }
-        // SYSTEM 身份的同名进程（无界面宿主 / --ppdesk-input-helper 辅助进程）不是用户的主界面
+        // SYSTEM 身份的同名进程（无界面宿主 / --mudesk-input-helper 辅助进程）不是用户的主界面
         if is_system_process(*pid) {
             continue;
         }

@@ -16,16 +16,16 @@ WebCrypto SPAKE2 / `fmac` + 浏览器原生 `RTCPeerConnection` 连 Workbench �
   的 `desk-web.theme` > 浅色）与写 `data-theme`，两个 HTML 的 `<head>` 内联同规则脚本避免首帧闪主题。
   会话页只有远程画面 / 舞台保持黑色，浮层（卡片 / 工具栏 / 菜单 / 键盘面板 / 侧栏 / 传输卡 / 重连胶囊 /
   断网卡片）全部跟主题；右侧触控栏与键盘面板仍是不透明实底（无毛玻璃），深色近纯黑、浅色白。
-- **协议与安全逻辑原样复用**：`src/spake2.ts` 是 `ppdesk-auth` 的逐函数移植（SPAKE2 常量、`Ctx` 拼接顺序、
+- **协议与安全逻辑原样复用**：`src/spake2.ts` 是 `mudesk-auth` 的逐函数移植（SPAKE2 常量、`Ctx` 拼接顺序、
   `fmac` 的 SDP 指纹排序规则），必须与 `apps/desktop/src-tauri/testdata/auth-vectors.json` 字节级一致；
   改协议字段或跳过校验会连不上 / 破坏中间人防护。改动后跑 `pnpm -F @workbench/desk-web test` 对拍。
 - **浏览器侧只存连接所需的最小持久状态**：`localStorage` 放信令服务器下发的 `deviceId` / `deviceKey`、
   服务器地址、界面主题（`desk-web.theme`：`dark` / `light`，默认 `light`）、鼠标指针倍率（`desk-web.cursorSize`：0.5~1.5，
   默认 0.5 最小）、鼠标灵敏度（`desk-web.mouseSensitivity`：0.5~2.0，默认 2.0 快）、连接历史（设备 ID、对方主机名 / 平台、
   最后连接时间）与「记住密码」保存的固定密码（`desk-web.passwords`，设备 ID → 固定密码，明文 JSON，
-  仅用于下次自动认证），以及界面偏好 `desk-web.sideRailY`（侧栏纵向位置）、`ppdesk.viewer.clarity.<peerId>`
-  与 `ppdesk.viewer.toolbarPinned`（上游 viewer 的画质 / 工具栏固定）；会话级重连标记走 `sessionStorage` 的
-  `ppdesk-auto-reconnect`。会话密钥、challenge 的 `ys`、`nonce` 只在当前页面内存里。固定密码没有系统加密，
+  仅用于下次自动认证），以及界面偏好 `desk-web.sideRailY`（侧栏纵向位置）、`mudesk.viewer.clarity.<peerId>`
+  与 `mudesk.viewer.toolbarPinned`（上游 viewer 的画质 / 工具栏固定）；会话级重连标记走 `sessionStorage` 的
+  `mudesk-auto-reconnect`。会话密钥、challenge 的 `ys`、`nonce` 只在当前页面内存里。固定密码没有系统加密，
   删连接记录 / 清空历史时一并清除。
 - **网页版只走公网信令**：浏览器拿不到 UDP 43789 局域网发现与原始 TCP，局域网直连不在本应用范围；
   没有局域网发现列表，入口页只支持手输 9 位设备 ID 或点连接历史直接连接。
@@ -72,8 +72,8 @@ WebCrypto SPAKE2 / `fmac` + 浏览器原生 `RTCPeerConnection` 连 Workbench �
   的尺寸都乘 `--cursor-scale`，设置页预览与会话页实际指针一致。远程画面始终按上游 `viewer.css` 的
   `object-fit: contain` 完整显示，不铺满裁切；`touch.ts` 的 `mapClientToNorm` / `pictureBox` 按 contain 的
   `min` 缩放算内容框，与上游 `EDRtc` 坐标口径一致。
-  设置 `window.__PPDESK_BOOT__`，按序动态 import
-  `@viewer/i18n.js` → `@viewer/rtc-common.js`，挂 `window.ppdesk`（`src/bridge.ts`），再 import
+  设置 `window.__MUDESK_BOOT__`，按序动态 import
+  `@viewer/i18n.js` → `@viewer/rtc-common.js`，挂 `window.mudesk`（`src/bridge.ts`），再 import
   `@viewer/viewer.js`，最后 `session.start()` 打开信令连接。`viewer.html` 的 DOM 与桌面
   `remote-viewer.html` 同步（两者都有 `#ended-warn`；`remember-pw` 的 title 是网页版本机存储说明）。`src/touch.ts` 在触屏设备上做触控板式鼠标：
   独立指针（`#touch-cursor`）始终显示在远端画面上（进入流式默认居中），单指滑动手指向哪滑多少，指针就按屏幕位移
@@ -134,7 +134,7 @@ WebCrypto SPAKE2 / `fmac` + 浏览器原生 `RTCPeerConnection` 连 Workbench �
   操作。右侧工具栏的退格按钮在 `window` 上合成 `Backspace` 的 `keydown` / `keyup`
   走 `viewer.js` 转发到对方焦点输入框，专门用于删除对方输入框里的字，长按 420ms 后每 70ms 连发，不抢输入框焦点；
   点「发送」优先走被控端直接键入：被控端在 ctrl 报 `input-caps.text`（`viewer.js` 写入 `ED.hostCaps.text`）时，
-  面板派发 `ppdesk-type-text`，由 `viewer.js` 发 `{t:'type', text}` 逐字注入（不依赖剪贴板同步，锁屏 / 密码框可用）；
+  面板派发 `mudesk-type-text`，由 `viewer.js` 发 `{t:'type', text}` 逐字注入（不依赖剪贴板同步，锁屏 / 密码框可用）；
   旧版被控端没有该能力时回退原流程：把文字写进系统剪贴板（Android 壳的 `window.DeskNative`，浏览器走
   `navigator.clipboard`），由 `bridge.ts` 读剪贴板时派发的 `desk-web:clipboard-read` 事件确认 `viewer.js` 已把 `clip`
   发往被控端，等 320ms 后在当前指针位置合成 Ctrl+V（`kd`/`ku`）粘贴，成功后清空文本框并关闭输入面板（`setOpen(false)`，同时收起系统输入法）；剪贴板同步关闭 / 超时 /
@@ -172,19 +172,19 @@ WebCrypto SPAKE2 / `fmac` + 浏览器原生 `RTCPeerConnection` 连 Workbench �
     `savedInvalid: true`，本会话不再自动重试。手动提交成功后按 `rememberDecision(remember, via, matched)` 处理
     （只保存经 confirm 校验的固定密码；没勾就清除；临时验证码不动），`auth-result` 回 `pwSaved` / `autoAuth`。
   - `src/passwords.ts`：固定密码存取（`desk-web.passwords`，按 9 位设备 ID 索引）与 `rememberDecision`
-    （逐条对齐 Rust `ppdesk_auth::remember_decision`）。
+    （逐条对齐 Rust `mudesk_auth::remember_decision`）。
   - 通话中信令 WebSocket 掉线按 1s → 10s 指数退避自动重连（带已保存的 `deviceId` / `deviceKey` 重新注册，
     已建立的会话再发 `session-active`），首次断开经 `onSignalLost` 通知页面；非 active 阶段掉线照旧按
     `server-offline` 结束。浏览器报 `online` 时页面调 `notifyOnline()`：退避定时器还没到点就直接重连，不再等
     （退避最长 10s，被控端的重启 offer 只能经信令送到本机）；重新注册后经 `onSignalingBack` 通知页面。
     桌面版的信令重连由 Rust 信号客户端负责，这里只补网页版。
 - 断线重连（浏览器没有桌面原生版的本机地址变化通知）：`viewer-main.ts` 用 `online` / `offline` 与
-  `visibilitychange`（回到前台，含锁屏解锁、切回应用）派发与原生同形的 `ppdesk-net-changed`，信令断开、
+  `visibilitychange`（回到前台，含锁屏解锁、切回应用）派发与原生同形的 `mudesk-net-changed`，信令断开、
   重新注册也各派发一次；`detail` 比原生多一个 `signaling`（信令 WebSocket 当前是否连着，原生事件不带、按连着算）。
   网页版（`backToMainOnEnd === false`）连上后 `connectionState` 一变 `disconnected` / `failed`，**立刻关掉当前连接并整条会话重连**（同「重新连接」按钮：发 `hangup` / `ended`、关 `RTCPeerConnection`、重载页面），不等被控端 ICE 重启、也不等超时。桌面版不变：只在本机网络确实变过时 20s 后自动重连，`renegotiate` 由 Rust 发。
   判据：此前等被控端 ICE 重启、本机恢复后发 `renegotiate`、兜底 8s / 20s 整条重连，实测仍慢；固定密码自动认证的整条重连 0.7~5s 就连上，用户要求断线直接重连。
   重载后临时验证码仍要重新输入，记住的固定密码会自动认证；`session.ts` 仍保留信令退避重连与 `notifyOnline`（保证重载后能马上连上服务器）。
-- `src/bridge.ts`：`window.ppdesk`（`ED`）的浏览器实现：`getSession` / `submitCode` / `sendSignal` /
+- `src/bridge.ts`：`window.mudesk`（`ED`）的浏览器实现：`getSession` / `submitCode` / `sendSignal` /
   `onSignal` / `close` / `ended` / `setTitle` / `setFullScreen` / `isFullScreen` /
   `onWindowFocus` / `readClipboard` / `writeClipboard` / `pickFiles` / `readPickedFile` / `fileRecv*`
   （内存收集后触发浏览器下载）；`pickFiles` 用隐藏 `<input type="file" multiple>` 选文件，`change` /
@@ -194,7 +194,7 @@ WebCrypto SPAKE2 / `fmac` + 浏览器原生 `RTCPeerConnection` 连 Workbench �
   剪贴板优先走 Android 壳注入的 `window.DeskNative`（系统剪贴板同步读写），没有时退回 `navigator.clipboard`；
   每次 `readClipboard` 结束后派发 `desk-web:clipboard-read`（detail 带 `ok` / `text`），供输入面板在同步发出后
   安排粘贴。
-- 被控端配套：`ppdesk-core` 的 `valid_peer_platform` 与 LAN 解析接受 `android` / `ios`；被控端
+- 被控端配套：`mudesk-core` 的 `valid_peer_platform` 与 LAN 解析接受 `android` / `ios`；被控端
   `Session::start` 在控制端平台是 `android` / `ios`（或未知空平台）时默认选 H.264 兜底，只有控制端在 `auth`
   里带上 `h265: true` 且本机有硬件 HEVC 编码器时才用 H.265；收到 `client` 的视口后按 `abr::viewport_display_width`
   算横屏 1:1 显示要的宽度，H.265 会话且超过 1600 时用 `abr::for_mobile_wide` 的放宽上限。
@@ -278,10 +278,10 @@ WebCrypto SPAKE2 / `fmac` + 浏览器原生 `RTCPeerConnection` 连 Workbench �
   `app/src/main/res/drawable/ic_launcher_foreground.xml`、`app/src/main/res/drawable/ic_launcher_background.xml`
 - 复用：`apps/desktop/src/renderer/src/remote-viewer/{viewer.js,rtc-common.js,i18n.js,viewer.css}`；其中
   `viewer.js` 的键盘捕获在原子上加了一条：焦点在 `input` / `textarea` / `contenteditable` 时按键留给本机输入框
-  （手机输入面板要用），右键菜单放行 `input` / `textarea`；另加 `ppdesk-type-text` 事件监听（手机输入面板「发送」→ ctrl `type`）
+  （手机输入面板要用），右键菜单放行 `input` / `textarea`；另加 `mudesk-type-text` 事件监听（手机输入面板「发送」→ ctrl `type`）
   与 `input-caps` 能力处理；`client` 消息带视口 `vw` / `vh` / `dpr`。
-- 被控端配套：`apps/desktop/src-tauri/crates/ppdesk-core/src/session.rs`（`valid_peer_platform`、
-  `Host` 记录 auth 的 `h265` 并随 `HostStart` 下发）、`apps/desktop/src-tauri/crates/ppdesk-core/src/lan.rs`（平台字段）、
-  `apps/desktop/src-tauri/crates/ppdesk-host/src/session.rs`（`select_video_codec`：默认 H.264 兜底，声明能力且有硬件 HEVC 才 H.265；
-  `client` 的视口经 `mobile_wide_cap` 判定是否放宽上限）、`apps/desktop/src-tauri/crates/ppdesk-host/src/abr.rs`
+- 被控端配套：`apps/desktop/src-tauri/crates/mudesk-core/src/session.rs`（`valid_peer_platform`、
+  `Host` 记录 auth 的 `h265` 并随 `HostStart` 下发）、`apps/desktop/src-tauri/crates/mudesk-core/src/lan.rs`（平台字段）、
+  `apps/desktop/src-tauri/crates/mudesk-host/src/session.rs`（`select_video_codec`：默认 H.264 兜底，声明能力且有硬件 HEVC 才 H.265；
+  `client` 的视口经 `mobile_wide_cap` 判定是否放宽上限）、`apps/desktop/src-tauri/crates/mudesk-host/src/abr.rs`
   （`viewport_display_width`、`for_mobile_wide`）

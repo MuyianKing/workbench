@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-// ppdesk 补丁：延迟 SACK 从 200ms 降到 40ms。远程桌面控制通道的包极少，200ms 的延迟确认会把
+// mudesk 补丁：延迟 SACK 从 200ms 降到 40ms。远程桌面控制通道的包极少，200ms 的延迟确认会把
 // 丢一个包后的快速重传拖到 600ms 以上，RTT 统计也被抬高；40ms 仍能给同批到达的包合并成一个 SACK。
 pub(crate) const ACK_INTERVAL: u64 = 40;
 const MAX_INIT_RETRANS: usize = 8;
@@ -36,7 +36,7 @@ impl Default for TimerConfig {
             max_t1_init_retrans: MAX_INIT_RETRANS,
             max_t1_cookie_retrans: MAX_INIT_RETRANS,
             max_t2_shutdown_retrans: NO_MAX_RETRANS,
-            // ppdesk 补丁：原为 PATH_MAX_RETRANS（5），超过后 T3 停掉却不关闭关联，丢失的 DATA 永不重传、
+            // mudesk 补丁：原为 PATH_MAX_RETRANS（5），超过后 T3 停掉却不关闭关联，丢失的 DATA 永不重传、
             // 有序流永久卡死；与注释「默认无限」和 pion/sctp 一致改为无限，断网由 ICE 处理
             max_t3_rtx_retrans: NO_MAX_RETRANS,
             max_reconfig_retrans: PATH_MAX_RETRANS,
@@ -186,12 +186,12 @@ impl TimerTable {
 // RFC 9260 §16 recommends a one-second initial RTO.  This value is used by
 // both T1-init and T1-cookie before an RTT measurement is available.
 const RTO_INITIAL: u64 = 1000; // msec
-// ppdesk 补丁：RTO 下限从 1000ms 降到 250ms。原 RFC 推荐值在 20ms 级局域网/直连上意味着丢一个包
+// mudesk 补丁：RTO 下限从 1000ms 降到 250ms。原 RFC 推荐值在 20ms 级局域网/直连上意味着丢一个包
 // 最少卡 1 秒、再退避到 2/3 秒；控制端测到的 500~3000ms 延迟正是这个退避序列。首次测量 RTT 后
 // 按 srtt+4*rttvar 收敛到 250ms，真正的断网仍由 T3 退避和 ICE 重启兜底。
 const RTO_MIN: u64 = 250; // msec
 const RTO_MAX: u64 = 60000; // msec
-// ppdesk 补丁：DATA 的 RTO（RtoManager）上限另设 3 秒，原来也是 RTO_MAX（60 秒）。断网期间 RTO 翻倍退避，
+// mudesk 补丁：DATA 的 RTO（RtoManager）上限另设 3 秒，原来也是 RTO_MAX（60 秒）。断网期间 RTO 翻倍退避，
 // ICE 重启连回后最多要等一个 RTO 才重传，60 秒太久；远程桌面的 RTT 远小于 3 秒。
 // SHUTDOWN / RE-CONFIG 等控制定时器的退避仍以 RTO_MAX 为上限，重传次数用尽的时间不变
 const DATA_RTO_MAX: u64 = 3000; // msec
@@ -302,7 +302,7 @@ mod tests {
         assert_eq!(DATA_RTO_MAX, rto.get_rto());
     }
 
-    // ppdesk 补丁：默认配置下 DATA 重传不设次数上限，断网再久也不会放弃重传
+    // mudesk 补丁：默认配置下 DATA 重传不设次数上限，断网再久也不会放弃重传
     #[test]
     fn default_t3_rtx_never_fails() {
         let mut timers = TimerTable::new(TimerConfig::default());

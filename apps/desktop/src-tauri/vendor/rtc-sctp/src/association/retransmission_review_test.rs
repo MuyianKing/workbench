@@ -223,7 +223,7 @@ fn t2_backoff_does_not_compound_simultaneous_t3_expirations() -> Result<()> {
         a.timers.start(Timer::T3RTX, now, 1000);
         for interval in [2u64, 4, 8, 16] {
             now = a.timers.get(Timer::T2Shutdown).unwrap();
-            // ppdesk 补丁：T3 上限 3 秒，比 T2 先到期，先处理掉
+            // mudesk 补丁：T3 上限 3 秒，比 T2 先到期，先处理掉
             while let Some(t3) = a.timers.get(Timer::T3RTX).filter(|t| *t < now) {
                 a.handle_timeout(t3);
                 let _ = a.gather_outbound(t3);
@@ -234,7 +234,7 @@ fn t2_backoff_does_not_compound_simultaneous_t3_expirations() -> Result<()> {
             let packets = a.gather_outbound(now).0;
             assert!(!packets.is_empty());
             assert_eq!(Some(deadline), a.timers.get(Timer::T2Shutdown));
-            // ppdesk 补丁：DATA RTO 上限 3 秒，T3 不再与 T2 同步到期，只核对 T2 的退避
+            // mudesk 补丁：DATA RTO 上限 3 秒，T3 不再与 T2 同步到期，只核对 T2 的退避
         }
     }
     Ok(())
@@ -306,7 +306,7 @@ fn public_rtt_reports_measurements_independently_of_backoff() {
         a.rto_mgr.backoff();
         assert_eq!(Duration::from_millis(80), a.rtt());
     }
-    assert_eq!(3_000, a.rto_mgr.get_rto()); // ppdesk 补丁：DATA RTO 上限 3 秒，原 16_000
+    assert_eq!(3_000, a.rto_mgr.get_rto()); // mudesk 补丁：DATA RTO 上限 3 秒，原 16_000
     a.rto_mgr.set_new_rtt(160);
     assert_eq!(Duration::from_millis(90), a.rtt());
 }

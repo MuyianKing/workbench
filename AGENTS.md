@@ -43,7 +43,7 @@
   （`tungstenite` 的 `native-tls` + `sha1`/`hmac`，见 [asr.md](docs/modules/asr.md)）—— 知情引入的有限依赖，不推广到别处；
   例外三：应用内更新 `tauri-plugin-updater`（会拉进 `reqwest + rustls/ring + hyper/tokio`，实测 release exe 约 +1.65MB，
   关掉默认 `zip` feature，见 [update.md](docs/modules/update.md)）—— 同样不推广到别处；
-  例外四：远程协助（`crates/ppdesk-*` 与 `vendor/`：webrtc-rs、tokio、Windows DXGI / Media Foundation API 等）
+  例外四：远程协助（`crates/mudesk-*` 与 `vendor/`：webrtc-rs、tokio、Windows DXGI / Media Foundation API 等）
   —— 知情同意的例外，同样不推广到别处。
 - 唯一预装的外部程序是 **git**：同步 / 技能版本提交 / 只读探测 / Git 页只读浏览都靠它。直启 `git.exe`（`proc::run_direct`），
   **不要**经 `cmd /C`；子进程带 `GIT_TERMINAL_PROMPT=0`、`-c core.quotepath=false`、`--no-pager`，超时与失败收敛成用户提示。

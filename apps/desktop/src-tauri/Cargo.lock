@@ -2570,6 +2570,114 @@ dependencies = [
 ]
 
 [[package]]
+name = "mudesk-auth"
+version = "0.2.14"
+dependencies = [
+ "getrandom 0.2.17",
+ "hex",
+ "hmac 0.12.1",
+ "num-bigint",
+ "num-traits",
+ "sha2 0.10.9",
+ "subtle",
+]
+
+[[package]]
+name = "mudesk-core"
+version = "0.2.14"
+dependencies = [
+ "log",
+ "mudesk-auth",
+ "mudesk-signal",
+ "ring",
+ "serde_json",
+ "sys-locale",
+ "tokio",
+ "uuid",
+ "windows 0.101.0",
+]
+
+[[package]]
+name = "mudesk-host"
+version = "0.2.14"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "log",
+ "mudesk-auth",
+ "mudesk-input",
+ "mudesk-media",
+ "mudesk-rtc",
+ "png",
+ "rtc",
+ "serde_json",
+ "tokio",
+ "uuid",
+ "webrtc",
+ "windows 0.101.0",
+]
+
+[[package]]
+name = "mudesk-input"
+version = "0.2.14"
+dependencies = [
+ "log",
+ "serde_json",
+ "windows 0.101.0",
+]
+
+[[package]]
+name = "mudesk-media"
+version = "0.2.14"
+dependencies = [
+ "log",
+ "windows 0.101.0",
+]
+
+[[package]]
+name = "mudesk-rtc"
+version = "0.2.14"
+dependencies = [
+ "igd-next",
+ "log",
+ "mudesk-auth",
+ "rtc",
+ "serde_json",
+ "tokio",
+ "webrtc",
+ "windows 0.101.0",
+]
+
+[[package]]
+name = "mudesk-signal"
+version = "0.2.14"
+dependencies = [
+ "futures-util",
+ "log",
+ "rustls",
+ "rustls-platform-verifier",
+ "serde_json",
+ "tokio",
+ "tokio-rustls",
+ "tokio-tungstenite",
+]
+
+[[package]]
+name = "mudesk-viewer"
+version = "0.2.14"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "log",
+ "mudesk-rtc",
+ "rtc",
+ "serde_json",
+ "tokio",
+ "webrtc",
+ "windows 0.101.0",
+]
+
+[[package]]
 name = "munge"
 version = "0.4.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3257,114 +3365,6 @@ name = "powerfmt"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4a6394b9e965e73d0a289ee54f589087e2c676aedf60885baf52c76b771e4958"
-
-[[package]]
-name = "ppdesk-auth"
-version = "0.2.14"
-dependencies = [
- "getrandom 0.2.17",
- "hex",
- "hmac 0.12.1",
- "num-bigint",
- "num-traits",
- "sha2 0.10.9",
- "subtle",
-]
-
-[[package]]
-name = "ppdesk-core"
-version = "0.2.14"
-dependencies = [
- "log",
- "ppdesk-auth",
- "ppdesk-signal",
- "ring",
- "serde_json",
- "sys-locale",
- "tokio",
- "uuid",
- "windows 0.101.0",
-]
-
-[[package]]
-name = "ppdesk-host"
-version = "0.2.14"
-dependencies = [
- "async-trait",
- "bytes",
- "log",
- "png",
- "ppdesk-auth",
- "ppdesk-input",
- "ppdesk-media",
- "ppdesk-rtc",
- "rtc",
- "serde_json",
- "tokio",
- "uuid",
- "webrtc",
- "windows 0.101.0",
-]
-
-[[package]]
-name = "ppdesk-input"
-version = "0.2.14"
-dependencies = [
- "log",
- "serde_json",
- "windows 0.101.0",
-]
-
-[[package]]
-name = "ppdesk-media"
-version = "0.2.14"
-dependencies = [
- "log",
- "windows 0.101.0",
-]
-
-[[package]]
-name = "ppdesk-rtc"
-version = "0.2.14"
-dependencies = [
- "igd-next",
- "log",
- "ppdesk-auth",
- "rtc",
- "serde_json",
- "tokio",
- "webrtc",
- "windows 0.101.0",
-]
-
-[[package]]
-name = "ppdesk-signal"
-version = "0.2.14"
-dependencies = [
- "futures-util",
- "log",
- "rustls",
- "rustls-platform-verifier",
- "serde_json",
- "tokio",
- "tokio-rustls",
- "tokio-tungstenite",
-]
-
-[[package]]
-name = "ppdesk-viewer"
-version = "0.2.14"
-dependencies = [
- "async-trait",
- "bytes",
- "log",
- "ppdesk-rtc",
- "rtc",
- "serde_json",
- "tokio",
- "webrtc",
- "windows 0.101.0",
-]
 
 [[package]]
 name = "precomputed-hash"
@@ -6319,15 +6319,15 @@ dependencies = [
  "hmac 0.13.0",
  "image",
  "log",
+ "mudesk-auth",
+ "mudesk-core",
+ "mudesk-host",
+ "mudesk-input",
+ "mudesk-media",
+ "mudesk-rtc",
+ "mudesk-signal",
+ "mudesk-viewer",
  "percent-encoding",
- "ppdesk-auth",
- "ppdesk-core",
- "ppdesk-host",
- "ppdesk-input",
- "ppdesk-media",
- "ppdesk-rtc",
- "ppdesk-signal",
- "ppdesk-viewer",
  "regex",
  "rusqlite",
  "schannel",

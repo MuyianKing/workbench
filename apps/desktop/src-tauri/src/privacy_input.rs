@@ -1,7 +1,7 @@
 //! 隐私屏期间拦截本机物理键鼠输入（`WH_KEYBOARD_LL` / `WH_MOUSE_LL`）。
 //!
-//! 只挡物理输入：远程协助（PC / 手机控制端）经 [`ppdesk_input`] 的 `SendInput` 注入，
-//! 事件的 `dwExtraInfo` 带 [`ppdesk_input::REMOTE_INPUT_TAG`]，钩子原样放行；语音识别打字
+//! 只挡物理输入：远程协助（PC / 手机控制端）经 [`mudesk_input`] 的 `SendInput` 注入，
+//! 事件的 `dwExtraInfo` 带 [`mudesk_input::REMOTE_INPUT_TAG`]，钩子原样放行；语音识别打字
 //! （`asr_typing.rs`）同样带这个标记，避免被当成物理输入吞掉。
 //!
 //! 钩子装在本模块自己的消息线程上，不放隐私屏窗口线程：那边每秒的 DDC/CI 看门狗与
@@ -13,7 +13,7 @@
 //! 也不会漏给前台窗口。
 //!
 //! 边界：`Ctrl+Alt+Del`（SAS）和锁屏 / UAC 安全桌面上的物理输入不归这一层拦（那是
-//! Winlogon 的独立桌面）；锁屏的远程输入走 `--ppdesk-input-helper`，不受影响。
+//! Winlogon 的独立桌面）；锁屏的远程输入走 `--mudesk-input-helper`，不受影响。
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc;
@@ -167,7 +167,7 @@ fn hook_thread(tx: mpsc::Sender<Result<u32, String>>) {
 unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> isize {
     if code == HC_ACTION as i32 {
         let info = unsafe { &*(lparam as *const KBDLLHOOKSTRUCT) };
-        if info.dwExtraInfo == ppdesk_input::REMOTE_INPUT_TAG {
+        if info.dwExtraInfo == mudesk_input::REMOTE_INPUT_TAG {
             return unsafe { CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam) };
         }
         let msg = wparam as u32;
@@ -198,7 +198,7 @@ unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARA
 unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code == HC_ACTION as i32 {
         let info = unsafe { &*(lparam as *const MSLLHOOKSTRUCT) };
-        if info.dwExtraInfo == ppdesk_input::REMOTE_INPUT_TAG {
+        if info.dwExtraInfo == mudesk_input::REMOTE_INPUT_TAG {
             return unsafe { CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam) };
         }
         return 1;

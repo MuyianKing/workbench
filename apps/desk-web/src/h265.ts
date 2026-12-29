@@ -1,8 +1,8 @@
 /**
  * 网页控制端判断当前浏览器 / WebView 的 WebRTC 能不能收 H.265（HEVC）。
  *
- * 被控端在认证消息里收到 `h265: true` 才会选 H.265 编码（见 `ppdesk-core` 的 `on_host_auth` /
- * `ppdesk-host` 的 `select_video_codec`）；旧浏览器不认识该字段、或能力列表里没有 H.265 时仍走 H.264。
+ * 被控端在认证消息里收到 `h265: true` 才会选 H.265 编码（见 `mudesk-core` 的 `on_host_auth` /
+ * `mudesk-host` 的 `select_video_codec`）；旧浏览器不认识该字段、或能力列表里没有 H.265 时仍走 H.264。
  * Chrome / Android WebView 较新版本支持 HEVC WebRTC 时会在 `RTCRtpReceiver.getCapabilities('video')`
  * 里列出 `video/H265`（profile-id=1 即被控端使用的 Main 8-bit）；旧内核没有该 API 时返回 false。
  */

@@ -2846,7 +2846,7 @@ impl Association {
         }
     }
 
-    /// ppdesk 补丁：control / cursor / input 共用的 association 里，无序不可靠（max_retransmits=0）的包只要被
+    /// mudesk 补丁：control / cursor / input 共用的 association 里，无序不可靠（max_retransmits=0）的包只要被
     /// SACK 报成缺口就立刻放弃（补 FORWARD-TSN 跳过），不再等 3 个 miss indicator 或 250ms+ 的 T3 超时。
     /// 否则丢一个鼠标/光标包就会让 cwnd 降到 1 MTU、拖住后面的 ctrl 消息，实测一次会话能触发几十次 T3。
     fn abandon_sacked_missing_unreliable(&mut self, cum_ack: u32, htna: u32, now: Instant) -> Result<()> {
@@ -3528,7 +3528,7 @@ impl Association {
                     self.fail_message_queue(err);
                     return;
                 }
-                // ppdesk 补丁：T3 醒来时如果所有未确认包都是不可靠消息（cursor / input 等
+                // mudesk 补丁：T3 醒来时如果所有未确认包都是不可靠消息（cursor / input 等
                 // max_retransmits=0）且已被放弃，就不做拥塞反应——不把 cwnd 压回 1 MTU、也不
                 // 翻倍 RTO。否则在弱网下丢一个光标 / 鼠标包就会把同一条 association 上的 ctrl
                 // 消息拖到几百毫秒～秒级（实测 65s 内 95 次 T3）。

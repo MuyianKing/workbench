@@ -32,7 +32,7 @@
 //! **鼠标指针也要藏**：DWM 把系统光标画在所有窗口最上层，纯黑窗盖不住它。
 //! 所以开启时把 14 种系统光标都换成全透明的 1×1 光标（`SetSystemCursor`），
 //! 退出时用 `SystemParametersInfoW(SPI_SETCURSORS)` 一次性从注册表恢复系统默认光标。
-//! 这只影响本机显示；远程协助控制端用自己的系统光标（见 `ppdesk-media` 的光标同步），不受影响。
+//! 这只影响本机显示；远程协助控制端用自己的系统光标（见 `mudesk-media` 的光标同步），不受影响。
 //!
 //! **窗口线程**：黑窗与消息窗都建在 dedicated 线程上并跑自己的消息循环；
 //! 热键 / 命令线程只 `SendMessageTimeoutW` 投递显隐请求，不跨线程碰 HWND。
@@ -89,7 +89,7 @@ const WM_PRIVACY_REFRESH: u32 = WM_APP + 3;
 const TOPMOST_TIMER_ID: usize = 1;
 const TOPMOST_TIMER_MS: u32 = 1000;
 
-// 系统光标表里会被用到的 14 种形状（与 ppdesk-media/src/cursor.rs 的 IDS 一致）
+// 系统光标表里会被用到的 14 种形状（与 mudesk-media/src/cursor.rs 的 IDS 一致）
 const CURSOR_IDS: &[u32] = &[
     OCR_NORMAL,
     OCR_IBEAM,

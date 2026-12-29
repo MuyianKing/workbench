@@ -619,11 +619,11 @@ fn main() {
     panic_log::install();
 
     // 远程协助锁屏输入辅助进程：被控端用活动会话 winlogon.exe 的 SYSTEM
-    // 令牌拉起本可执行文件（`--ppdesk-input-helper <端口> <令牌> [日志]`），不是用户启动的应用；
+    // 令牌拉起本可执行文件（`--mudesk-input-helper <端口> <令牌> [日志]`），不是用户启动的应用；
     // 必须在单实例插件与 Tauri 初始化之前分流。
     let raw_args: Vec<std::ffi::OsString> = std::env::args_os().collect();
-    if raw_args.get(1).is_some_and(|a| a.to_string_lossy() == "--ppdesk-input-helper") {
-        std::process::exit(ppdesk_input::run_helper_cli(&raw_args[2..]));
+    if raw_args.get(1).is_some_and(|a| a.to_string_lossy() == "--mudesk-input-helper") {
+        std::process::exit(mudesk_input::run_helper_cli(&raw_args[2..]));
     }
     // 远程协助开机服务：SCM 服务模式与无界面被控端宿主，
     // 同样不是用户启动的应用，必须在单实例插件与 Tauri 初始化之前分流。

@@ -2,11 +2,11 @@
 //!
 //! 主界面（`remote.rs`）与开机服务拉起的 `--remote-host` 模式共用 [`HostManager`] / [`Env`] / 会话参数：
 //! 无界面宿主在交互会话里以 SYSTEM 运行，只做被控端（不建控制端窗口、不弹确认框），抓屏 / 编码 / 注入
-//! 全走 `ppdesk-*`，不依赖 Tauri。服务与 GUI 的交接靠 `<user_data>/host.pid` 与 `host.stop` 两个文件。
+//! 全走 `mudesk-*`，不依赖 Tauri。服务与 GUI 的交接靠 `<user_data>/host.pid` 与 `host.stop` 两个文件。
 
-use ppdesk_core::session::Effect;
-use ppdesk_core::{AppInfo, Core, CoreConfig, Ui};
-use ppdesk_host::{HostConfig, HostEnv, HostSendFile, HostSession};
+use mudesk_core::session::Effect;
+use mudesk_core::{AppInfo, Core, CoreConfig, Ui};
+use mudesk_host::{HostConfig, HostEnv, HostSendFile, HostSession};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -54,16 +54,16 @@ impl HostEnv for Env {
         crate::clipboard::read_text()
     }
 
-    fn clip_probe(&self) -> (u64, ppdesk_host::clip::ClipKind) {
+    fn clip_probe(&self) -> (u64, mudesk_host::clip::ClipKind) {
         let kind = match crate::clipboard::media_kind() {
-            crate::clipboard::MediaKind::None => ppdesk_host::clip::ClipKind::None,
-            crate::clipboard::MediaKind::Image => ppdesk_host::clip::ClipKind::Image,
+            crate::clipboard::MediaKind::None => mudesk_host::clip::ClipKind::None,
+            crate::clipboard::MediaKind::Image => mudesk_host::clip::ClipKind::Image,
         };
         (crate::clipboard::sequence() as u64, kind)
     }
 
-    fn read_clip_media(&self, kind: ppdesk_host::clip::ClipKind) -> Result<ppdesk_host::clip::ClipMedia, String> {
-        use ppdesk_host::clip::{ClipKind, ClipMedia};
+    fn read_clip_media(&self, kind: mudesk_host::clip::ClipKind) -> Result<mudesk_host::clip::ClipMedia, String> {
+        use mudesk_host::clip::{ClipKind, ClipMedia};
         match kind {
             ClipKind::Image => {
                 let (width, height, rgba) = crate::clipboard::read_image()?;
@@ -74,11 +74,11 @@ impl HostEnv for Env {
         }
     }
 
-    fn write_clip_media(&self, m: ppdesk_host::clip::ClipMedia) -> Result<u64, String> {
-        use ppdesk_host::clip::ClipMedia;
+    fn write_clip_media(&self, m: mudesk_host::clip::ClipMedia) -> Result<u64, String> {
+        use mudesk_host::clip::ClipMedia;
         match m {
             ClipMedia::Image { width, height, rgba } => {
-                let png = ppdesk_host::clip::encode_png(width, height, &rgba)?;
+                let png = mudesk_host::clip::encode_png(width, height, &rgba)?;
                 crate::clipboard::write_png(&png, 96)?;
             }
             ClipMedia::Files(paths) => crate::clipboard::write_files(&paths)?,
@@ -138,7 +138,7 @@ pub(crate) fn user_downloads_dir() -> Option<PathBuf> {
     None
 }
 
-/// 测试开关（仅 debug 构建读取环境变量；正式包一律关着）。与上游 PPDesk dev-flags 同名。
+/// 测试开关（仅 debug 构建读取环境变量；正式包一律关着）。与上游 dev-flags 同名。
 pub(crate) fn dev_flag(name: &str) -> bool {
     cfg!(debug_assertions)
         && std::env::var(name)
@@ -153,30 +153,30 @@ fn dev_parse<T: std::str::FromStr>(name: &str) -> Option<T> {
     std::env::var(name).ok().and_then(|v| v.trim().parse().ok())
 }
 
-/// PPDESK_FAKE_SCREEN=1 / 2：假显示器个数（0 = 抓真屏幕）
+/// MUDESK_FAKE_SCREEN=1 / 2：假显示器个数（0 = 抓真屏幕）
 fn fake_screen_count() -> u32 {
-    match dev_parse::<u32>("PPDESK_FAKE_SCREEN") {
+    match dev_parse::<u32>("MUDESK_FAKE_SCREEN") {
         Some(n) => n,
-        None if dev_flag("PPDESK_FAKE_SCREEN") => 1,
+        None if dev_flag("MUDESK_FAKE_SCREEN") => 1,
         None => 0,
     }
 }
 
-/// PPDESK_FAKE_SCREEN_MODE：cursor（把光标画进画面）/ probe（延迟探针块）
+/// MUDESK_FAKE_SCREEN_MODE：cursor（把光标画进画面）/ probe（延迟探针块）
 fn fake_screen_mode() -> String {
     if !cfg!(debug_assertions) {
         return String::new();
     }
-    std::env::var("PPDESK_FAKE_SCREEN_MODE").unwrap_or_default()
+    std::env::var("MUDESK_FAKE_SCREEN_MODE").unwrap_or_default()
 }
 
-fn fake_panic_mode() -> ppdesk_host::FakePanic {
+fn fake_panic_mode() -> mudesk_host::FakePanic {
     if !cfg!(debug_assertions) {
-        return ppdesk_host::FakePanic::None;
+        return mudesk_host::FakePanic::None;
     }
-    std::env::var("PPDESK_FAKE_PANIC")
-        .map(|v| ppdesk_host::FakePanic::parse(v.trim()))
-        .unwrap_or(ppdesk_host::FakePanic::None)
+    std::env::var("MUDESK_FAKE_PANIC")
+        .map(|v| mudesk_host::FakePanic::parse(v.trim()))
+        .unwrap_or(mudesk_host::FakePanic::None)
 }
 
 /// 启动被控会话所需的对端信息（对端 ID、平台与 H.265 能力）
@@ -189,7 +189,7 @@ pub struct HostPeer {
 #[derive(Default)]
 pub struct HostManager {
     sessions: Mutex<HashMap<String, HostSession>>,
-    /// 无界面宿主（SYSTEM）直接跟随输入桌面注入，不再转给 `--ppdesk-input-helper`
+    /// 无界面宿主（SYSTEM）直接跟随输入桌面注入，不再转给 `--mudesk-input-helper`
     privileged: bool,
     /// 无界面宿主的外部下载目录（GUI 为 None，走系统「下载」库）
     downloads: Option<PathBuf>,
@@ -216,17 +216,17 @@ impl HostManager {
             peer_h265: peer.h265,
             ice_servers,
             quality,
-            host_platform: ppdesk_core::platform_name().into(),
+            host_platform: mudesk_core::platform_name().into(),
             fake_screens: fake_screen_count(),
-            fake_input: dev_flag("PPDESK_FAKE_INPUT"),
-            fake_loss: dev_parse::<f64>("PPDESK_FAKE_LOSS").unwrap_or(0.0).clamp(0.0, 0.5),
-            fake_net_loss: dev_parse::<f64>("PPDESK_FAKE_NET_LOSS").unwrap_or(0.0).clamp(0.0, 0.5),
+            fake_input: dev_flag("MUDESK_FAKE_INPUT"),
+            fake_loss: dev_parse::<f64>("MUDESK_FAKE_LOSS").unwrap_or(0.0).clamp(0.0, 0.5),
+            fake_net_loss: dev_parse::<f64>("MUDESK_FAKE_NET_LOSS").unwrap_or(0.0).clamp(0.0, 0.5),
             fake_panic: fake_panic_mode(),
             fake_cursor_in_frame: fake_screen_mode() == "cursor",
             privileged: self.privileged,
             user_data: core.user_data().clone(),
         };
-        ppdesk_host::set_fake_probe(fake_screen_mode() == "probe");
+        mudesk_host::set_fake_probe(fake_screen_mode() == "probe");
         let env = Arc::new(match &self.downloads {
             Some(d) => Env::headless(core.clone(), d.clone()),
             None => Env::new(core.clone()),
@@ -384,7 +384,7 @@ pub fn run_headless_cli(args: &[OsString]) -> i32 {
         eprintln!("创建远程协助数据目录失败：{e}");
         return 3;
     }
-    let _ = ppdesk_core::filelog::init(&user_data);
+    let _ = mudesk_core::filelog::init(&user_data);
     // 上一轮（被强杀）留下的停止标志先清掉，免得一启动就退出
     let _ = std::fs::remove_file(user_data.join(HOST_STOP_FILE));
     let pid_path = user_data.join(HOST_PID_FILE);
@@ -395,7 +395,7 @@ pub fn run_headless_cli(args: &[OsString]) -> i32 {
     let restore_dir = user_data.clone();
     let _ = std::thread::Builder::new()
         .name("remote-restore-resolution".into())
-        .spawn(move || ppdesk_host::resolution::restore_all(&restore_dir, "启动时恢复上次残留"));
+        .spawn(move || mudesk_host::resolution::restore_all(&restore_dir, "启动时恢复上次残留"));
 
     // 隐私屏窗口线程：无界面宿主（SYSTEM）也要能响应手机端一键黑屏。
     // 启动时先还原上次异常退出留下的亮度，再起专用窗口线程，其它线程只投递消息。
@@ -417,12 +417,12 @@ pub fn run_headless_cli(args: &[OsString]) -> i32 {
         user_data: user_data.clone(),
         info: AppInfo {
             version: env!("CARGO_PKG_VERSION").to_string(),
-            platform: ppdesk_core::platform_name().into(),
+            platform: mudesk_core::platform_name().into(),
             env_server: None,
         },
-        auto_accept: dev_flag("PPDESK_AUTO_ACCEPT"),
+        auto_accept: dev_flag("MUDESK_AUTO_ACCEPT"),
         e2e_dir: None,
-        vault: ppdesk_core::vault::platform(),
+        vault: mudesk_core::vault::platform(),
     });
     log::info!(
         "[remote-host] 无界面被控端启动（pid {}，数据目录 {}）",

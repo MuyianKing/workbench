@@ -1,5 +1,5 @@
 /*
- * PP远程 PPDesk — 控制端会话窗口
+ * PP远程 — 控制端会话窗口
  * 连接中 → 验证码 → 等待画面 → 远程画面（工具栏/输入转发/剪贴板/文件）→ 断开
  */
 (function () {
@@ -8,7 +8,7 @@
   // 界面文字翻译（见 common/i18n.js）：t('中文') 查英文词典，tc('语境', '中文') 按语境查
   const { t, tc } = window.I18N;
 
-  var ED = window.ppdesk;
+  var ED = window.mudesk;
   var R = window.EDRtc;
   var $ = function (id) { return document.getElementById(id); };
 
@@ -41,7 +41,7 @@
   var RES_OLD_MS = 4000;
   var RES_BUSY_MS = 20000;       // 修改分辨率迟迟没有结果时解除「修改中」
   var RES_AUTO_DEBOUNCE_MS = 350; // 窗口大小变化后等这么久再自动匹配对方分辨率（避免拖动窗口时连续改）
-  var CLARITY_KEY = 'ppdesk.viewer.clarity.';  // + 对方 ID：记住每台设备选的传输清晰度
+  var CLARITY_KEY = 'mudesk.viewer.clarity.';  // + 对方 ID：记住每台设备选的传输清晰度
 
   var ICONS = {
     mac: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M2 20h20"/></svg>',
@@ -547,7 +547,7 @@
 
   // ================================================================ WebRTC
 
-  // 连接排障日志（写进 logs/ppdesk.log）：关键时间点相对收到 offer 的时间，候选只记类型和网段
+  // 连接排障日志（写进 logs/mudesk.log）：关键时间点相对收到 offer 的时间，候选只记类型和网段
   var iceDiag = { t0: 0, key: '', firstFrame: false, lanHintShown: false };
   function vlog() {
     var args = Array.prototype.slice.call(arguments);
@@ -579,7 +579,7 @@
     vlog('收到 offer，开始建立连接；ICE 服务器', iceServersText(iceServers)); // i18n-ignore
     var pcCfg = { iceServers: iceServers };
     st.relayOnly = !!(session && session.iceTransportPolicy === 'relay');
-    if (st.relayOnly) pcCfg.iceTransportPolicy = 'relay'; // 测试开关 PPDESK_RELAY_ONLY
+    if (st.relayOnly) pcCfg.iceTransportPolicy = 'relay'; // 测试开关 MUDESK_RELAY_ONLY
     var pc = new RTCPeerConnection(pcCfg);
     st.pc = pc;
     st.iceQueue = R.createIceQueue(pc);
@@ -770,7 +770,7 @@
   /** 最近自动重连的时刻（存 sessionStorage，页面重新加载后还在） */
   function autoReconnectLog(now) {
     var list = [];
-    try { list = JSON.parse(sessionStorage.getItem('ppdesk-auto-reconnect') || '[]'); } catch (e) { /* ignore */ }
+    try { list = JSON.parse(sessionStorage.getItem('mudesk-auto-reconnect') || '[]'); } catch (e) { /* ignore */ }
     return (Array.isArray(list) ? list : []).filter(function (t0) { return typeof t0 === 'number' && now - t0 < AUTO_RECONNECT_WINDOW; });
   }
 
@@ -788,7 +788,7 @@
     var log = autoReconnectLog(now);
     if (log.length >= AUTO_RECONNECT_MAX) return false;
     log.push(now);
-    try { sessionStorage.setItem('ppdesk-auto-reconnect', JSON.stringify(log)); } catch (e) { /* ignore */ }
+    try { sessionStorage.setItem('mudesk-auto-reconnect', JSON.stringify(log)); } catch (e) { /* ignore */ }
     vlog('本机网络切换后迟迟没恢复，自动重新连接', since(), '第 ' + log.length + ' 次'); // i18n-ignore
     $('rc-text').textContent = t('正在重新建立连接…');
     clearTimer('rc-tick');
@@ -810,7 +810,7 @@
   }
 
   // 原生（Rust 版）报告本机网络变化：记下时刻和有没有网，重连中时刷新提示
-  window.addEventListener('ppdesk-net-changed', function (e) {
+  window.addEventListener('mudesk-net-changed', function (e) {
     var d = e && e.detail;
     var online = !(d && d.online === false);
     rc.changedAt = Date.now();
@@ -877,7 +877,7 @@
       // 剪贴板图片 / 文件能力（旧版被控端不认识，忽略）；被控端报了 clip-caps 才会发
       sendCtrl({ t: 'clip-caps', img: true, files: true });
       // 网络中断后能处理被控端的 ICE 重启 offer（旧版被控端不认识，忽略；收不到这条的被控端不会重启 ICE）
-      // hostLog：被控端支持把本次会话的日志经 ctrl 同步到本机（写进本机 ppdesk.log，排查不用去被控端拷）
+      // hostLog：被控端支持把本次会话的日志经 ctrl 同步到本机（写进本机 mudesk.log，排查不用去被控端拷）
       // cursorDc：控制端能收 cursor 通道上的光标更新（旧版被控端仍走 ctrl）
       sendCtrl({ t: 'net-caps', iceRestart: true, relayOnly: !!st.relayOnly, hostLog: true, cursorDc: true });
       sendCtrl({ t: 'clip-sync', on: !!st.clipSync });
@@ -947,7 +947,7 @@
     };
   }
 
-  /** 每 10 秒记一行：接收/解码帧率、码率、分辨率、卡顿、丢包、对方光标更新频率（写进 logs/ppdesk.log） */
+  /** 每 10 秒记一行：接收/解码帧率、码率、分辨率、卡顿、丢包、对方光标更新频率（写进 logs/mudesk.log） */
   function videoLogTick(baseline) {
     var pc = st.pc;
     if (!pc) return;
@@ -1814,7 +1814,7 @@
   }
 
   // 网页版手机输入面板「发送」：整段文字经 ctrl 交给被控端直接键入（不依赖剪贴板粘贴，锁屏 / 密码框可用）
-  window.addEventListener('ppdesk-type-text', function (e) {
+  window.addEventListener('mudesk-type-text', function (e) {
     var d = e && e.detail;
     if (!d || typeof d.text !== 'string' || !d.text) return;
     if (!capturingKeys()) return;
@@ -2011,7 +2011,7 @@
   var TB_FIRST_HIDE_MS = 3000;
   var TB_LEAVE_HIDE_MS = 1500;
   var TB_HANDLE_DWELL_MS = 200; // 鼠标只是快速划过把手不展开
-  var TB_PIN_KEY = 'ppdesk.viewer.toolbarPinned';
+  var TB_PIN_KEY = 'mudesk.viewer.toolbarPinned';
   var tbHover = false;
   var tbPinned = false;
   try { tbPinned = localStorage.getItem(TB_PIN_KEY) === '1'; } catch (e) { /* ignore */ }
@@ -2198,7 +2198,7 @@
   /** 复制诊断信息（发给客服排查连接失败） */
   function copyDiag() {
     var lines = [
-      'PPDesk viewer diag',
+      'mudesk viewer diag',
       'time: ' + new Date().toISOString(),
       'reason: ' + (st.endReason || ''),
       'app: ' + ((ED && ED.appName) || ''),
@@ -3046,7 +3046,7 @@
     refreshSubmit();
 
     if (!ED) {
-      end('session-missing', { fromPeer: true, detail: t('窗口缺少 ppdesk 接口。') });
+      end('session-missing', { fromPeer: true, detail: t('窗口缺少 mudesk 接口。') });
       return;
     }
     // 先订阅信令，避免 challenge 在 getSession 返回前到达而丢失

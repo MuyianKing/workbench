@@ -1,7 +1,7 @@
 /* eslint-disable no-console -- viewer 页面的 console 日志整体转发到本机 Rust 日志 */
 /**
  * 控制端 viewer 窗口（remote-viewer.html）的入口：给上游 viewer.js / rtc-common.js 垫一层
- * `window.ppdesk` 桥（经 Tauri 的 `remote_*` 命令与当前窗口事件），业务代码原样复用。
+ * `window.mudesk` 桥（经 Tauri 的 `remote_*` 命令与当前窗口事件），业务代码原样复用。
  *
  * 这个窗口只装适配层，不装主界面那套 store（它是独立的 JS 上下文）。
  */
@@ -179,9 +179,9 @@ function setupBridge(): void {
       len: Math.max(0, Math.floor(Number(len) || 0)),
     }),
     clipPut: (bid: string, index: number, offset: number, bytes: Uint8Array) => callRaw<void>('remote_clip_put', bytes, {
-      'ppdesk-bid': String(bid),
-      'ppdesk-index': String(Math.max(0, Math.floor(Number(index) || 0))),
-      'ppdesk-offset': String(Math.max(0, Math.floor(Number(offset) || 0))),
+      'mudesk-bid': String(bid),
+      'mudesk-index': String(Math.max(0, Math.floor(Number(index) || 0))),
+      'mudesk-offset': String(Math.max(0, Math.floor(Number(offset) || 0))),
     }),
     // 被控端发来的普通文件（hfile-*）：流式落盘到本机下载目录，按文件 id 维护句柄
     fileRecvStart: (id: string, name: string, size: number) => call<void>('remote_viewer_recv_start', {
@@ -190,7 +190,7 @@ function setupBridge(): void {
       size: Math.max(0, Math.floor(Number(size) || 0)),
     }),
     fileRecvWrite: (id: string, bytes: Uint8Array) => callRaw<number>('remote_viewer_recv_write', bytes, {
-      'ppdesk-id': String(id),
+      'mudesk-id': String(id),
     }),
     fileRecvFinish: (id: string) => call<string>('remote_viewer_recv_finish', {
       id: String(id),
@@ -255,12 +255,12 @@ function setupBridge(): void {
     getPathForFile: () => '',
   }
   Object.freeze(api)
-  ;(window as unknown as { ppdesk?: unknown }).ppdesk = api
+  ;(window as unknown as { mudesk?: unknown }).mudesk = api
 }
 
 /**
  * 把 viewer 页面的 console 日志（含每 10 秒一行的 [视频] 统计、ICE 排障事件、错误）转发到
- * 本机 Rust 日志 `data/remote/logs/ppdesk.log`，排查卡顿/断线时直接看本机文件，不用去被控端拿日志。
+ * 本机 Rust 日志 `data/remote/logs/mudesk.log`，排查卡顿/断线时直接看本机文件，不用去被控端拿日志。
  * `[视频]` 行同时带被控端回报的抓屏 fps / 编码 fps / 编码器 / 发送延迟（host-stats）。
  */
 function installLogForward(): void {
@@ -317,7 +317,7 @@ function installLogForward(): void {
 async function start(): Promise<void> {
   installLogForward()
   // 上游 i18n.js 读这个对象决定界面文字（只带中文，英文词典没带）
-  ;(window as unknown as { __PPDESK_BOOT__?: unknown }).__PPDESK_BOOT__ = Object.freeze({
+  ;(window as unknown as { __MUDESK_BOOT__?: unknown }).__MUDESK_BOOT__ = Object.freeze({
     kind: 'viewer',
     platform: 'win',
     appName: 'Workbench',

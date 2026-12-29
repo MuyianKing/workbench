@@ -1,7 +1,7 @@
 /**
  * 网页控制端的信令与会话状态机（控制端一侧的最小实现）。
  *
- * 对照 `apps/desktop/src-tauri/crates/ppdesk-core/src/session.rs` 的 Controller 流程：
+ * 对照 `apps/desktop/src-tauri/crates/mudesk-core/src/session.rs` 的 Controller 流程：
  * 1. WebSocket 连信令服务器，register 拿 9 位 deviceId / deviceKey + iceServers；
  * 2. 发 connect {targetId, connId}；
  * 3. 收 challenge → SPAKE2 回 auth → 校验 auth-result 的 confirm 得到会话密钥 K；

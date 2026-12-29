@@ -10,7 +10,7 @@ import { confirmAction } from '@/notify'
 /**
  * 远程协助页：本机设备 ID / 验证码 / 允许被控开关 + 连接别人的设备。
  *
- * 会话与信令都在 Rust 侧（`remote.rs` + `crates/ppdesk-*`），这里只读写通道；
+ * 会话与信令都在 Rust 侧（`remote.rs` + `crates/mudesk-*`），这里只读写通道；
  * 控制端画面走独立的 viewer 窗口（`remote-viewer.html`），由后台打开。
  */
 

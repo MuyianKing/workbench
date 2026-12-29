@@ -592,7 +592,7 @@ pub trait PeerConnection: crate::sealed::Sealed + Send + Sync + 'static {
     /// See [restartIce](https://www.w3.org/TR/webrtc/#dom-rtcpeerconnection-restartice)
     async fn restart_ice(&self) -> Result<()>;
 
-    /// ppdesk 补丁：运行时切换「ICE 重启时丢弃本地候选并重新绑定 UDP 套接字」
+    /// mudesk 补丁：运行时切换「ICE 重启时丢弃本地候选并重新绑定 UDP 套接字」
     /// （即 `SettingEngine::discard_local_candidates_during_ice_restart`，core 与本层同时切换）。
     /// 本机网络切换后旧套接字绑在已失效的地址上，必须开；只是探测直连的重启要关，免得断掉正在用的通路。
     /// 要在 `restart_ice` / `create_offer` / `set_remote_description` 之前调用。
@@ -822,7 +822,7 @@ pub(crate) struct PeerConnectionRef {
     /// mirroring `SettingEngine::discard_local_candidates_during_ice_restart` — one switch, because
     /// discarding the old candidates and replacing the sockets they name are two halves of the
     /// same decision (webrtc#868).
-    /// ppdesk 补丁：改成 AtomicBool，可在运行时由 `set_rebind_on_ice_restart` 切换。
+    /// mudesk 补丁：改成 AtomicBool，可在运行时由 `set_rebind_on_ice_restart` 切换。
     pub(crate) discard_local_candidates_during_ice_restart: AtomicBool,
     /// Set when an ICE restart is detected, cleared by the driver when it has rebound.
     ///

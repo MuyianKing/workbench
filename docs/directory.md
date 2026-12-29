@@ -43,9 +43,9 @@ apps/desktop/            桌面应用（自包含：渲染层 + Rust + 随包资
   src/remote.rs          远程协助外壳（Core 装配 / Ui 副作用 / remote_* 命令 / viewer 窗口）
   src/remote_host.rs     被控端会话管理与无界面宿主（--remote-host）
   src/remote_service.rs  远程协助开机服务 WorkbenchRemote（--remote-service / 安装卸载 / GUI 交接）
-  src/native.rs          原生控制端的应用壳一侧（SessionManager 接 ppdesk-viewer、native_* 命令）
+  src/native.rs          原生控制端的应用壳一侧（SessionManager 接 mudesk-viewer、native_* 命令）
   src/viewer_drop.rs     控制端窗口非客户区（标题栏）拖入文件的 Windows 兜底（WM_DROPFILES）
-  crates/ppdesk-*        远程协助的八个上游 crate（认证 / 信令 / 媒体 / 输入 / RTC / 被控会话 / 核心 / 原生控制端）
+  crates/mudesk-*        远程协助的八个上游 crate（认证 / 信令 / 媒体 / 输入 / RTC / 被控会话 / 核心 / 原生控制端）
   vendor/                webrtc-rs 0.21.2 上游补丁 crate（rtc / rtc-sctp / webrtc）
   src/design.rs          设计规范落盘 —— 注解见 modules/styles.md
   src/skills.rs          技能库 —— 注解见 modules/skills.md

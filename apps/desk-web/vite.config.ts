@@ -5,7 +5,7 @@ import { resolve } from 'node:path'
  *
  * 页面脚本直接复用桌面渲染层的上游控制端文件（`@viewer` 指向
  * `apps/desktop/src/renderer/src/remote-viewer`），这里只提供入口 HTML 与
- * `window.ppdesk` 的浏览器桥（src/bridge.ts + src/session.ts + src/spake2.ts）。
+ * `window.mudesk` 的浏览器桥（src/bridge.ts + src/session.ts + src/spake2.ts）。
  *
  * 不 import `defineConfig`：本包不在 pnpm 依赖里单独装 vite，直接导出配置对象即可。
  */

@@ -1,7 +1,7 @@
 //! 手机端快捷指令的执行端（隐私屏 / 关机）。
 //!
 //! 指令走已通过 SPAKE2 认证的远程协助被控会话（`signal.data.kind = "host-action"`），
-//! 由 `ppdesk-core` 校验命令白名单后投 `Effect::HostAction`，两端（GUI 与无界面宿主）都在这里执行。
+//! 由 `mudesk-core` 校验命令白名单后投 `Effect::HostAction`，两端（GUI 与无界面宿主）都在这里执行。
 //!
 //! **隐私屏**：调 `privacy_screen::enable()` / `disable()` 切换本机黑屏（抓屏排除，
 //! 远程协助画面仍可见）。关机前若开着隐私屏先收掉，避免 SYSTEM 无界面宿主残留黑窗。

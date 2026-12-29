@@ -7,7 +7,7 @@
  *   文本框随内容自动长高，完整预览当前要发送的全部文字。
  * - 面板里只保留文本框和下方一排（状态提示 + 收起 + 发送），输入框上方不放其他操作。
  * - 点「发送」优先走被控端直接键入：被控端在 ctrl 报 `input-caps.text` 时把整段文字经
- *   `ppdesk-type-text` 交给 viewer.js 发 `{t:'type', text}`（按 Unicode 逐字注入，不依赖剪贴板，
+ *   `mudesk-type-text` 交给 viewer.js 发 `{t:'type', text}`（按 Unicode 逐字注入，不依赖剪贴板，
  *   锁屏 / 密码框不能粘贴时也能输入）；旧版被控端没有该能力时回退原流程：写系统剪贴板，
  *   由 bridge 的剪贴板读取事件确认 viewer.js 已把 `clip` 发往被控端，再在当前指针位置发 Ctrl+V 粘贴。
  */
@@ -205,14 +205,14 @@ export function installVirtualKeyboard(): void {
       setStatus('未连接')
       return
     }
-    const bridge = (window as unknown as { ppdesk?: BridgeApi }).ppdesk
+    const bridge = (window as unknown as { mudesk?: BridgeApi }).mudesk
     if (bridge?.hostCaps?.text) {
       if (text.length > MAX_TYPE_CHARS) {
         setStatus('文字过长')
         return
       }
       const detail = { text, ok: false }
-      window.dispatchEvent(new CustomEvent<{ text: string, ok: boolean }>('ppdesk-type-text', { detail }))
+      window.dispatchEvent(new CustomEvent<{ text: string, ok: boolean }>('mudesk-type-text', { detail }))
       if (!detail.ok) {
         setStatus('发送失败，请重试')
         return
